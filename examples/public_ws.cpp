@@ -2,6 +2,7 @@
 #include <ixwebsocket/IXWebSocket.h>
 
 #include <fmt/format.h>
+#include <nlohmann/json.hpp>
 
 #include <iostream>
 
@@ -16,7 +17,7 @@ int main(int argc, char* argv[])
    }
    else
    {
-      throw std::runtime_error("Usage: ws <symbol>");
+      throw std::runtime_error("Usage: public_ws <symbol>");
    }
 
    webSocket.setUrl("wss://ws.kraken.com/v2");
@@ -28,16 +29,14 @@ int main(int argc, char* argv[])
          {
             std::cout << "ws opened" << std::endl;
 
-            std::string sub = R"({{
-                "method": "subscribe",
-                "params": {{
-                    "channel": "ticker",
-                    "symbol": ["{}"]
-                }}
-            }})";
-            sub = fmt::format(sub, symbol);
-
-            webSocket.send(sub);
+            nlohmann::json sub = {
+               {"method", "subscribe"},
+               {"params", {
+                  {"channel", "ticker"},
+                  {"symbol", nlohmann::json::array({symbol})}
+               }}
+            };
+            webSocket.send(sub.dump());
          }
          else if (msg->type == ix::WebSocketMessageType::Close)
          {
