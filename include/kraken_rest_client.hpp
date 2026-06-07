@@ -9,7 +9,11 @@
 
 #pragma once
 
-// kraken_rest_client.hpp
+// kraken_rest_client.hpp — DEPRECATED: use exchange/kraken/rest_client.hpp instead.
+//
+// This header retains the legacy kraken::rest:: namespace for backward compatibility.
+// New code should include exchange/kraken/rest_client.hpp and use exchange::kraken::rest::.
+//
 // Type-safe HTTP executor for the Kraken REST API.
 //
 // Accepts TypedPublicRequest<R> or TypedPrivateRequest<R> instances,

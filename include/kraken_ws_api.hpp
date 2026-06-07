@@ -9,6 +9,11 @@
 
 #pragma once
 
+// kraken_ws_api.hpp — DEPRECATED: use exchange/kraken/ws_api.hpp instead.
+//
+// This header retains the legacy kraken::ws:: namespace for backward compatibility.
+// New code should include exchange/kraken/ws_api.hpp and use exchange::kraken::ws::.
+
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>

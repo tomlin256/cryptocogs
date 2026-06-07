@@ -9,7 +9,11 @@
 
 #pragma once
 
-// kraken_types.hpp
+// kraken_types.hpp — DEPRECATED: use exchange/kraken/types.hpp instead.
+//
+// This header retains the legacy kraken:: namespace for backward compatibility.
+// New code should include exchange/kraken/types.hpp and use exchange::kraken::.
+//
 // Shared enumerations, sub-objects, and order description types used by both
 // the Kraken REST API layer (kraken_rest_api.hpp) and the WebSocket v2 layer
 // (kraken_ws_api.hpp).

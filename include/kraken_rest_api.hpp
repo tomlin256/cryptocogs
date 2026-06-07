@@ -9,7 +9,11 @@
 
 #pragma once
 
-// kraken_rest_api.hpp
+// kraken_rest_api.hpp — DEPRECATED: use exchange/kraken/rest_api.hpp instead.
+//
+// This header retains the legacy kraken::rest:: namespace for backward compatibility.
+// New code should include exchange/kraken/rest_api.hpp and use exchange::kraken::rest::.
+//
 // Kraken Spot REST API – request builders and response parsers.
 //
 // Base URL: https://api.kraken.com
