@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -19,17 +20,17 @@ namespace exchange::coinbase::ws {
 namespace {
 
 // Coinbase WS numeric fields arrive as JSON strings ("63212.97").
-double snum(const json& j, const char* key) {
+double snum(const json& j, const std::string_view key) {
     return std::stod(j.value(key, std::string{"0"}));
 }
 
-std::optional<double> opt_num(const json& j, const char* key) {
+std::optional<double> opt_num(const json& j, const std::string_view key) {
     if (j.contains(key) && j.at(key).is_string())
         return std::stod(j.at(key).get<std::string>());
     return std::nullopt;
 }
 
-std::optional<std::string> opt_str(const json& j, const char* key) {
+std::optional<std::string> opt_str(const json& j, const std::string_view key) {
     if (j.contains(key) && j.at(key).is_string())
         return j.at(key).get<std::string>();
     return std::nullopt;

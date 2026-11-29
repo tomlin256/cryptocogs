@@ -14,6 +14,7 @@
 #include <chrono>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 // OpenSSL headers — required for HMAC-SHA256.
 #include <openssl/evp.h>
@@ -26,7 +27,7 @@ namespace exchange::coinbase::rest {
 namespace detail {
 
 std::string base64_encode(const unsigned char* data, size_t len) {
-    static const char* chars =
+    constexpr std::string_view chars =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
     out.reserve(((len + 2) / 3) * 4);
@@ -95,7 +96,7 @@ std::string coinbase_sign(const std::string& api_secret,
 
 namespace {
 
-const char* method_str(exchange::rest::HttpRequest::Method m) {
+std::string_view method_str(exchange::rest::HttpRequest::Method m) {
     using M = exchange::rest::HttpRequest::Method;
     switch (m) {
         case M::GET:    return "GET";
@@ -139,7 +140,7 @@ void CoinbaseAuth::sign(exchange::rest::HttpRequest& req) const {
 
     const std::string timestamp = std::to_string(clock_());
     const std::string sig       = detail::coinbase_sign(
-        creds_.api_secret, timestamp, method_str(req.method), request_path, req.body);
+        creds_.api_secret, timestamp, std::string(method_str(req.method)), request_path, req.body);
 
     req.headers["CB-ACCESS-KEY"]        = creds_.api_key;
     req.headers["CB-ACCESS-SIGN"]       = sig;

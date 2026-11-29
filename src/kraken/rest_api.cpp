@@ -434,7 +434,7 @@ HttpRequest GetTradeBalanceRequest::build(const KrakenCredentials& creds) const 
 }
 
 TradeBalance TradeBalance::from_json(const json& j) {
-    auto d = [&](const char* k) { return j.contains(k) ? std::stod(j[k].get<std::string>()) : 0.0; };
+    auto d = [&](const std::string_view k) { return j.contains(k) ? std::stod(j[k].get<std::string>()) : 0.0; };
     TradeBalance t;
     t.eb = d("eb"); t.tb = d("tb"); t.m = d("m"); t.n = d("n");
     t.c  = d("c");  t.v  = d("v"); t.e = d("e"); t.mf = d("mf");

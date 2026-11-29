@@ -13,6 +13,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace exchange::cryptocom::ws {
@@ -20,7 +21,7 @@ namespace exchange::cryptocom::ws {
 namespace {
 
 // Monetary/size strings → double (tolerate a raw number); absent/null → 0.
-double sd(const json& j, const char* key) {
+double sd(const json& j, const std::string_view key) {
     if (!j.is_object() || !j.contains(key) || j.at(key).is_null()) return 0.0;
     const auto& v = j.at(key);
     if (v.is_string()) return std::stod(v.get<std::string>());
@@ -28,19 +29,19 @@ double sd(const json& j, const char* key) {
     return 0.0;
 }
 
-int64_t num_i64(const json& j, const char* key) {
+int64_t num_i64(const json& j, const std::string_view key) {
     if (j.is_object() && j.contains(key) && j.at(key).is_number())
         return j.at(key).get<int64_t>();
     return 0;
 }
 
-int num_int(const json& j, const char* key) {
+int num_int(const json& j, const std::string_view key) {
     if (j.is_object() && j.contains(key) && j.at(key).is_number())
         return j.at(key).get<int>();
     return 0;
 }
 
-std::string str_field(const json& j, const char* key) {
+std::string str_field(const json& j, const std::string_view key) {
     if (j.is_object() && j.contains(key) && j.at(key).is_string())
         return j.at(key).get<std::string>();
     return {};
