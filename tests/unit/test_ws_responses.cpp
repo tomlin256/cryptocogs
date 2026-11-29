@@ -19,12 +19,33 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <string>
+#include <vector>
+
 using json = nlohmann::json;
 using namespace exchange::kraken::ws::test;
+
+namespace {
+
+// Members whose wire name Kraken deprecates or does not document: the types do not offer them.
+template<typename T> concept HasTimestamp = requires(T v) { v.timestamp; };
+template<typename T> concept HasLeavesQty = requires(T v) { v.leaves_qty; };
+template<typename T> concept HasHoldTrade = requires(T v) { v.hold_trade; };
+
+} // namespace
+
+static_assert(!HasTimestamp<exchange::kraken::ws::OHLCData>);       // deprecated: "use interval_begin"
+static_assert(!HasLeavesQty<exchange::kraken::ws::ExecutionData>);  // not on the executions page
+static_assert(!HasHoldTrade<exchange::kraken::ws::BalanceData>);    // not on the balances page
 
 // ─────────────────────────────────────────────────────────────────────────────
 // identify_message — one test per MessageKind covered by the sample constants
 // ─────────────────────────────────────────────────────────────────────────────
+
+TEST(IdentifyMessage, Level3) {
+    EXPECT_EQ(exchange::kraken::ws::identify_message(json::parse(kLevel3UpdateDocJson)),
+              exchange::kraken::ws::MessageKind::Level3);
+}
 
 TEST(IdentifyMessage, Ticker) {
     EXPECT_EQ(exchange::kraken::ws::identify_message(json::parse(kTickerSnapshotJson)),
@@ -62,12 +83,12 @@ TEST(IdentifyMessage, Heartbeat) {
 }
 
 TEST(IdentifyMessage, Executions) {
-    EXPECT_EQ(exchange::kraken::ws::identify_message(json::parse(kExecutionsSnapshotJson)),
+    EXPECT_EQ(exchange::kraken::ws::identify_message(json::parse(kExecutionsTradeDocJson)),
               exchange::kraken::ws::MessageKind::Executions);
 }
 
 TEST(IdentifyMessage, Balances) {
-    EXPECT_EQ(exchange::kraken::ws::identify_message(json::parse(kBalancesSnapshotJson)),
+    EXPECT_EQ(exchange::kraken::ws::identify_message(json::parse(kBalancesSnapshotDocJson)),
               exchange::kraken::ws::MessageKind::Balances);
 }
 
@@ -131,6 +152,62 @@ TEST(ParseStatusMessage, FieldsFromSampleJson) {
     EXPECT_EQ(m.type, "update");
     EXPECT_EQ(m.system, "online");
     EXPECT_EQ(m.version, "2.0.10");
+    EXPECT_EQ(m.api_version, "v2");
+    EXPECT_EQ(m.connection_id, 8869243459854524911ULL);
+    EXPECT_TRUE(m.upcoming_maintenance.empty());
+    EXPECT_TRUE(m.emergency.empty());
+}
+
+TEST(ParseStatusMessage, LiveFrameWithEmptyLists) {
+    const auto m = exchange::kraken::ws::StatusMessage::from_json(json::parse(kStatusUpdateLiveJson));
+    EXPECT_EQ(m.connection_id, 164539514248269777ULL);
+    EXPECT_TRUE(m.upcoming_maintenance.empty());
+    EXPECT_TRUE(m.emergency.empty());
+}
+
+TEST(ParseStatusMessage, DocMaintenanceAndIncident) {
+    const auto m = exchange::kraken::ws::StatusMessage::from_json(json::parse(kStatusMaintenanceDocJson));
+    EXPECT_EQ(m.version, "2.0.0");
+    EXPECT_EQ(m.connection_id, 13834774380200032777ULL);
+
+    ASSERT_EQ(m.upcoming_maintenance.size(), 1u);
+    const auto& w = m.upcoming_maintenance[0];
+    EXPECT_EQ(w.event_id, 21);
+    EXPECT_EQ(w.title, "Scheduled Maintenance");
+    EXPECT_EQ(w.expected_start_utc, "2025-08-12T02:00:00Z");
+    EXPECT_EQ(w.expected_end_utc, "2025-08-12T03:00:00Z");
+    EXPECT_EQ(w.time_to_start_s, 1800);
+    EXPECT_EQ(w.phase, "approaching_30m");
+    EXPECT_EQ(w.affected_services, (std::vector<std::string>{"futures_ws", "futures_trading"}));
+    EXPECT_EQ(w.order_submission, "discouraged");
+    EXPECT_EQ(w.recommended_action, "reduce_activity");
+    EXPECT_EQ(w.cancel_before_utc, "2025-08-12T01:55:00Z");
+    EXPECT_EQ(w.source_url, "https://stspg.io/mt18zxvtzz00");
+
+    ASSERT_EQ(m.emergency.size(), 1u);
+    const auto& i = m.emergency[0];
+    EXPECT_EQ(i.event_id, 4821);
+    EXPECT_EQ(i.title, "Spot Connectivity Incident");
+    EXPECT_EQ(i.incident_status, "identified");
+    EXPECT_EQ(i.impact, "major");
+    EXPECT_EQ(i.affected_services, std::vector<std::string>{"futures_ws"});
+    EXPECT_EQ(i.started_at_utc, "2025-08-12T00:14:30Z");
+    ASSERT_EQ(i.next_steps.size(), 1u);
+    EXPECT_EQ(i.next_steps[0].applies_to, std::vector<std::string>{"futures_ws"});
+    EXPECT_EQ(i.next_steps[0].type, "expected_restart");
+    EXPECT_EQ(i.next_steps[0].expected_at_utc, "2025-08-12T00:45:00Z");
+    EXPECT_EQ(i.source_url, "https://status.kraken.com/incidents/4821");
+}
+
+// The page documents expected_end_utc and cancel_before_utc as "string | null": null reads as unset.
+TEST(ParseStatusMessage, NullTimesReadAsUnset) {
+    json j = json::parse(kStatusMaintenanceDocJson);
+    j["data"][0]["upcoming_maintenance"][0]["expected_end_utc"]  = nullptr;
+    j["data"][0]["upcoming_maintenance"][0]["cancel_before_utc"] = nullptr;
+    const auto m = exchange::kraken::ws::StatusMessage::from_json(j);
+    ASSERT_EQ(m.upcoming_maintenance.size(), 1u);
+    EXPECT_FALSE(m.upcoming_maintenance[0].expected_end_utc.has_value());
+    EXPECT_FALSE(m.upcoming_maintenance[0].cancel_before_utc.has_value());
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -175,6 +252,13 @@ TEST(ParseTickerMessage, FieldsFromSampleJson) {
     EXPECT_DOUBLE_EQ(d.change_pct, 1.54);
 }
 
+TEST(ParseTickerMessage, LiveTimestamp) {
+    const auto m = exchange::kraken::ws::TickerMessage::from_json(json::parse(kTickerSnapshotLiveJson));
+    ASSERT_EQ(m.data.size(), 1u);
+    EXPECT_EQ(m.data[0].timestamp, "2026-11-29T16:27:01.742525Z");
+    EXPECT_DOUBLE_EQ(m.data[0].last, 59913.2);
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // BookMessage
 // ─────────────────────────────────────────────────────────────────────────────
@@ -194,6 +278,58 @@ TEST(ParseBookMessage, FieldsFromSampleJson) {
     EXPECT_DOUBLE_EQ(d.bids[0].qty, 0.03228444);
     ASSERT_HAS_VALUE(d.checksum);
     EXPECT_EQ(d.checksum.value(), 2552662837u);
+}
+
+TEST(ParseBookMessage, LiveUpdateWithTimestamp) {
+    const auto m = exchange::kraken::ws::BookMessage::from_json(json::parse(kBookUpdateLiveJson));
+    EXPECT_EQ(m.type, "update");
+    ASSERT_EQ(m.data.size(), 1u);
+    const auto& d = m.data[0];
+    EXPECT_TRUE(d.bids.empty());
+    ASSERT_EQ(d.asks.size(), 1u);
+    EXPECT_DOUBLE_EQ(d.asks[0].price, 59913.3);
+    EXPECT_DOUBLE_EQ(d.asks[0].qty, 0.0020935);
+    EXPECT_EQ(d.checksum, 1825896462u);
+    EXPECT_EQ(d.timestamp, "2026-11-29T16:27:01.843948Z");
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Level3Message
+// ─────────────────────────────────────────────────────────────────────────────
+
+TEST(ParseLevel3Message, DocSnapshot) {
+    const auto m = exchange::kraken::ws::Level3Message::from_json(json::parse(kLevel3SnapshotDocJson));
+    EXPECT_EQ(m.channel, "level3");
+    EXPECT_EQ(m.type, "snapshot");
+    ASSERT_EQ(m.data.size(), 1u);
+    const auto& d = m.data[0];
+    EXPECT_EQ(d.symbol, "MATIC/USD");
+    EXPECT_EQ(d.checksum, 281817320u);
+    ASSERT_EQ(d.bids.size(), 3u);
+    EXPECT_FALSE(d.bids[0].event.has_value());
+    EXPECT_EQ(d.bids[0].order_id, "O6ZQNQ-BXL4E-5WGINO");
+    EXPECT_DOUBLE_EQ(d.bids[0].limit_price, 0.5629);
+    EXPECT_DOUBLE_EQ(d.bids[0].order_qty, 111.56125344);
+    EXPECT_EQ(d.bids[0].timestamp, "2023-10-06T17:35:00.279389650Z");
+    ASSERT_EQ(d.asks.size(), 3u);
+    EXPECT_EQ(d.asks[0].order_id, "OLLSXO-HDMT3-BUOKEI");
+    EXPECT_DOUBLE_EQ(d.asks[0].limit_price, 0.563);
+}
+
+TEST(ParseLevel3Message, DocUpdateCarriesEachOrdersEvent) {
+    const auto m = exchange::kraken::ws::Level3Message::from_json(json::parse(kLevel3UpdateDocJson));
+    EXPECT_EQ(m.type, "update");
+    ASSERT_EQ(m.data.size(), 1u);
+    const auto& d = m.data[0];
+    EXPECT_EQ(d.checksum, 2841398499u);
+    EXPECT_TRUE(d.bids.empty());
+    ASSERT_EQ(d.asks.size(), 4u);
+    EXPECT_EQ(d.asks[0].event, "delete");
+    EXPECT_EQ(d.asks[0].order_id, "OOIATY-6EIWY-ACVIUN");
+    EXPECT_DOUBLE_EQ(d.asks[0].order_qty, 302.89736033);
+    EXPECT_EQ(d.asks[0].timestamp, "2023-10-06T18:21:00.097010033Z");
+    EXPECT_EQ(d.asks[1].event, "add");
+    EXPECT_EQ(d.asks[1].order_id, "O2BN53-5RSB2-V3J57T");
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -226,7 +362,6 @@ TEST(ParseOHLCMessage, FieldsFromSampleJson) {
     ASSERT_EQ(m.data.size(), 1u);
     const auto& d = m.data[0];
     EXPECT_EQ(d.symbol, "BTC/USD");
-    EXPECT_EQ(d.timestamp, "2026-03-15T11:27:00.000000Z");
     EXPECT_DOUBLE_EQ(d.open, 71749.1);
     EXPECT_DOUBLE_EQ(d.high, 71749.1);
     EXPECT_DOUBLE_EQ(d.low, 71712.0);
@@ -243,92 +378,170 @@ TEST(ParseOHLCMessage, FieldsFromSampleJson) {
 // InstrumentMessage — data is {"assets":[…], "pairs":[…]}
 // ─────────────────────────────────────────────────────────────────────────────
 
-TEST(ParseInstrumentMessage, FieldsFromSampleJson) {
+TEST(ParseInstrumentMessage, LiveSnapshot) {
     auto m = exchange::kraken::ws::InstrumentMessage::from_json(json::parse(kInstrumentSnapshotJson));
     EXPECT_EQ(m.channel, "instrument");
     EXPECT_EQ(m.type, "snapshot");
 
-    // assets
-    ASSERT_EQ(m.assets.size(), 1u);
-    const auto& a = m.assets[0];
-    EXPECT_EQ(a.id, "BTC");
-    EXPECT_EQ(a.status, "enabled");
-    ASSERT_HAS_VALUE(a.precision);
-    EXPECT_EQ(a.precision.value(), 10);
-    ASSERT_HAS_VALUE(a.precision_display);
-    EXPECT_EQ(a.precision_display.value(), 5);
-    ASSERT_HAS_VALUE(a.borrowable);
-    EXPECT_TRUE(a.borrowable.value());
-    ASSERT_HAS_VALUE(a.collateral_value);
-    EXPECT_DOUBLE_EQ(a.collateral_value.value(), 1.0);
-    ASSERT_HAS_VALUE(a.margin_rate);
-    EXPECT_DOUBLE_EQ(a.margin_rate.value(), 0.02);
+    ASSERT_EQ(m.assets.size(), 2u);
+    const auto& btc = m.assets[0];
+    EXPECT_EQ(btc.id, "BTC");
+    EXPECT_EQ(btc.status, "enabled");
+    EXPECT_EQ(btc.precision, 10);
+    EXPECT_EQ(btc.precision_display, 5);
+    EXPECT_EQ(btc.borrowable, true);
+    EXPECT_EQ(btc.collateral_value, 0.99);
+    EXPECT_EQ(btc.margin_rate, 0.01);
+    EXPECT_EQ(btc.class_, "currency");
+    EXPECT_FALSE(btc.multiplier.has_value());
+    const auto& tsla = m.assets[1];
+    EXPECT_EQ(tsla.id, "TSLAx");
+    EXPECT_EQ(tsla.class_, "tokenized_asset");
+    EXPECT_EQ(tsla.multiplier, 1.0);
+    EXPECT_FALSE(tsla.borrowable.has_value());
 
-    // pairs
-    ASSERT_EQ(m.pairs.size(), 1u);
+    ASSERT_EQ(m.pairs.size(), 2u);
     const auto& p = m.pairs[0];
     EXPECT_EQ(p.symbol, "BTC/USD");
     EXPECT_EQ(p.base, "BTC");
     EXPECT_EQ(p.quote, "USD");
     EXPECT_EQ(p.status, "online");
     EXPECT_DOUBLE_EQ(p.qty_increment, 0.00000001);
-    EXPECT_DOUBLE_EQ(p.qty_min, 0.0001);
+    EXPECT_DOUBLE_EQ(p.qty_min, 0.00006);
     EXPECT_DOUBLE_EQ(p.price_increment, 0.1);
     EXPECT_DOUBLE_EQ(p.cost_min, 0.5);
-    EXPECT_EQ(p.margin_initial, 20);
-    ASSERT_HAS_VALUE(p.position_limit_long);
-    EXPECT_EQ(p.position_limit_long.value(), 250);
-    ASSERT_HAS_VALUE(p.position_limit_short);
-    EXPECT_EQ(p.position_limit_short.value(), 250);
-    ASSERT_HAS_VALUE(p.has_index);
-    EXPECT_TRUE(p.has_index.value());
-    ASSERT_HAS_VALUE(p.cost_precision);
-    EXPECT_EQ(p.cost_precision.value(), 5);
-    ASSERT_HAS_VALUE(p.qty_precision);
-    EXPECT_EQ(p.qty_precision.value(), 10);
+    ASSERT_HAS_VALUE(p.margin_initial);
+    EXPECT_DOUBLE_EQ(*p.margin_initial, 0.1);   // a float: read into an integer it was 0
+    EXPECT_EQ(p.position_limit_long, 350);
+    EXPECT_EQ(p.position_limit_short, 250);
+    EXPECT_EQ(p.has_index, false);
+    EXPECT_EQ(p.cost_precision, 5);
+    EXPECT_EQ(p.qty_precision, 8);
+    EXPECT_EQ(p.marginable, true);
+    EXPECT_EQ(p.price_precision, 1);
+    EXPECT_EQ(p.ws_display_price_precision, 1);
+
+    const auto& eur = m.pairs[1];
+    EXPECT_EQ(eur.symbol, "EUR/USD");
+    EXPECT_EQ(eur.marginable, false);
+    EXPECT_FALSE(eur.margin_initial.has_value());   // marginable pairs only
+    EXPECT_FALSE(eur.position_limit_long.has_value());
+    EXPECT_EQ(eur.price_precision, 5);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ExecutionsMessage
 // ─────────────────────────────────────────────────────────────────────────────
 
-TEST(ParseExecutionsMessage, FieldsFromSampleJson) {
-    auto m = exchange::kraken::ws::ExecutionsMessage::from_json(json::parse(kExecutionsSnapshotJson));
+TEST(ParseExecutionsMessage, DocPendingNew) {
+    const auto m = exchange::kraken::ws::ExecutionsMessage::from_json(json::parse(kExecutionsPendingNewDocJson));
     EXPECT_EQ(m.channel, "executions");
-    EXPECT_EQ(m.type, "snapshot");
+    EXPECT_EQ(m.type, "update");
+    EXPECT_EQ(m.sequence, 8);
     ASSERT_EQ(m.data.size(), 1u);
     const auto& d = m.data[0];
-    EXPECT_EQ(d.exec_id, "EXEC-001");
-    EXPECT_EQ(d.exec_type, "trade");
-    EXPECT_EQ(d.order_id, "ORDER-001");
+    EXPECT_EQ(d.order_id, "OK4GJX-KSTLS-7DZZO5");
+    EXPECT_EQ(d.order_userref, 3);
     EXPECT_EQ(d.symbol, "BTC/USD");
-    EXPECT_EQ(d.side, "buy");
+    EXPECT_DOUBLE_EQ(d.order_qty, 0.005);
+    EXPECT_EQ(d.cum_cost, 0.0);
+    EXPECT_EQ(d.time_in_force, "GTC");
+    EXPECT_EQ(d.exec_type, "pending_new");
+    EXPECT_EQ(d.side, "sell");
     EXPECT_EQ(d.order_type, "limit");
-    EXPECT_DOUBLE_EQ(d.order_qty, 0.1);
-    EXPECT_DOUBLE_EQ(d.cum_qty, 0.1);
-    EXPECT_DOUBLE_EQ(d.leaves_qty, 0.0);
-    EXPECT_DOUBLE_EQ(d.last_qty, 0.1);
-    EXPECT_DOUBLE_EQ(d.last_price, 50000.0);
-    EXPECT_DOUBLE_EQ(d.avg_price, 50000.0);
-    EXPECT_DOUBLE_EQ(d.cost, 5000.0);
-    EXPECT_EQ(d.order_status, "filled");
-    EXPECT_EQ(d.timestamp, "2026-03-15T12:00:00.000Z");
-    ASSERT_HAS_VALUE(d.fee);
-    EXPECT_DOUBLE_EQ(d.fee.value(), 2.5);
-    ASSERT_HAS_VALUE(d.fee_currency);
-    EXPECT_EQ(d.fee_currency.value(), "USD");
-    ASSERT_HAS_VALUE(d.liquidity_ind);
-    EXPECT_EQ(d.liquidity_ind.value(), "m");
-    ASSERT_HAS_VALUE(d.fee_ccy_pref);
-    EXPECT_EQ(d.fee_ccy_pref.value(), "fciq");
-    ASSERT_HAS_VALUE(d.limit_price);
-    EXPECT_DOUBLE_EQ(d.limit_price.value(), 50000.0);
-    ASSERT_HAS_VALUE(d.time_in_force);
-    EXPECT_EQ(d.time_in_force.value(), "GTC");
-    ASSERT_HAS_VALUE(d.post_only);
-    EXPECT_FALSE(d.post_only.value());
-    ASSERT_HAS_VALUE(d.margin);
-    EXPECT_FALSE(d.margin.value());
+    EXPECT_EQ(d.limit_price, 26500.0);
+    EXPECT_EQ(d.order_status, "pending_new");
+    EXPECT_EQ(d.fee_usd_equiv, 0.0);
+    EXPECT_EQ(d.fee_ccy_pref, "fciq");
+    EXPECT_EQ(d.timestamp, "2023-09-22T10:33:05.709950Z");
+    EXPECT_FALSE(d.fees.has_value());
+    EXPECT_FALSE(d.fee.has_value());
+    EXPECT_FALSE(d.trade_id.has_value());
+}
+
+TEST(ParseExecutionsMessage, DocNew) {
+    const auto m = exchange::kraken::ws::ExecutionsMessage::from_json(json::parse(kExecutionsNewDocJson));
+    EXPECT_EQ(m.sequence, 9);
+    ASSERT_EQ(m.data.size(), 1u);
+    EXPECT_EQ(m.data[0].exec_type, "new");
+    EXPECT_EQ(m.data[0].order_status, "new");
+    EXPECT_EQ(m.data[0].order_userref, 3);
+    EXPECT_FALSE(m.data[0].limit_price.has_value());
+}
+
+TEST(ParseExecutionsMessage, DocTrade) {
+    const auto m = exchange::kraken::ws::ExecutionsMessage::from_json(json::parse(kExecutionsTradeDocJson));
+    EXPECT_EQ(m.sequence, 10);
+    ASSERT_EQ(m.data.size(), 1u);
+    const auto& d = m.data[0];
+    EXPECT_EQ(d.exec_id, "TGBB7L-HT5LX-J3BZ4A");
+    EXPECT_EQ(d.exec_type, "trade");
+    EXPECT_EQ(d.trade_id, 62887576);
+    EXPECT_DOUBLE_EQ(d.last_qty, 0.005);
+    EXPECT_DOUBLE_EQ(d.last_price, 26599.9);
+    EXPECT_EQ(d.liquidity_ind, "t");
+    EXPECT_DOUBLE_EQ(d.cost, 132.9995);
+    EXPECT_EQ(d.order_status, "partially_filled");
+    EXPECT_DOUBLE_EQ(d.cum_qty, 0.005);
+    EXPECT_EQ(d.cum_cost, 132.9995);
+    EXPECT_DOUBLE_EQ(d.avg_price, 26599.9);
+    EXPECT_EQ(d.fee_usd_equiv, 0.3458);
+    ASSERT_HAS_VALUE(d.fees);
+    ASSERT_EQ(d.fees->size(), 1u);
+    EXPECT_EQ((*d.fees)[0].asset, "USD");
+    EXPECT_DOUBLE_EQ((*d.fees)[0].qty, 0.3458);
+    EXPECT_EQ(d.fee, 0.3458);
+    EXPECT_EQ(d.fee_currency, "USD");
+}
+
+// The fields of a report that no example of the page carries: each is read under its documented name.
+TEST(ParseExecutionsMessage, EveryDocumentedField) {
+    const auto m = exchange::kraken::ws::ExecutionsMessage::from_json(json::parse(R"({"channel":"executions",
+        "type":"snapshot","sequence":1,"data":[{"order_id":"O1","exec_type":"restated","amended":true,
+        "cash_order_qty":10.5,"contingent":{"order_type":"stop-loss-limit","trigger_price":-2.0,"trigger_price_type":"pct",
+        "limit_price":-3.0,"limit_price_type":"pct"},"display_qty":0.5,"display_qty_remain":0.25,
+        "effective_time":"2026-01-01T00:00:00Z","expire_time":"2026-01-02T00:00:00Z","ext_ord_id":"E-O","ext_exec_id":"E-X",
+        "liquidated":false,"margin_borrow":true,"no_mpp":false,"ord_ref_id":"OREF","position_status":"opened","ratecount":7,
+        "reduce_only":true,"sender_sub_id":"SUB","triggers":{"reference":"index","price":100.0,"price_type":"static",
+        "actual_price":101.0,"peak_price":102.0,"last_price":103.0,"status":"triggered","timestamp":"2026-01-01T00:00:01Z"},
+        "user":"AA96N74GCGEFN8KI","reason":"User requested","post_only":true,"margin":false}]})"));
+    ASSERT_EQ(m.data.size(), 1u);
+    const auto& d = m.data[0];
+    EXPECT_EQ(d.amended, true);
+    EXPECT_EQ(d.cash_order_qty, 10.5);
+    ASSERT_HAS_VALUE(d.contingent);
+    EXPECT_EQ(d.contingent->order_type, "stop-loss-limit");
+    EXPECT_EQ(d.contingent->trigger_price, -2.0);
+    EXPECT_EQ(d.contingent->trigger_price_type, "pct");
+    EXPECT_EQ(d.contingent->limit_price, -3.0);
+    EXPECT_EQ(d.contingent->limit_price_type, "pct");
+    EXPECT_EQ(d.display_qty, 0.5);
+    EXPECT_EQ(d.display_qty_remain, 0.25);
+    EXPECT_EQ(d.effective_time, "2026-01-01T00:00:00Z");
+    EXPECT_EQ(d.expire_time, "2026-01-02T00:00:00Z");
+    EXPECT_EQ(d.ext_ord_id, "E-O");
+    EXPECT_EQ(d.ext_exec_id, "E-X");
+    EXPECT_EQ(d.liquidated, false);
+    EXPECT_EQ(d.margin_borrow, true);
+    EXPECT_EQ(d.no_mpp, false);
+    EXPECT_EQ(d.ord_ref_id, "OREF");
+    EXPECT_EQ(d.position_status, "opened");
+    EXPECT_EQ(d.ratecount, 7);
+    EXPECT_EQ(d.reduce_only, true);
+    EXPECT_EQ(d.sender_sub_id, "SUB");
+    ASSERT_HAS_VALUE(d.triggers);
+    EXPECT_EQ(d.triggers->reference, "index");
+    EXPECT_EQ(d.triggers->price, 100.0);
+    EXPECT_EQ(d.triggers->price_type, "static");
+    EXPECT_EQ(d.triggers->actual_price, 101.0);
+    EXPECT_EQ(d.triggers->peak_price, 102.0);
+    EXPECT_EQ(d.triggers->last_price, 103.0);
+    EXPECT_EQ(d.triggers->status, "triggered");
+    EXPECT_EQ(d.triggers->timestamp, "2026-01-01T00:00:01Z");
+    EXPECT_EQ(d.user, "AA96N74GCGEFN8KI");
+    EXPECT_EQ(d.reason, "User requested");
+    EXPECT_EQ(d.post_only, true);
+    EXPECT_EQ(d.margin, false);
 }
 
 TEST(ParseExecutionsMessage, MultiElementFeesArraySums) {
@@ -350,9 +563,8 @@ TEST(ParseExecutionsMessage, MultiElementFeesArraySums) {
     EXPECT_EQ(d.liquidity_ind.value(), "t");
 }
 
-TEST(ParseExecutionsMessage, LegacySingularFeeFallback) {
-    // A payload without a `fees` array still parses via the singular `fee` /
-    // `fee_currency` fallback (legacy / synthetic form).
+// `fee` and `fee_currency` are not fields of the page: a report that carries them and no `fees` has no fee.
+TEST(ParseExecutionsMessage, ASingularFeeIsNotRead) {
     const char* jsonStr = R"({"channel":"executions","type":"update","data":[{
         "exec_id":"E1","exec_type":"trade","order_id":"O1","symbol":"BTC/USD",
         "side":"buy","order_type":"limit","last_qty":0.01,"last_price":50000.0,
@@ -360,29 +572,56 @@ TEST(ParseExecutionsMessage, LegacySingularFeeFallback) {
     }]})";
     auto m = exchange::kraken::ws::ExecutionsMessage::from_json(json::parse(jsonStr));
     ASSERT_EQ(m.data.size(), 1u);
-    const auto& d = m.data[0];
-    ASSERT_HAS_VALUE(d.fee);
-    EXPECT_DOUBLE_EQ(d.fee.value(), 2.5);
-    ASSERT_HAS_VALUE(d.fee_currency);
-    EXPECT_EQ(d.fee_currency.value(), "USD");
-    EXPECT_FALSE(d.liquidity_ind.has_value());
+    EXPECT_FALSE(m.data[0].fee.has_value());
+    EXPECT_FALSE(m.data[0].fee_currency.has_value());
+    EXPECT_FALSE(m.data[0].fees.has_value());
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // BalancesMessage
 // ─────────────────────────────────────────────────────────────────────────────
 
-TEST(ParseBalancesMessage, FieldsFromSampleJson) {
-    auto m = exchange::kraken::ws::BalancesMessage::from_json(json::parse(kBalancesSnapshotJson));
+TEST(ParseBalancesMessage, DocSnapshot) {
+    const auto m = exchange::kraken::ws::BalancesMessage::from_json(json::parse(kBalancesSnapshotDocJson));
     EXPECT_EQ(m.channel, "balances");
     EXPECT_EQ(m.type, "snapshot");
-    ASSERT_EQ(m.data.size(), 2u);
-    EXPECT_EQ(m.data[0].asset, "BTC");
-    EXPECT_DOUBLE_EQ(m.data[0].balance, 1.5);
-    EXPECT_DOUBLE_EQ(m.data[0].hold_trade, 0.1);
-    EXPECT_EQ(m.data[1].asset, "USD");
-    EXPECT_DOUBLE_EQ(m.data[1].balance, 25000.0);
-    EXPECT_DOUBLE_EQ(m.data[1].hold_trade, 5000.0);
+    EXPECT_EQ(m.sequence, 1);
+    ASSERT_EQ(m.data.size(), 3u);
+    const auto& matic = m.data[1];
+    EXPECT_EQ(matic.asset, "MATIC");
+    EXPECT_EQ(matic.asset_class, "currency");
+    EXPECT_DOUBLE_EQ(matic.balance, 500.0);
+    ASSERT_HAS_VALUE(matic.wallets);
+    ASSERT_EQ(matic.wallets->size(), 2u);
+    EXPECT_EQ((*matic.wallets)[0].type, "spot");
+    EXPECT_EQ((*matic.wallets)[0].id, "main");
+    EXPECT_DOUBLE_EQ((*matic.wallets)[0].balance, 300.0);
+    EXPECT_EQ((*matic.wallets)[1].type, "earn");
+    EXPECT_EQ((*matic.wallets)[1].id, "flex");
+    EXPECT_DOUBLE_EQ((*matic.wallets)[1].balance, 200.0);
+    EXPECT_FALSE(matic.ledger_id.has_value());
+}
+
+TEST(ParseBalancesMessage, DocDepositUpdate) {
+    const auto m = exchange::kraken::ws::BalancesMessage::from_json(json::parse(kBalancesUpdateDocJson));
+    EXPECT_EQ(m.type, "update");
+    EXPECT_EQ(m.sequence, 2);
+    ASSERT_EQ(m.data.size(), 1u);
+    const auto& d = m.data[0];
+    EXPECT_EQ(d.ledger_id, "ADKKFF-WEA5A-CNUBHG");
+    EXPECT_EQ(d.ref_id, "AGBWUJRU-LAREZ-W3UFAN");
+    EXPECT_EQ(d.timestamp, "2023-09-22T10:23:42.925034Z");
+    EXPECT_EQ(d.type, "deposit");
+    EXPECT_EQ(d.asset, "BTC");
+    EXPECT_EQ(d.asset_class, "currency");
+    EXPECT_EQ(d.category, "deposit");
+    EXPECT_EQ(d.wallet_type, "spot");
+    EXPECT_EQ(d.wallet_id, "main");
+    EXPECT_EQ(d.amount, 0.01);
+    EXPECT_EQ(d.fee, 0.0);
+    EXPECT_DOUBLE_EQ(d.balance, 0.02);
+    EXPECT_FALSE(d.wallets.has_value());
+    EXPECT_FALSE(d.user.has_value());
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

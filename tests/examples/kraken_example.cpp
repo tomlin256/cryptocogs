@@ -310,7 +310,7 @@ int main(int argc, char* argv[]) {
             "channel": "executions", "type": "update",
             "data": [{"exec_id":"EX1","exec_type":"filled","order_id":"ORD1",
                       "symbol":"BTC/USD","side":"buy","order_type":"limit",
-                      "order_qty":1.2,"cum_qty":1.2,"leaves_qty":0.0,
+                      "order_qty":1.2,"cum_qty":1.2,
                       "last_qty":1.2,"last_price":26492.5,"avg_price":26492.5,
                       "cost":31791.0,"order_status":"filled","timestamp":"2024-01-01T00:00:00Z"}]
         })");

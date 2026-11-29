@@ -526,6 +526,31 @@ TEST(Cancel, UnsubscribeCarriesTheParametersOfTheSubscription) {
                               "execution_venue":"bitnomial-exchange"}})"));
 }
 
+// A level3 frame (the level3 page's update) reaches the callback of a Level3SubscribeRequest: it routes by its channel.
+TEST(Subscribe, Level3FrameReachesItsSubscription) {
+    auto [client, conn] = make_test_client();
+
+    exchange::kraken::ws::Level3SubscribeRequest req;
+    req.symbols = std::vector<std::string>{"MATIC/USD"};
+    req.token   = "token";
+    std::vector<exchange::kraken::ws::Level3Message> got;
+    auto fut = client->subscribe_async(std::move(req),
+                                       [&got](const exchange::kraken::ws::Level3Message& m) { got.push_back(m); });
+    conn->inject_message(make_subscribe_ack(json::parse(conn->sent().back())["req_id"].get<int64_t>(), true, "level3"));
+    auto [ack, handle] = fut.get();
+    ASSERT_TRUE(ack.ok);
+
+    conn->inject_message(R"({"channel":"level3","type":"update","data":[{"checksum":2841398499,"symbol":"MATIC/USD",
+        "bids":[],"asks":[{"event":"delete","order_id":"OOIATY-6EIWY-ACVIUN","limit_price":0.5636,
+        "order_qty":302.89736033,"timestamp":"2023-10-06T18:21:00.097010033Z"}]}]})");
+
+    ASSERT_EQ(got.size(), 1u);
+    ASSERT_EQ(got[0].data.size(), 1u);
+    ASSERT_EQ(got[0].data[0].asks.size(), 1u);
+    EXPECT_EQ(got[0].data[0].asks[0].event, "delete");
+    handle.cancel();
+}
+
 TEST(Cancel, IsIdempotent) {
     auto [client, conn] = make_test_client();
 

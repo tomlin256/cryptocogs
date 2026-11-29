@@ -14,6 +14,7 @@
 #include <CLI/CLI.hpp>
 #include <spdlog/spdlog.h>
 
+#include <cstddef>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -92,7 +93,8 @@ int main(int argc, char* argv[])
                   {
                      auto bals = exchange::kraken::ws::BalancesMessage::from_json(j);
                      for (const auto& b : bals.data)
-                        spdlog::info("Balance {}: {:.8f} (hold: {:.8f})", b.asset, b.balance, b.hold_trade);
+                        spdlog::info("Balance {}: {:.8f} ({} wallets)", b.asset, b.balance,
+                                     b.wallets ? b.wallets->size() : std::size_t{0});
                      break;
                   }
                   default:

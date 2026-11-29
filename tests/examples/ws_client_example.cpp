@@ -224,9 +224,9 @@ static void run_ohlc(const std::string& symbol, std::optional<int> interval) {
         sub_req,
         [](const exchange::kraken::ws::OHLCMessage& msg) {
             for (const auto& d : msg.data)
-                spdlog::info("[ohlc/{}] {} ts={} O={:.4f} H={:.4f} L={:.4f} "
+                spdlog::info("[ohlc/{}] {} begin={} O={:.4f} H={:.4f} L={:.4f} "
                              "C={:.4f} vol={:.4f} trades={}",
-                             msg.type, d.symbol, d.timestamp,
+                             msg.type, d.symbol, d.interval_begin,
                              d.open, d.high, d.low, d.close,
                              d.volume, d.trades);
         },
