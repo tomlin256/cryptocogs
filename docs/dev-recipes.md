@@ -23,7 +23,7 @@ cmake --build /tmp/x/<preset name> -j4 -- -k                                    
 
 - Apple's libc++ marks `std::future::get` `[[nodiscard]]` and libstdc++ does not: a discarded `fut.get()` warns on the Mac only.
 - GCC 13 (`-Wmissing-field-initializers`) and clang 23 (`-Wmissing-designated-field-initializers`) warn about a designated-initialiser list that leaves members out; Apple clang 21 does not.
-- GCC 15 at `-O2` under ThreadSanitizer reports the destructor of a local whose `std::optional<std::string>` is never engaged as `-Wmaybe-uninitialized` (a false positive; Release, ASan and GCC 13 do not). The four tests in `test_ws_client.cpp` that hit it move the request into `subscribe_async` instead of copying it.
+- GCC 15 at `-O2` under ThreadSanitizer reports the destructor of a local whose `std::optional<std::string>` is never engaged as `-Wmaybe-uninitialized` (a false positive; Release, ASan and GCC 13 do not). The four tests in `test_ws_client.cpp` that hit it move the request into `subscribe_async` instead of copying it, and the two README blocks that subscribe a Kraken request (`tests/readme_snippets/`) move it into `subscribe`.
 
 ## Proving a leak fix on Linux
 

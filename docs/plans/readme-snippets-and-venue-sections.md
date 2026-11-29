@@ -65,9 +65,9 @@ also says that "both exchange libraries link it PUBLIC, so a Binance-only build 
 Orders go over REST on both. Public endpoints answer from this host (`GET https://api.exchange.coinbase.com/time` and
 `https://api.crypto.com/exchange/v1/public/get-instruments`: 200), so the examples can be run.
 
-**The README's code, compiled.** Each of the 18 ```` ```cpp ```` blocks was put in a function and compiled with `-fsyntax-only`
+**The README's code, compiled.** Each of the 16 ```` ```cpp ```` blocks was put in a function and compiled with `-fsyntax-only`
 against `include/` and the fetched dependencies of `debug-macos-arm64` (Apple clang 21), with a declaration for each name that a
-fragment takes from the text around it (`client`, `creds`, `webSocket`, `msg`, `j`, `sub`, `callback`). 12 compile. 6 do not:
+fragment takes from the text around it (`client`, `creds`, `webSocket`, `msg`, `j`, `sub`, `callback`). 10 compile. 6 do not:
 
 | Line | Block | Error |
 |---|---|---|
@@ -139,8 +139,8 @@ Defaults stand if you approve the plan as written.
   `tests/CMakeLists.txt` makes `readme_snippets_<venue>` OBJECT libraries of the `<venue>_*.cpp` files behind each venue's flag, so
   the files compile with the project's flags (`-Werror`) on every compiler CI uses, and the clang-tidy gate takes each one as a unit
   as it takes every other source. *Cost*, sized on `test_readme_dependencies` (203 lines and 220 of fixtures): about 180 lines and
-  220 of fixtures; 24 snippet files of about 30 lines with the banner (18 blocks today, 6 new in Step 3); 2 registrations and 4
-  targets; one marker line per block in the README; a clause of about 170 bytes in `CLAUDE.md` (19717 of 21000); 24 more units
+  220 of fixtures; 22 snippet files of about 30 lines with the banner (16 blocks today, 6 new in Step 3); 2 registrations and 4
+  targets; one marker line per block in the README; a clause of about 170 bytes in `CLAUDE.md` (19717 of 21000); 22 more units
   in the build and in the gate (time measured in Step 2); the three gate counts above, which state no count after. *Alternative:*
   fix the blocks and compile them once in a scratch directory, with no check.
 - **D3. Audit the header comments that the README points to.** *Default:* the comment block at the top of the 15 headers and the
@@ -196,16 +196,16 @@ ctest are as green as at the start.
 *Start from green* as in Step 1, with the clang-tidy gate on (`-DCRYPTOCOGS_CLANG_TIDY=clang-tidy`, off again after the step).
 
 *The gap, shown,* in two halves, neither committed:
-- The check and its fixtures are written first and run over the unedited README: red, 18 blocks with no marker.
-- The 18 blocks go into snippet files as they stand (a function per block, whose parameters are the names the block takes from the
+- The check and its fixtures are written first and run over the unedited README: red, 16 blocks with no marker.
+- The 16 blocks go into snippet files as they stand (a function per block, whose parameters are the names the block takes from the
   text around it; the includes the block shows and no others) and the markers into the README: the check is green, and the build of
   the four `readme_snippets_*` targets is red with the six failures of the table and the five missing `spdlog` includes.
 
 *Change.*
 - `tests/doc_checks/check_readme_snippets.cmake` and `check_readme_snippets_fixtures.cmake`, registered in `tests/CMakeLists.txt`
   as `test_readme_snippets` and `test_readme_snippets_fixtures` (top level only, as `test_readme_dependencies` is).
-- `tests/readme_snippets/`: 18 files whose code compiles, and the four targets.
-- The README: the 18 blocks are the files' shown text; the five blocks show `#include <spdlog/spdlog.h>`; the TOML file is
+- `tests/readme_snippets/`: 16 files whose code compiles, and the four targets.
+- The README: the 16 blocks are the files' shown text; the five blocks show `#include <spdlog/spdlog.h>`; the TOML file is
   described as `KrakenCredentials::from_file` reads it; the Binance paragraph says `execute(req, auth)` and constructs the
   `BinanceAuth`; the `Level3` row goes, and a sentence says what the adapter does with that channel (read in this step); the Binance
   pointer says that the reference is in the comments of each header; line 202 names a channel, and is run once against Kraken.
@@ -226,7 +226,7 @@ ctest are as green as at the start.
   of a shown region edited; a marker deleted; a snippet file added that no marker names; a file renamed without its venue prefix;
   and `GetTickerRequest::pairs` renamed in `kraken/rest_api.hpp`, which must turn the build of `readme_snippets_kraken` red (the
   compile half bites). And a change to a scratch copy of the check script for each rule, each of which must turn a fixture red.
-- The gate: the 18 new units pass clang-tidy, findings fixed in the snippets (a README block that reads an optional unchecked is
+- The gate: the 16 new units pass clang-tidy, findings fixed in the snippets (a README block that reads an optional unchecked is
   bad advice), and its run time is recorded.
 
 *Checkpoint.* New compiled code, so every compiler CI uses: `debug-macos-arm64` with the gate on, full build and ctest; in
@@ -256,7 +256,7 @@ host is recorded as such. Nothing private is run (no credentials here).
 
 *Tests.* The 6 new snippet files are compiled and held by `test_readme_snippets`. Once, not as a test (tests have no network): a
 scratch consumer project, configured with `find_package(cryptocogs 2)` against a scratch install of `release-macos-arm64`, compiles
-all 24 snippet files against the installed headers (#71's bar) and runs every public snippet once against the live venue (each
+all 22 snippet files against the installed headers (#71's bar) and runs every public snippet once against the live venue (each
 snippet is a function with external linkage; a scratch `main` calls them). The private blocks are compiled and not run.
 
 *Checkpoint.* As in Step 2: new compiled code. Commit, fetch, push, close #71 with its comment. *Done when:* every new command line
@@ -281,7 +281,7 @@ once they have finished, and not waited for. A finding gets its own issue. *Done
   the README. One copy instead of two, but a fragment's context would need a language of its own in the markdown, an editor gives no
   completion inside a fence, and the clang-tidy gate selects every C++ source under the root that is not in `_deps`, so the
   generated units in `build/` would become units whose names carry the tree's.
-- **One snippet file per venue, a named region per block.** 4 units instead of 24, but the file's includes are shared by its blocks,
+- **One snippet file per venue, a named region per block.** 4 units instead of 22, but the file's includes are shared by its blocks,
   so rule 3 cannot hold: a block could show two includes and need four.
 - **Compile the blocks in a test.** A `cmake -P` script cannot compile; it would need the compiler, the flags and the include path
   of each venue passed in through generator expressions, which is the build's work done twice.
@@ -297,7 +297,7 @@ once they have finished, and not waited for. A finding gets its own issue. *Done
   targets would leave the copies equal and nothing compiled. The venue prefix (rule 4) and the glob make a new file compiled
   without a CMake edit; removing the targets is a change to the build that a reader sees, as removing an example is. A check that
   read the targets would need a tree's `compile_commands.json`, which an Xcode or Visual Studio tree does not write.
-- **24 more units** lengthen every build with the tests on, and the gate. The time is measured in Step 2; if it is large, one file per
+- **22 more units** lengthen every build with the tests on, and the gate. The time is measured in Step 2; if it is large, one file per
   section (rejected above) is the way back, at the cost of rule 3.
 - **Snippets are compiled, not run, by the tests.** Step 3 runs the public ones once against the live venues; a venue's later change
   to its wire format is what the examples, not the README, would show first.
@@ -354,7 +354,8 @@ hit was not ours to change: `ws.hpp` calls `WsResponse<T>` a "uniform response e
 plan's audit.
 
 *Checkpoint.* `debug-macos-arm64`: 50 objects rebuilt (every unit that includes `rest.hpp` or the two auth headers), no warning;
-**600 of 600** (7.1 s with `-j8`).
+**600 of 600** (7.1 s with `-j8`). Committed as `17a2168` and pushed; the two CI runs it started (`cmake-single-platform.yml`,
+46254339396, and `clang-tidy.yml`, 46254339427) finished `success`. #73 and #74 are closed with their comments.
 
 *What differed from the plan.*
 - Two more comments of `common/rest.hpp`, which D3 would have read in Step 3, were false and are corrected here, with the rest of
@@ -363,3 +364,101 @@ plan's audit.
   body, where Binance's and Coinbase's DELETEs (the only ones) put them in the query, which the transport joins with a `?`.
 - The comment at `exchange_http` in `src/CMakeLists.txt` said "Both REST adapters link this" and what the per-adapter clients "used
   to duplicate": it now says that every adapter links it for its REST client.
+
+### Step 2 — The README's code, compiled (D1, D2)
+
+*Start from green.* `debug-macos-arm64` with the gate on (LLVM 23.1.4) at `17a2168`: up to date, no warning; **688 of 688** (23.0 s
+with `-j8`).
+
+*The gap, shown.*
+- The check, written first with its fixtures, over the unedited README: exit 1, the 16 blocks with no marker above them, and no
+  `tests/readme_snippets/` directory.
+- The 16 blocks put into snippet files as they stood (a scratch script copied each block's text, put its leading includes in a region
+  of their own and gave each function the names that the block takes from the text around it) and their markers into the README:
+  the check green, 16 blocks and 16 files; the build of `readme_snippets_kraken` and `readme_snippets_binance` red with 21 errors in 13
+  of the 16 files. They are the six of the table (`Credentials` in two files, a `case` and a `break` outside a `switch`, `pair`, the
+  `double` given to `limit_price` and `qty`, two names for one future); `spdlog` undeclared in the five blocks that show includes and
+  not its own (one of them also `ix`, the type of its two parameters); and two that the `-fsyntax-only` measurement of *What I
+  checked* could not see, because it had no `-Werror`: an unused lambda parameter in the Binance stream block and in the
+  `KrakenWsClient` block. The Binance private call was a comment in its block, so it compiled as it stood.
+
+*The change.*
+- `tests/doc_checks/check_readme_snippets.cmake` (403 lines) and `check_readme_snippets_fixtures.cmake` (352), registered as
+  `test_readme_snippets` and `test_readme_snippets_fixtures` (top level only); the four `readme_snippets_<venue>` OBJECT libraries in
+  `tests/CMakeLists.txt`, one per venue flag, of the `<venue>_*.cpp` files (a glob with `CONFIGURE_DEPENDS`; a venue with no file makes
+  no target).
+- `tests/readme_snippets/`: 17 files (550 lines with their banners), one per C++ block of the README, whose code compiles. The README's
+  17 blocks are their shown text, copied by a scratch script that applies the check's rules; the check is the proof that they agree.
+- The six blocks of the table: `KrakenCredentials` (twice), `GetTickerRequest::pairs`, `exchange::TickPrice::from(26500.0, 1)` and
+  `order_qty`, the `case` inside a `switch` with the token read after a check of `resp`, and `subscribe_async`'s one future read with
+  `get()`. The five blocks show `#include <spdlog/spdlog.h>`, `public_ws` shows `<ixwebsocket/IXWebSocket.h>` too, and
+  `ws_client_example` shows `<chrono>` and `<thread>`, which it uses. The two lambdas log their event, so their blocks show `spdlog`
+  as well, and the Binance stream block then waits and cancels as the Kraken one does. The four statements: the credentials file is described as TOML; the Binance paragraph says `execute(req)` and
+  `execute(req, auth)`, and the private call is a block of its own that constructs the `BinanceAuth`; the `Level3` row is gone, and a
+  sentence below the table says that a `SubscribeRequest` with `SubscribeChannel::Level3` subscribes to the channel and that
+  `identify_message()` returns `MessageKind::Level3` for its frames (both read in `src/kraken/ws_api.cpp`); the Binance pointer says
+  that the reference is in the comments of the headers. The command line is `public_ws ticker BTC/EUR`: run once against Kraken, it
+  printed the ticker snapshot and two updates and exited 0.
+- The gate counts: `clang-tidy.yml` and `check_clang_tidy_workflow.cmake` (its comment and its message) say that without the benchmark
+  flag the benchmark files are not units of the tree, and state no count.
+- `CLAUDE.md`: one bullet under *Tests* (19717 to 19918 bytes of 21000).
+
+*Tests.*
+- The fixtures: 33 checkouts made at run time, 4 accepted and 29 refused, each refusal by a message that names the line or the file
+  at fault. Accepted: blocks that agree with their files (one that shows includes, one fragment, a `~~~` fence with the `c++` info
+  string, a `.DS_Store`), trailing whitespace, blank lines at the ends of a block and of a region, and lines that a CMake list would
+  misread (one that ends in `\`, one with a `[` that does not close). Refused: a block with no marker; a `cxx` block with none; a marker
+  that names no file, a file outside the directory, or that is misspelt; a marker above another block, above a blank line, or on the
+  last line; a block that differs by one line, in its special characters, at the blank line that joins two regions, or after the lines
+  that a list misreads; a block with a line more and with a line less; a file named twice, named by no block, with no venue prefix; a
+  directory in the directory; a region with no end, an end with no begin, nested regions, a file with no region; an include beside
+  shown ones; an indented fence; a fence that does not close; a README with no C++ block; an empty and a missing directory; one run
+  that names five problems.
+- 36 changes to a scratch copy of the check script, one for each rule, each run against the fixtures: all 36 turned them red, and the
+  unchanged copy passed. One rule was found by this step and not by the plan: the first draft of the check left `]` unescaped,
+  reasoning that it closes nothing once no `[` is left. CMake's list splitting counts an unmatched `]` down as well, so a `;` after
+  one no longer separates lines; `agrees` went red, the escape is back, and its comment says why.
+- Six hand-made changes, each in a scratch copy of the repository (`rsync` without `build*` and `.git`; each old text asserted to
+  occur once), each red with the message that names it: a line of a README block edited (README.md:487 against
+  `kraken_rest_public.cpp:23`); a line of a shown region edited (`kraken_rest_add_order.cpp:26`); a marker deleted (the block at
+  README.md:619 has none, and `kraken_ws_async.cpp` is named by no block); a file added that no marker names; a file renamed without
+  its venue prefix; and `GetTickerRequest::pairs` renamed in a copy of `include/`, against which `kraken_rest_public.cpp`, compiled with
+  its command from `compile_commands.json`, fails with "no member named 'pairs'" (the unchanged copy compiles). The copies are
+  deleted.
+- The gate: the 17 new units pass clang-tidy. `kraken_ws_async.cpp` first failed it (`bugprone-unused-local-non-trivial-variable` on
+  the ping's future, which the block now reads); clangd's unused-include hint on `<chrono>` in `kraken_rest_timeouts.cpp` was
+  answered by leaving the include out (the fragment's `HttpTimeouts` brings it). The 17 units take 21.6 s of the gate's 137.7 s of
+  CPU (105 units); the 17 objects compile in 14 s serially and 4 s with `-j8`.
+
+*Checkpoint.*
+- `debug-macos-arm64`, gate on: no warning; **707 of 707** (25.1 s with `-j8`): the 688, the 17 units, and the two new tests (0.10 s
+  and 0.28 s).
+- `ubuntu-dev` (GCC 13.3, `clang-tidy-23`): `debug-linux-arm64` with the gate on, 67 objects, no warning, **707 of 707** (43.5 s with
+  `-j6`), the gate off again (602 tests); `release-`, `asan-` and `tsan-linux-arm64` built, 67 objects each, no warning.
+- GCC 15.2 (a throwaway `ubuntu:26.04` container, CMake 4.2.3, a copy of the working tree, the dependencies of `debug-linux-arm64`,
+  `-j4`): the first run built `release-` and `asan-linux-arm64` in full (149 and 151 objects, no warning) and stopped `tsan-linux-arm64`
+  with 4 `-Wmaybe-uninitialized` errors, in `kraken_ws_client_example.cpp` and `kraken_ws_client.cpp`: the false positive that
+  `docs/dev-recipes.md` records, the destructor of a subscribe request whose `std::optional<std::string>` token is never engaged. The
+  two blocks now move the request into `subscribe` (and show `<utility>`), as the four tests of the recipe move theirs into
+  `subscribe_async`, and the recipe names them. The second run, over a fresh copy: the three trees built in full, 149, 151 and 150
+  objects, no warning, no error, no compiler killed. The container is removed.
+- After the move: `debug-macos-arm64`, 2 objects, no warning, **707 of 707** (26.4 s); `ubuntu-dev`, the four trees 2 objects each, no
+  warning, `debug-linux-arm64` with the gate on **707 of 707** (47.1 s).
+- The workflow edit is a comment; the two actions the workflows use, `actions/checkout@v6` and `actions/cache@v6`, run on `node24`
+  (their `action.yml` at the tag).
+
+*What differed from the plan.*
+- The plan said 18 blocks, 12 of which compiled: there are 16, and 10 compiled. The measurement counted the harness's files, two per
+  block that shows includes. The plan's figures are corrected in place, and so is the body of #75 (read back equal to the text sent,
+  which differs from the first in the count only).
+- 17 blocks and files, not 16: the Binance private call is a block of its own, below the public one, so that a block either is run
+  against the venue or needs credentials.
+- The build found two errors that the plan's measurement could not (the unused lambda parameters), and the check's own fixtures found
+  the `]` rule.
+- Three blocks (`rest_client_example`, `public_rest` and *REST — public endpoint*) called `curl_global_cleanup()` while their client
+  was alive, whose destructor then calls libcurl: `CLAUDE.md` asks for the cleanup after the last client. The first two leave it out,
+  and the third, the usage pattern, puts the client in a scope with the cleanup after it. Found while reading the blocks; not in the
+  table, and the same kind of fault.
+- The check and its fixtures are 403 and 352 lines, not about 180 and 220: the escapes, the numbering by line and the messages.
+- GCC 15.2's tsan build refused two blocks for a false positive that Apple clang and GCC 13 do not report; they move their request
+  now, and `docs/dev-recipes.md` says so beside the four tests that do the same.

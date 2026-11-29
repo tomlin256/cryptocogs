@@ -64,9 +64,11 @@ The fastest way to understand the library is to read and run the examples in [`t
 Covers every public REST endpoint in a single binary. Each subcommand maps to one typed request/response pair — no raw JSON, no casts.
 Source: [tests/examples/rest_client_example.cpp](tests/examples/rest_client_example.cpp)
 
+<!-- snippet: tests/readme_snippets/kraken_rest_client_example.cpp -->
 ```cpp
 #include "exchange/kraken/rest_client.hpp"
 #include "exchange/kraken/rest_api.hpp"
+#include <spdlog/spdlog.h>
 
 curl_global_init(CURL_GLOBAL_ALL);
 exchange::kraken::rest::KrakenRestClient client;
@@ -99,8 +101,6 @@ if (depth_resp.ok && depth_resp.result) {
     for (const auto& ask : depth_resp.result->asks)
         spdlog::info("ask price={:.4f} vol={:.6f}", ask.price, ask.volume);
 }
-
-curl_global_cleanup();
 ```
 
 ---
@@ -114,9 +114,11 @@ curl_global_cleanup();
 Calls `GET /0/public/Trades` and prints each trade's price, volume, and side.
 Source: [tests/examples/public_rest.cpp](tests/examples/public_rest.cpp)
 
+<!-- snippet: tests/readme_snippets/kraken_public_rest.cpp -->
 ```cpp
 #include "exchange/kraken/rest_client.hpp"
 #include "exchange/kraken/rest_api.hpp"
+#include <spdlog/spdlog.h>
 
 curl_global_init(CURL_GLOBAL_ALL);
 exchange::kraken::rest::KrakenRestClient client;
@@ -130,7 +132,6 @@ if (resp.ok && resp.result) {
         spdlog::info("price={} volume={} side={}", t.price, t.volume,
                      t.side == exchange::kraken::Side::Buy ? "buy" : "sell");
 }
-curl_global_cleanup();
 ```
 
 ---
@@ -144,12 +145,14 @@ curl_global_cleanup();
 Loads credentials from `~/.kraken/default` and calls `POST /0/private/GetWebSocketsToken`.
 Source: [tests/examples/private_rest.cpp](tests/examples/private_rest.cpp)
 
+<!-- snippet: tests/readme_snippets/kraken_private_rest.cpp -->
 ```cpp
 #include "exchange/kraken/rest_client.hpp"
 #include "exchange/kraken/rest_api.hpp"
+#include <spdlog/spdlog.h>
 
 exchange::kraken::rest::KrakenRestClient client;
-auto creds = exchange::kraken::rest::Credentials::from_file("default");
+auto creds = exchange::kraken::rest::KrakenCredentials::from_file("default");
 
 auto resp = client.execute(exchange::kraken::rest::GetWebSocketsTokenRequest{}, creds);
 if (resp.ok && resp.result)
@@ -171,9 +174,14 @@ if (resp.ok && resp.result)
 Uses `KrakenWsClient` — the high-level WebSocket wrapper — to subscribe to any public channel. Demonstrates typed subscribe/unsubscribe and connection reuse.
 Source: [tests/examples/ws_client_example.cpp](tests/examples/ws_client_example.cpp)
 
+<!-- snippet: tests/readme_snippets/kraken_ws_client_example.cpp -->
 ```cpp
 #include "exchange/kraken/ws_client.hpp"
 #include "exchange/common/ix_ws_connection.hpp"  // real ixwebsocket transport
+#include <spdlog/spdlog.h>
+#include <chrono>
+#include <thread>
+#include <utility>
 
 auto client = exchange::ws::make_exchange_ws_client(std::string(exchange::kraken::ws::PUBLIC_WS_URL), exchange::kraken::ws::kraken_frame_descriptor);
 
@@ -181,8 +189,8 @@ exchange::kraken::ws::TickerSubscribeRequest req;
 req.symbols = {"BTC/USD"};
 
 auto [ack, handle] = client->subscribe(
-    req,
-    [](exchange::kraken::ws::TickerMessage msg) {
+    std::move(req),
+    [](const exchange::kraken::ws::TickerMessage& msg) {
         spdlog::info("{} last={}", msg.data[0].symbol, msg.data[0].last);
     }
 );
@@ -199,14 +207,17 @@ handle.cancel();  // unsubscribe; safe to call from any thread
 ### `public_ws` — low-level WebSocket (raw ixwebsocket)
 
 ```bash
-./build/bin/public_ws BTC/EUR
+./build/bin/public_ws ticker BTC/EUR
 ```
 
 Builds and sends a `SubscribeRequest` manually using raw ixwebsocket callbacks, then dispatches inbound frames with `identify_message()`. Useful if you already have a WebSocket transport layer.
 Source: [tests/examples/public_ws.cpp](tests/examples/public_ws.cpp)
 
+<!-- snippet: tests/readme_snippets/kraken_public_ws.cpp -->
 ```cpp
 #include "exchange/kraken/ws_api.hpp"
+#include <ixwebsocket/IXWebSocket.h>
+#include <spdlog/spdlog.h>
 
 // On WebSocket open:
 exchange::kraken::ws::SubscribeRequest req;
@@ -237,10 +248,13 @@ switch (exchange::kraken::ws::identify_message(j)) {
 Fetches a WebSocket token via REST, connects to the private endpoint, and subscribes to the `Balances` channel.
 Source: [tests/examples/private_ws.cpp](tests/examples/private_ws.cpp)
 
+<!-- snippet: tests/readme_snippets/kraken_private_ws.cpp -->
 ```cpp
 // 1. Get token via REST
 auto resp = client.execute(exchange::kraken::rest::GetWebSocketsTokenRequest{}, creds);
-std::string token = resp.result->token;
+if (!resp.ok || !resp.result)
+    return;  // resp.errors says why
+const std::string token = resp.result->token;
 
 // 2. Subscribe to private channel
 exchange::kraken::ws::SubscribeRequest req;
@@ -249,10 +263,13 @@ req.token   = token;
 webSocket.send(req.to_json().dump());
 
 // 3. Dispatch inbound messages
-case exchange::kraken::ws::MessageKind::Balances: {
-    auto m = exchange::kraken::ws::BalancesMessage::from_json(j);
-    // m.data contains balance updates per asset
-    break;
+switch (exchange::kraken::ws::identify_message(j)) {
+    case exchange::kraken::ws::MessageKind::Balances: {
+        auto m = exchange::kraken::ws::BalancesMessage::from_json(j);
+        // m.data contains balance updates per asset
+        break;
+    }
+    default: break;
 }
 ```
 
@@ -286,8 +303,9 @@ typed engine as Kraken. Three example programs (all public, no credentials):
 ./build/bin/binance_ws_api_example ping
 ```
 
-**REST** — same `execute(req)` / `execute(req, creds)` pattern as Kraken:
+**REST** — `execute(req)` for a public request:
 
+<!-- snippet: tests/readme_snippets/binance_rest.cpp -->
 ```cpp
 #include "exchange/binance/rest_client.hpp"
 #include "exchange/binance/rest_api.hpp"
@@ -297,14 +315,25 @@ curl_global_init(CURL_GLOBAL_ALL);
 BinanceRestClient client;                          // https://api.binance.com
 auto resp = client.execute(BinanceServerTimeRequest{});
 if (resp.ok) { /* resp.result->server_time */ }
-// Private: client.execute(BinanceAccountRequest{}, BinanceCredentials{key, secret});
+```
+
+and `execute(req, auth)` for a private one, which the client signs with the `BinanceAuth` before it sends it:
+
+<!-- snippet: tests/readme_snippets/binance_rest_private.cpp -->
+```cpp
+const BinanceAuth auth(BinanceCredentials::from_file("default"));  // ~/.binance/default
+auto account = client.execute(BinanceAccountRequest{}, auth);      // RestResponse<BinanceAccount>
 ```
 
 **WebSocket streams** — subscribe via `BinanceStreamClient`:
 
+<!-- snippet: tests/readme_snippets/binance_ws_streams.cpp -->
 ```cpp
 #include "exchange/binance/ws_streams.hpp"
 #include "exchange/common/ix_ws_connection.hpp"
+#include <spdlog/spdlog.h>
+#include <chrono>
+#include <thread>
 using namespace exchange::binance::ws;
 
 auto client = exchange::ws::make_exchange_ws_client(
@@ -313,14 +342,18 @@ auto client = exchange::ws::make_exchange_ws_client(
 BinanceAggTradeSubscribe req;
 req.stream = agg_trade_stream("BTCUSDT");
 auto [ack, handle] = client->subscribe(req, [](const BinanceAggTradeEvent& e) {
-    /* e.symbol, e.price, e.qty, … */
+    spdlog::info("{} {} x {}", e.symbol, e.price, e.qty);  // e.agg_trade_id, e.is_buyer_maker, …
 });
+
+std::this_thread::sleep_for(std::chrono::seconds(10));
+handle.cancel();
 ```
 
 The full Binance type/endpoint/channel reference — including the trading WS API
-(`order.place` / `order.cancel`) and how its per-request signing works — is in the
-comment block at the top of each header in [`include/exchange/binance/`](include/exchange/binance/)
-(`auth.hpp`, `rest_api.hpp`, `ws_streams.hpp`, `ws_api.hpp`); the captured wire formats are in
+(`order.place` / `order.cancel`) and how it signs each request — is in the comments of the
+headers in [`include/exchange/binance/`](include/exchange/binance/) (`auth.hpp`, `rest_api.hpp`,
+`ws_streams.hpp`, `ws_api.hpp`): the block at the top of each says what it holds, and the comment
+above a type or a function says how it is used. The captured wire formats are in
 [docs/plans/appendix-binance-message-formats.md](docs/plans/appendix-binance-message-formats.md).
 
 ---
@@ -432,32 +465,37 @@ For WebSocket support, also link against ixwebsocket:
 
 ### Credentials
 
+<!-- snippet: tests/readme_snippets/kraken_credentials.cpp -->
 ```cpp
-// From ~/.kraken/default (line 1: api key, line 2: base64 secret)
-auto creds = exchange::kraken::rest::Credentials::from_file("default");
+// From ~/.kraken/default, a TOML file: api_key = "..." and api_secret = "..." (base64)
+auto creds = exchange::kraken::rest::KrakenCredentials::from_file("default");
 
 // Inline
-exchange::kraken::rest::Credentials creds{ .api_key = "...", .api_secret = "..." };
+const exchange::kraken::rest::KrakenCredentials inline_creds{ .api_key = "...", .api_secret = "..." };
 ```
 
 ### REST — public endpoint
 
+<!-- snippet: tests/readme_snippets/kraken_rest_public.cpp -->
 ```cpp
-curl_global_init(CURL_GLOBAL_ALL);
-exchange::kraken::rest::KrakenRestClient client;
+curl_global_init(CURL_GLOBAL_ALL);  // once, before the first client
+{
+    exchange::kraken::rest::KrakenRestClient client;
 
-exchange::kraken::rest::GetTickerRequest req;
-req.pair = "XXBTZUSD";
+    exchange::kraken::rest::GetTickerRequest req;
+    req.pairs = {"XXBTZUSD"};
 
-auto resp = client.execute(req);   // RestResponse<TickerResult>
-if (resp.ok && resp.result) {
-    // use resp.result->...
+    auto resp = client.execute(req);   // RestResponse<TickerResult>
+    if (resp.ok && resp.result) {
+        // use resp.result->...
+    }
 }
-curl_global_cleanup();
+curl_global_cleanup();              // once, after the last client is gone
 ```
 
 ### REST — private endpoint
 
+<!-- snippet: tests/readme_snippets/kraken_rest_private.cpp -->
 ```cpp
 auto resp = client.execute(exchange::kraken::rest::GetAccountBalanceRequest{}, creds);
 // resp is RestResponse<AccountBalanceResult>
@@ -465,6 +503,7 @@ auto resp = client.execute(exchange::kraken::rest::GetAccountBalanceRequest{}, c
 
 Always check `resp.ok` before dereferencing `resp.result`:
 
+<!-- snippet: tests/readme_snippets/kraken_rest_errors.cpp -->
 ```cpp
 if (resp.ok && resp.result) {
     // safe to use resp.result->...
@@ -476,13 +515,14 @@ if (resp.ok && resp.result) {
 
 ### REST — placing an order
 
+<!-- snippet: tests/readme_snippets/kraken_rest_add_order.cpp -->
 ```cpp
 exchange::kraken::rest::AddOrderRequest req;
 req.params.order_type  = exchange::kraken::OrderType::Limit;
 req.params.side        = exchange::kraken::Side::Buy;
 req.params.symbol      = "XBTUSD";
-req.params.limit_price = 26500.0;
-req.params.qty         = 0.001;
+req.params.limit_price = exchange::TickPrice::from(26500.0, 1);  // an exact decimal, 1 place
+req.params.order_qty   = 0.001;
 
 auto resp = client.execute(req, creds);  // RestResponse<AddOrderResult>
 if (resp.ok && resp.result)
@@ -495,6 +535,7 @@ Every REST client bounds each call. By default it gives up on a connection that 
 finished within 30 s. To change either limit, pass `exchange::rest::HttpTimeouts` as the second constructor argument. Both limits must
 be positive (`std::invalid_argument` otherwise):
 
+<!-- snippet: tests/readme_snippets/kraken_rest_timeouts.cpp -->
 ```cpp
 using namespace std::chrono_literals;
 
@@ -545,9 +586,12 @@ libcurl in use at run time lacks the option, a POST or a DELETE fails before any
 
 `KrakenWsClient` is the high-level wrapper. It handles connection lifecycle, auto-assigns request IDs, matches responses to pending handlers, and exposes typed callbacks.
 
+<!-- snippet: tests/readme_snippets/kraken_ws_client.cpp -->
 ```cpp
 #include "exchange/kraken/ws_client.hpp"
 #include "exchange/common/ix_ws_connection.hpp"
+#include <spdlog/spdlog.h>
+#include <utility>
 
 // Connect
 auto client = exchange::ws::make_exchange_ws_client(std::string(exchange::kraken::ws::PUBLIC_WS_URL), exchange::kraken::ws::kraken_frame_descriptor);
@@ -561,9 +605,10 @@ sub.symbols = {"BTC/USD"};
 sub.depth   = 10;
 
 auto [ack, handle] = client->subscribe(
-    sub,
-    [](exchange::kraken::ws::BookMessage msg) {
+    std::move(sub),
+    [](const exchange::kraken::ws::BookMessage& msg) {
         // called for every book update
+        spdlog::info("{} bids={} asks={}", msg.data[0].symbol, msg.data[0].bids.size(), msg.data[0].asks.size());
     }
 );
 
@@ -572,12 +617,14 @@ handle.cancel();  // stop receiving updates
 
 ### WebSocket — async variants
 
+<!-- snippet: tests/readme_snippets/kraken_ws_async.cpp -->
 ```cpp
-// Fire and forget; returns std::future
-auto fut = client->execute_async(exchange::kraken::ws::PingRequest{});
+// Returns at once, with a std::future of the response
+auto fut  = client->execute_async(exchange::kraken::ws::PingRequest{});
+auto pong = fut.get();  // WsResponse<PongMessage>, once it has come
 
-auto [ack_fut, handle] = client->subscribe_async(sub, callback);
-auto ack = ack_fut.get();
+auto sub_fut = client->subscribe_async(sub, callback);  // a std::future of the (ack, handle) pair
+auto [ack, handle] = sub_fut.get();
 ```
 
 ### WebSocket — subscription channels
@@ -589,11 +636,13 @@ auto ack = ack_fut.get();
 | `Trade` | `TradeSubscribeRequest` | `TradeMessage` | No |
 | `OHLC` | `OHLCSubscribeRequest` | `OHLCMessage` | No |
 | `Instrument` | `InstrumentSubscribeRequest` | `InstrumentMessage` | No |
-| `Level3` | `Level3SubscribeRequest` | `Level3Message` | No |
 | `Executions` | `ExecutionsSubscribeRequest` | `ExecutionsMessage` | Yes |
 | `Balances` | `BalancesSubscribeRequest` | `BalancesMessage` | Yes |
 
 Private channels need a token obtained via `GetWebSocketsTokenRequest` over REST. Pass it in the subscribe request's `token` field.
+
+The `level3` channel has no typed request or message: a `SubscribeRequest` whose `channel` is `SubscribeChannel::Level3`
+subscribes to it, and `identify_message()` returns `MessageKind::Level3` for its frames, which the caller parses itself.
 
 ---
 

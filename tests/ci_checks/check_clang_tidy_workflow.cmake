@@ -10,8 +10,8 @@
 #     tool are named by $LLVM_MAJOR, and no line has a literal major in their place. A major moved in one place only is
 #     otherwise a red clang_tidy_version after the push.
 #   - The configure turns the gate on (-DCRYPTOCOGS_CLANG_TIDY=clang-tidy-$LLVM_MAJOR) and the benchmarks on
-#     (-DCRYPTOCOGS_BUILD_BENCHMARKS=ON). Without the second the gate is 88 tests and not 95, the seven benchmark files are
-#     unheld, and everything stays green.
+#     (-DCRYPTOCOGS_BUILD_BENCHMARKS=ON). Without the second the benchmark files are not units of the tree, so the gate holds
+#     none of them, and everything stays green.
 #   - Every ctest command selects the gate's tests, -R '^clang_tidy_'. Without it the job would run the whole suite, which
 #     nothing has built.
 #   - Nothing lets the job pass by failing: no continue-on-error, no `|| true`. A lint step that cannot fail gates nothing.
@@ -129,8 +129,8 @@ endif()
 # ── what the job holds ───────────────────────────────────────────────────────
 if(NOT code MATCHES "-DCRYPTOCOGS_BUILD_BENCHMARKS=ON")
     string(APPEND failures
-        "\n  the configure does not turn the benchmarks on with -DCRYPTOCOGS_BUILD_BENCHMARKS=ON: the gate would be 88 "
-        "tests and not 95, and the seven benchmark files would go unheld")
+        "\n  the configure does not turn the benchmarks on with -DCRYPTOCOGS_BUILD_BENCHMARKS=ON: the benchmark files would "
+        "not be units of the tree, and the gate would hold none of them")
 endif()
 
 string(REGEX MATCHALL "[^\n]*ctest[^\n]*" ctest_lines "${code}")
