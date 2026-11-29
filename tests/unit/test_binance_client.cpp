@@ -25,6 +25,7 @@
 #include <chrono>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 using namespace exchange::binance::rest;
@@ -34,21 +35,21 @@ namespace fixtures = exchange::binance::rest::test;
 
 namespace {
 
-// Literals, not std::string: a namespace-scope std::string allocates in its initialiser, which
+// Views of literals, not std::string: a namespace-scope std::string allocates in its initialiser, which
 // can throw (bugprone-throwing-static-initialization). Each use builds or compares a std::string.
-constexpr int64_t     FIXED_TS   = 1499827319559LL;
-constexpr const char* kApiKey    = "test-key";
-constexpr const char* kSecretKey = "test-secret";
+constexpr int64_t          FIXED_TS   = 1499827319559LL;
+constexpr std::string_view kApiKey    = "test-key";
+constexpr std::string_view kSecretKey = "test-secret";
 
 BinanceAuth make_fixed_auth() {
-    return BinanceAuth{BinanceCredentials{kApiKey, kSecretKey},
+    return BinanceAuth{BinanceCredentials{std::string(kApiKey), std::string(kSecretKey)},
                        []() { return FIXED_TS; }};
 }
 
 // Expected signature recomputed over the exact expected payload with the same
 // primitives BinanceAuth uses — deterministic, no hard-coded magic hex.
 std::string expected_sig(const std::string& payload) {
-    return detail::to_hex(detail::hmac_sha256(kSecretKey, payload));
+    return detail::to_hex(detail::hmac_sha256(std::string(kSecretKey), payload));
 }
 
 } // namespace

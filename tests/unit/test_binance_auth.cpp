@@ -26,6 +26,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 #include <unistd.h>  // getpid
 
@@ -47,14 +48,14 @@ using exchange::rest::HttpRequest;
 // Expected HMAC-SHA256 hex (openssl confirmed):
 //   20a0e317afdfe97df3b45ffa590995a34e89d12c11e7d02cb26737624018f020
 
-static const char* BINANCE_TEST_API_KEY =
+constexpr std::string_view BINANCE_TEST_API_KEY =
     "vmPUZE6mv9SD5VNHk4HlWFsOr6aKE2zvsw0MuIgwCIPy6utIco14y7Ju91duEh8A";
-static const char* BINANCE_TEST_SECRET =
+constexpr std::string_view BINANCE_TEST_SECRET =
     "NhqRioT9q50mvzEPbXFD6M5sJ4XCBCrWXa58N4FhLQlmMBWCWPKm3zNv2V0SZEF2";
-static const char* BINANCE_TEST_TOTAL_PARAMS =
+constexpr std::string_view BINANCE_TEST_TOTAL_PARAMS =
     "symbol=LTCBTC&side=BUY&type=LIMIT&timeInForce=GTC&quantity=1&price=0.1"
     "&recvWindow=5000&timestamp=1499827319559";
-static const char* BINANCE_TEST_EXPECTED_SIG =
+constexpr std::string_view BINANCE_TEST_EXPECTED_SIG =
     "20a0e317afdfe97df3b45ffa590995a34e89d12c11e7d02cb26737624018f020";
 
 static const int64_t FIXED_TS = 1499827319559LL;
@@ -65,14 +66,14 @@ static const int64_t FIXED_TS = 1499827319559LL;
 // This is the central correctness proof for the signing implementation.
 TEST(BinanceCrypto, HmacSha256HexMatchesPublishedVector) {
     using namespace exchange::binance::rest::detail;
-    EXPECT_EQ(to_hex(hmac_sha256(BINANCE_TEST_SECRET, BINANCE_TEST_TOTAL_PARAMS)),
+    EXPECT_EQ(to_hex(hmac_sha256(std::string(BINANCE_TEST_SECRET), std::string(BINANCE_TEST_TOTAL_PARAMS))),
               BINANCE_TEST_EXPECTED_SIG);
 }
 
 // Verifies the to_hex output is lowercase (Binance docs specify lowercase hex).
 TEST(BinanceCrypto, ToHex_IsLowercase) {
     using namespace exchange::binance::rest::detail;
-    std::string hex = to_hex(hmac_sha256(BINANCE_TEST_SECRET, BINANCE_TEST_TOTAL_PARAMS));
+    std::string hex = to_hex(hmac_sha256(std::string(BINANCE_TEST_SECRET), std::string(BINANCE_TEST_TOTAL_PARAMS)));
     for (char c : hex) {
         EXPECT_FALSE(c >= 'A' && c <= 'F') << "uppercase hex char in: " << hex;
     }
@@ -90,7 +91,7 @@ TEST(BinanceCrypto, HmacSha256_EmptyData_DoesNotCrash) {
 // sign() appends timestamp + recvWindow to the query string of a GET request,
 // then appends &signature=<hex>.
 TEST(BinanceAuth, GetRequest_TimestampAndSignatureAppendedToQuery) {
-    BinanceCredentials creds{BINANCE_TEST_API_KEY, BINANCE_TEST_SECRET,
+    BinanceCredentials creds{std::string(BINANCE_TEST_API_KEY), std::string(BINANCE_TEST_SECRET),
                              BinanceSignAlgorithm::HmacSha256, 5000};
     BinanceAuth auth{creds, [](){ return FIXED_TS; }};
 
@@ -104,7 +105,7 @@ TEST(BinanceAuth, GetRequest_TimestampAndSignatureAppendedToQuery) {
     // Compute the expected signature over the injected params.
     std::string expected_payload = "timestamp=1499827319559&recvWindow=5000";
     std::string expected_sig =
-        detail::to_hex(detail::hmac_sha256(BINANCE_TEST_SECRET, expected_payload));
+        detail::to_hex(detail::hmac_sha256(std::string(BINANCE_TEST_SECRET), expected_payload));
 
     EXPECT_EQ(req.query,
               "timestamp=1499827319559&recvWindow=5000&signature=" + expected_sig);
@@ -113,7 +114,7 @@ TEST(BinanceAuth, GetRequest_TimestampAndSignatureAppendedToQuery) {
 
 // sign() preserves and appends to an existing non-empty query string.
 TEST(BinanceAuth, GetRequest_ExistingQuery_AppendedCorrectly) {
-    BinanceCredentials creds{BINANCE_TEST_API_KEY, BINANCE_TEST_SECRET,
+    BinanceCredentials creds{std::string(BINANCE_TEST_API_KEY), std::string(BINANCE_TEST_SECRET),
                              BinanceSignAlgorithm::HmacSha256, 5000};
     BinanceAuth auth{creds, [](){ return FIXED_TS; }};
 
@@ -127,7 +128,7 @@ TEST(BinanceAuth, GetRequest_ExistingQuery_AppendedCorrectly) {
     // Payload = existing query + injected timestamp params (body is empty).
     std::string expected_payload = "symbol=LTCBTC&timestamp=1499827319559&recvWindow=5000";
     std::string expected_sig =
-        detail::to_hex(detail::hmac_sha256(BINANCE_TEST_SECRET, expected_payload));
+        detail::to_hex(detail::hmac_sha256(std::string(BINANCE_TEST_SECRET), expected_payload));
 
     EXPECT_EQ(req.query,
               "symbol=LTCBTC&timestamp=1499827319559&recvWindow=5000&signature=" + expected_sig);
@@ -139,7 +140,7 @@ TEST(BinanceAuth, GetRequest_ExistingQuery_AppendedCorrectly) {
 // over query + body (where query is typically empty for POST), appends &signature
 // to the body, and sets Content-Type if absent.
 TEST(BinanceAuth, PostRequest_TimestampAndSignatureAppendedToBody) {
-    BinanceCredentials creds{BINANCE_TEST_API_KEY, BINANCE_TEST_SECRET,
+    BinanceCredentials creds{std::string(BINANCE_TEST_API_KEY), std::string(BINANCE_TEST_SECRET),
                              BinanceSignAlgorithm::HmacSha256, 5000};
     BinanceAuth auth{creds, [](){ return FIXED_TS; }};
 
@@ -155,7 +156,7 @@ TEST(BinanceAuth, PostRequest_TimestampAndSignatureAppendedToBody) {
         "&timestamp=1499827319559&recvWindow=5000";
     // payload = query (empty) + body (after timestamp injection)
     std::string expected_sig =
-        detail::to_hex(detail::hmac_sha256(BINANCE_TEST_SECRET, expected_body_before_sig));
+        detail::to_hex(detail::hmac_sha256(std::string(BINANCE_TEST_SECRET), expected_body_before_sig));
 
     EXPECT_EQ(req.body, expected_body_before_sig + "&signature=" + expected_sig);
     EXPECT_TRUE(req.query.empty());
@@ -163,7 +164,7 @@ TEST(BinanceAuth, PostRequest_TimestampAndSignatureAppendedToBody) {
 
 // sign() sets Content-Type for POST if the caller did not pre-set it.
 TEST(BinanceAuth, PostRequest_SetsContentTypeIfAbsent) {
-    BinanceCredentials creds{BINANCE_TEST_API_KEY, BINANCE_TEST_SECRET};
+    BinanceCredentials creds{std::string(BINANCE_TEST_API_KEY), std::string(BINANCE_TEST_SECRET)};
     BinanceAuth auth{creds, [](){ return FIXED_TS; }};
 
     HttpRequest req;
@@ -178,7 +179,7 @@ TEST(BinanceAuth, PostRequest_SetsContentTypeIfAbsent) {
 
 // sign() does not override a Content-Type the caller already set.
 TEST(BinanceAuth, PostRequest_PreservesExistingContentType) {
-    BinanceCredentials creds{BINANCE_TEST_API_KEY, BINANCE_TEST_SECRET};
+    BinanceCredentials creds{std::string(BINANCE_TEST_API_KEY), std::string(BINANCE_TEST_SECRET)};
     BinanceAuth auth{creds, [](){ return FIXED_TS; }};
 
     HttpRequest req;
@@ -195,7 +196,7 @@ TEST(BinanceAuth, PostRequest_PreservesExistingContentType) {
 // ── BinanceAuth::sign() — header injection ───────────────────────────────────
 
 TEST(BinanceAuth, InjectsXMbxApiKeyHeader) {
-    BinanceCredentials creds{BINANCE_TEST_API_KEY, BINANCE_TEST_SECRET};
+    BinanceCredentials creds{std::string(BINANCE_TEST_API_KEY), std::string(BINANCE_TEST_SECRET)};
     BinanceAuth auth{creds, [](){ return FIXED_TS; }};
 
     HttpRequest req;

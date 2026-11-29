@@ -20,6 +20,7 @@
 #include <nlohmann/json.hpp>
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 using json = nlohmann::json;
@@ -563,7 +564,7 @@ TEST(ParseExecutionsMessage, EveryDocumentedField) {
 TEST(ParseExecutionsMessage, MultiElementFeesArraySums) {
     // Kraken reports fees as an array; the total is the sum of the element qtys,
     // and fee_currency is the first element's asset.
-    const char* jsonStr = R"({"channel":"executions","type":"update","data":[{
+    constexpr std::string_view jsonStr = R"({"channel":"executions","type":"update","data":[{
         "exec_id":"E1","exec_type":"trade","order_id":"O1","symbol":"BTC/USD",
         "side":"sell","order_type":"limit","last_qty":0.01,"last_price":50000.0,
         "liquidity_ind":"t","fees":[{"asset":"USD","qty":1.5},{"asset":"USD","qty":1.0}]
@@ -581,7 +582,7 @@ TEST(ParseExecutionsMessage, MultiElementFeesArraySums) {
 
 // `fee` and `fee_currency` are not fields of the page: a report that carries them and no `fees` has no fee.
 TEST(ParseExecutionsMessage, ASingularFeeIsNotRead) {
-    const char* jsonStr = R"({"channel":"executions","type":"update","data":[{
+    constexpr std::string_view jsonStr = R"({"channel":"executions","type":"update","data":[{
         "exec_id":"E1","exec_type":"trade","order_id":"O1","symbol":"BTC/USD",
         "side":"buy","order_type":"limit","last_qty":0.01,"last_price":50000.0,
         "fee":2.5,"fee_currency":"USD"

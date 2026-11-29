@@ -15,6 +15,8 @@
 
 #include <cstdint>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -43,9 +45,9 @@ namespace {
 // Kraken's wire format uses hyphens for the same multi-word values — these
 // are genuinely different strings, not a naming-convention nuance.
 struct Case {
-    OrderType   value;
-    const char* generic;
-    const char* kraken;
+    OrderType        value;
+    std::string_view generic;
+    std::string_view kraken;
 };
 
 constexpr Case kCases[] = {
@@ -100,7 +102,7 @@ TEST(OrderTypeToString, GenericAndKrakenDivergeForMultiWordValues) {
 
 TEST(OrderTypeFromString, KrakenRoundTrip) {
     for (const auto& c : kCases)
-        EXPECT_EQ(exchange::kraken::kraken_order_type_from_string(c.kraken), c.value);
+        EXPECT_EQ(exchange::kraken::kraken_order_type_from_string(std::string(c.kraken)), c.value);
 }
 
 TEST(OrderTypeFromString, ThrowsOnUnknown) {

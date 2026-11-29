@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <string_view>
 
 // ============================================================
 // Shared constants
@@ -26,7 +27,7 @@
 
 // A realistic-looking (but fake) 88-char base64 secret — same format that
 // Kraken generates.  Any valid base64 blob works for these unit tests.
-static const char* TEST_SECRET =
+constexpr std::string_view TEST_SECRET =
     "kQH5HW/8p1uGOVjbgWA7FunAmGO8lsSUXNsu3eow76sz84Q18fWxnyRzBHCd3pd5"
     "nE9qa99HAZtuZuj6F1huXg==";
 
@@ -63,8 +64,8 @@ TEST(SignatureEquivalence, Balance_NoExtraParams)
     const std::string nonce    = "1616492376594";
     const std::string postdata = "nonce=1616492376594";
 
-    EXPECT_EQ(kapi_sign(TEST_SECRET, path, nonce, postdata),
-              new_sign (TEST_SECRET, path, nonce, postdata));
+    EXPECT_EQ(kapi_sign(std::string(TEST_SECRET), path, nonce, postdata),
+              new_sign (std::string(TEST_SECRET), path, nonce, postdata));
 }
 
 // GetWebSocketsToken — the actual call used in private_rest.cpp.
@@ -74,8 +75,8 @@ TEST(SignatureEquivalence, GetWebSocketsToken)
     const std::string nonce    = "1616492376594";
     const std::string postdata = "nonce=1616492376594";
 
-    EXPECT_EQ(kapi_sign(TEST_SECRET, path, nonce, postdata),
-              new_sign (TEST_SECRET, path, nonce, postdata));
+    EXPECT_EQ(kapi_sign(std::string(TEST_SECRET), path, nonce, postdata),
+              new_sign (std::string(TEST_SECRET), path, nonce, postdata));
 }
 
 // AddOrder — nonce first, then extra alphanumeric params (no URL-encoding needed).
@@ -87,8 +88,8 @@ TEST(SignatureEquivalence, AddOrder_AlphanumericParams)
         "nonce=1616492376594"
         "&ordertype=limit&pair=XBTUSD&price=30000&type=buy&volume=1.25";
 
-    EXPECT_EQ(kapi_sign(TEST_SECRET, path, nonce, postdata),
-              new_sign (TEST_SECRET, path, nonce, postdata));
+    EXPECT_EQ(kapi_sign(std::string(TEST_SECRET), path, nonce, postdata),
+              new_sign (std::string(TEST_SECRET), path, nonce, postdata));
 }
 
 // Short secret — verifies that the trailing-zero quirk in KAPI's b64_decode
@@ -97,11 +98,11 @@ TEST(SignatureEquivalence, AddOrder_AlphanumericParams)
 TEST(SignatureEquivalence, ShortSecret_TrailingZerosDontAffectHMAC)
 {
     // "dGVzdHNlY3JldA==" decodes to "testsecret" (10 bytes).
-    const char* short_secret = "dGVzdHNlY3JldA==";
+    constexpr std::string_view short_secret = "dGVzdHNlY3JldA==";
     const std::string path     = "/0/private/Balance";
     const std::string nonce    = "9999999999999";
     const std::string postdata = "nonce=9999999999999";
 
-    EXPECT_EQ(kapi_sign(short_secret, path, nonce, postdata),
-              new_sign (short_secret, path, nonce, postdata));
+    EXPECT_EQ(kapi_sign(std::string(short_secret), path, nonce, postdata),
+              new_sign (std::string(short_secret), path, nonce, postdata));
 }

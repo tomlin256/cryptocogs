@@ -34,6 +34,7 @@
 #include <iomanip>
 #include <sstream>
 #include <string>
+#include <string_view>
 
 #include <unistd.h>  // getpid
 
@@ -54,9 +55,9 @@ std::string to_hex(const std::string& bytes) {
 
 // A valid base64 secret (decodes to "testsecretkey"); used as an opaque
 // Coinbase api_secret throughout.
-const char* TEST_KEY        = "test-api-key";
-const char* TEST_SECRET     = "dGVzdHNlY3JldGtleQ==";
-const char* TEST_PASSPHRASE = "test-passphrase";
+constexpr std::string_view TEST_KEY        = "test-api-key";
+constexpr std::string_view TEST_SECRET     = "dGVzdHNlY3JldGtleQ==";
+constexpr std::string_view TEST_PASSPHRASE = "test-passphrase";
 
 constexpr int64_t FIXED_TS = 1700000000;  // Unix epoch SECONDS
 
@@ -192,18 +193,18 @@ TEST(CoinbaseCrypto, Base64Decode_HighBitBytes) {
 // answer. The first two use TEST_SECRET (a 13-byte key of ASCII bytes); the last two use an 88-character secret that
 // decodes to 64 bytes, many of them above 0x7F, the shape of a real one.
 TEST(CoinbaseCrypto, CoinbaseSign_KnownAnswers) {
-    EXPECT_EQ(detail::coinbase_sign(TEST_SECRET, "1700000000", "GET", "/accounts", ""),
+    EXPECT_EQ(detail::coinbase_sign(std::string(TEST_SECRET), "1700000000", "GET", "/accounts", ""),
               "tVu+MWNCUI5m8r+Gibb2PVUOtCZ9NLxFLyd2Lao7f4E=");
-    EXPECT_EQ(detail::coinbase_sign(TEST_SECRET, "1700000000", "POST", "/orders",
+    EXPECT_EQ(detail::coinbase_sign(std::string(TEST_SECRET), "1700000000", "POST", "/orders",
                                     R"({"type":"limit","side":"buy","product_id":"BTC-USD"})"),
               "nQY4QMutc29SjtT0quXw0/MuJxl4MdzKVArmJn4TTD8=");
 
-    const char* const long_secret =
+    constexpr std::string_view long_secret =
         "kQH5HW/8p1uGOVjbgWA7FunAmGO8lsSUXNsu3eow76sz84Q18fWxnyRzBHCd3pd5"
         "nE9qa99HAZtuZuj6F1huXg==";
-    EXPECT_EQ(detail::coinbase_sign(long_secret, "1700000000", "GET", "/accounts", ""),
+    EXPECT_EQ(detail::coinbase_sign(std::string(long_secret), "1700000000", "GET", "/accounts", ""),
               "o/cMCtzJhrVLMZB7mSvfTQT1yS5rZYn1A7SctbbyVJM=");
-    EXPECT_EQ(detail::coinbase_sign(long_secret, "1700000000", "POST", "/orders",
+    EXPECT_EQ(detail::coinbase_sign(std::string(long_secret), "1700000000", "POST", "/orders",
                                     R"({"side":"buy","size":"0.001"})"),
               "qBlWMi57VL+oZzQKf3jIZYgVRYZ++BQXEj6Iq76Wvrc=");
 }
@@ -213,10 +214,10 @@ TEST(CoinbaseCrypto, CoinbaseSign_KnownAnswers) {
 // coinbase_sign must equal base64(HMAC-SHA256(base64_decode(secret), prehash)).
 TEST(CoinbaseCrypto, CoinbaseSign_ComposesBase64HmacOfPrehash) {
     const std::string ts   = "1700000000";
-    const std::string sig  = detail::coinbase_sign(TEST_SECRET, ts, "GET", "/accounts", "");
+    const std::string sig  = detail::coinbase_sign(std::string(TEST_SECRET), ts, "GET", "/accounts", "");
 
     const std::string prehash = ts + "GET" + "/accounts" + "";
-    const std::string mac     = detail::hmac_sha256(detail::base64_decode(TEST_SECRET), prehash);
+    const std::string mac     = detail::hmac_sha256(detail::base64_decode(std::string(TEST_SECRET)), prehash);
     const std::string expect  = detail::base64_encode(
         reinterpret_cast<const unsigned char*>(mac.data()), mac.size());
 
@@ -226,7 +227,7 @@ TEST(CoinbaseCrypto, CoinbaseSign_ComposesBase64HmacOfPrehash) {
 // ── CoinbaseAuth::sign() — header injection + prehash assembly ───────────────
 
 TEST(CoinbaseAuth, GetRequest_SetsAllFourHeaders) {
-    CoinbaseAuth auth{{TEST_KEY, TEST_SECRET, TEST_PASSPHRASE}, [] { return FIXED_TS; }};
+    CoinbaseAuth auth{{std::string(TEST_KEY), std::string(TEST_SECRET), std::string(TEST_PASSPHRASE)}, [] { return FIXED_TS; }};
 
     HttpRequest req;
     req.method = HttpRequest::Method::GET;
@@ -239,13 +240,13 @@ TEST(CoinbaseAuth, GetRequest_SetsAllFourHeaders) {
     EXPECT_EQ(req.headers.at("CB-ACCESS-TIMESTAMP"),  std::to_string(FIXED_TS));
     // CB-ACCESS-SIGN matches the documented prehash (ts + METHOD + path + body).
     EXPECT_EQ(req.headers.at("CB-ACCESS-SIGN"),
-              detail::coinbase_sign(TEST_SECRET, std::to_string(FIXED_TS),
+              detail::coinbase_sign(std::string(TEST_SECRET), std::to_string(FIXED_TS),
                                     "GET", "/accounts", ""));
 }
 
 // The query string is part of the signed requestPath.
 TEST(CoinbaseAuth, GetRequest_WithQuery_SignsRequestPathIncludingQuery) {
-    CoinbaseAuth auth{{TEST_KEY, TEST_SECRET, TEST_PASSPHRASE}, [] { return FIXED_TS; }};
+    CoinbaseAuth auth{{std::string(TEST_KEY), std::string(TEST_SECRET), std::string(TEST_PASSPHRASE)}, [] { return FIXED_TS; }};
 
     HttpRequest req;
     req.method = HttpRequest::Method::GET;
@@ -256,16 +257,16 @@ TEST(CoinbaseAuth, GetRequest_WithQuery_SignsRequestPathIncludingQuery) {
 
     const std::string ts = std::to_string(FIXED_TS);
     EXPECT_EQ(req.headers.at("CB-ACCESS-SIGN"),
-              detail::coinbase_sign(TEST_SECRET, ts, "GET",
+              detail::coinbase_sign(std::string(TEST_SECRET), ts, "GET",
                                     "/orders?status=open&product_id=BTC-USD", ""));
     // Including the query must actually change the signature.
     EXPECT_NE(req.headers.at("CB-ACCESS-SIGN"),
-              detail::coinbase_sign(TEST_SECRET, ts, "GET", "/orders", ""));
+              detail::coinbase_sign(std::string(TEST_SECRET), ts, "GET", "/orders", ""));
 }
 
 // POST signs the JSON body and sets Content-Type when the caller did not.
 TEST(CoinbaseAuth, PostRequest_SignsBodyAndSetsJsonContentType) {
-    CoinbaseAuth auth{{TEST_KEY, TEST_SECRET, TEST_PASSPHRASE}, [] { return FIXED_TS; }};
+    CoinbaseAuth auth{{std::string(TEST_KEY), std::string(TEST_SECRET), std::string(TEST_PASSPHRASE)}, [] { return FIXED_TS; }};
 
     HttpRequest req;
     req.method = HttpRequest::Method::POST;
@@ -276,12 +277,12 @@ TEST(CoinbaseAuth, PostRequest_SignsBodyAndSetsJsonContentType) {
 
     EXPECT_EQ(req.headers.at("Content-Type"), "application/json");
     EXPECT_EQ(req.headers.at("CB-ACCESS-SIGN"),
-              detail::coinbase_sign(TEST_SECRET, std::to_string(FIXED_TS),
+              detail::coinbase_sign(std::string(TEST_SECRET), std::to_string(FIXED_TS),
                                     "POST", "/orders", req.body));
 }
 
 TEST(CoinbaseAuth, PostRequest_PreservesExistingContentType) {
-    CoinbaseAuth auth{{TEST_KEY, TEST_SECRET, TEST_PASSPHRASE}, [] { return FIXED_TS; }};
+    CoinbaseAuth auth{{std::string(TEST_KEY), std::string(TEST_SECRET), std::string(TEST_PASSPHRASE)}, [] { return FIXED_TS; }};
 
     HttpRequest req;
     req.method = HttpRequest::Method::POST;
@@ -296,7 +297,7 @@ TEST(CoinbaseAuth, PostRequest_PreservesExistingContentType) {
 
 // DELETE (order cancel) signs with the DELETE method token.
 TEST(CoinbaseAuth, DeleteRequest_SignsWithDeleteMethod) {
-    CoinbaseAuth auth{{TEST_KEY, TEST_SECRET, TEST_PASSPHRASE}, [] { return FIXED_TS; }};
+    CoinbaseAuth auth{{std::string(TEST_KEY), std::string(TEST_SECRET), std::string(TEST_PASSPHRASE)}, [] { return FIXED_TS; }};
 
     HttpRequest req;
     req.method = HttpRequest::Method::DELETE;
@@ -305,7 +306,7 @@ TEST(CoinbaseAuth, DeleteRequest_SignsWithDeleteMethod) {
     auth.sign(req);
 
     EXPECT_EQ(req.headers.at("CB-ACCESS-SIGN"),
-              detail::coinbase_sign(TEST_SECRET, std::to_string(FIXED_TS),
+              detail::coinbase_sign(std::string(TEST_SECRET), std::to_string(FIXED_TS),
                                     "DELETE", "/orders/abc-123", ""));
 }
 
