@@ -724,7 +724,7 @@ TEST_F(CurlHttpClientPerform, GetsKeepSharingOneConnection) {
     ASSERT_TRUE(server.listening());
     CurlHttpClient client(server.base_url());
 
-    for (const char* path : {"/a", "/b", "/c"}) {
+    for (const std::string path : {"/a", "/b", "/c"}) {
         EXPECT_EQ(client.perform(make_request(HttpRequest::Method::GET, path, "", {})).status, 200) << path;
     }
 

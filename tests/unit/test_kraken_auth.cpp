@@ -20,17 +20,18 @@
 #include <gtest/gtest.h>
 #include <initializer_list>
 #include <string>
+#include <string_view>
 
 using namespace exchange::kraken::rest;
 using exchange::rest::HttpRequest;
 
-static const char* TEST_KEY    = "my-api-key";
-static const char* TEST_SECRET =
+constexpr std::string_view TEST_KEY    = "my-api-key";
+constexpr std::string_view TEST_SECRET =
     "kQH5HW/8p1uGOVjbgWA7FunAmGO8lsSUXNsu3eow76sz84Q18fWxnyRzBHCd3pd5"
     "nE9qa99HAZtuZuj6F1huXg==";
 
 static KrakenCredentials make_creds() {
-    return KrakenCredentials{TEST_KEY, TEST_SECRET};
+    return KrakenCredentials{std::string(TEST_KEY), std::string(TEST_SECRET)};
 }
 
 // Build a form-encoded HttpRequest with the given path/body, call KrakenAuth::sign,

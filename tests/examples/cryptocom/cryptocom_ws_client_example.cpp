@@ -39,6 +39,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -177,8 +178,8 @@ int main(int argc, char** argv) {
         std::string timeframe = "1m";
         int         depth     = 10;
 
-        auto add = [&](const char* name, const char* desc) {
-            auto* sub = app.add_subcommand(name, desc);
+        auto add = [&](const std::string_view name, const std::string_view desc) {
+            auto* sub = app.add_subcommand(std::string(name), std::string(desc));
             sub->add_option("instrument", instrument, "e.g. BTC_USD")->required();
             sub->add_option("--seconds", stream_seconds, "Stream duration (default 12)");
             return sub;

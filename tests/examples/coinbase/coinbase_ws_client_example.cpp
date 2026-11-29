@@ -34,6 +34,7 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <thread>
 
 using namespace exchange::coinbase::ws;
@@ -142,8 +143,8 @@ int main(int argc, char** argv) {
         app.require_subcommand(1);
 
         std::string product;
-        auto add = [&](const char* name, const char* desc) {
-            auto* sub = app.add_subcommand(name, desc);
+        auto add = [&](const std::string_view name, const std::string_view desc) {
+            auto* sub = app.add_subcommand(std::string(name), std::string(desc));
             sub->add_option("product_id", product, "e.g. BTC-USD")->required();
             return sub;
         };

@@ -13,6 +13,8 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <string>
+#include <string_view>
 #include <type_traits>
 
 using exchange::OrderStatus;
@@ -57,8 +59,8 @@ TEST(BinanceSide, FromStringThrowsOnUnknown) {
 namespace {
 
 struct OrderTypeCase {
-    OrderType   value;
-    const char* wire;
+    OrderType        value;
+    std::string_view wire;
 };
 
 constexpr OrderTypeCase kSupportedOrderTypes[] = {
@@ -75,7 +77,7 @@ constexpr OrderTypeCase kSupportedOrderTypes[] = {
 TEST(BinanceOrderType, SupportedValuesRoundTrip) {
     for (const auto& c : kSupportedOrderTypes) {
         EXPECT_EQ(binance_order_type_to_string(c.value), c.wire);
-        EXPECT_EQ(binance_order_type_from_string(c.wire), c.value);
+        EXPECT_EQ(binance_order_type_from_string(std::string(c.wire)), c.value);
     }
 }
 

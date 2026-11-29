@@ -32,6 +32,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 #include <unistd.h>  // getpid
 
@@ -40,8 +41,8 @@ using json = nlohmann::json;
 
 namespace {
 
-const char* TEST_KEY    = "test-api-key";
-const char* TEST_SECRET = "test-secret";  // used verbatim as the HMAC key
+constexpr std::string_view TEST_KEY    = "test-api-key";
+constexpr std::string_view TEST_SECRET = "test-secret";  // used verbatim as the HMAC key
 
 } // namespace
 
@@ -127,7 +128,7 @@ TEST(CryptoComParamsToStr, RecursionCap_SerialisesWhole) {
 // ── CryptoComCredentials::sign — digest composition ──────────────────────────
 
 TEST(CryptoComSign, ComposesHexHmacOfDocumentedDigest) {
-    const CryptoComCredentials creds{TEST_KEY, TEST_SECRET};
+    const CryptoComCredentials creds{std::string(TEST_KEY), std::string(TEST_SECRET)};
     const json    params = {{"instrument_name", "BTC_USD"}};
     const int64_t id     = 11;
     const int64_t nonce  = 1587846358253;
@@ -135,15 +136,15 @@ TEST(CryptoComSign, ComposesHexHmacOfDocumentedDigest) {
     const std::string sig = creds.sign("private/get-order-detail", id, params, nonce);
 
     const std::string digest = std::string("private/get-order-detail") + std::to_string(id) +
-                               TEST_KEY + detail::params_to_str(params) + std::to_string(nonce);
-    EXPECT_EQ(sig, detail::to_hex(detail::hmac_sha256(TEST_SECRET, digest)));
+                               std::string(TEST_KEY) + detail::params_to_str(params) + std::to_string(nonce);
+    EXPECT_EQ(sig, detail::to_hex(detail::hmac_sha256(std::string(TEST_SECRET), digest)));
 }
 
 // Same construction-pinning approach as the case above, extended to a params
 // object carrying exec_inst (plan cryptocom-create-order-exec-inst) — the array-recursion path in
 // params_to_str must not change how sign() composes its digest.
 TEST(CryptoComSign, ComposesHexHmacOfDocumentedDigest_WithExecInst) {
-    const CryptoComCredentials creds{TEST_KEY, TEST_SECRET};
+    const CryptoComCredentials creds{std::string(TEST_KEY), std::string(TEST_SECRET)};
     const json    params = {{"instrument_name", "BTC_USD"},
                             {"exec_inst", json::array({"POST_ONLY"})}};
     const int64_t id     = 11;
@@ -152,25 +153,25 @@ TEST(CryptoComSign, ComposesHexHmacOfDocumentedDigest_WithExecInst) {
     const std::string sig = creds.sign("private/create-order", id, params, nonce);
 
     const std::string digest = std::string("private/create-order") + std::to_string(id) +
-                               TEST_KEY + detail::params_to_str(params) + std::to_string(nonce);
-    EXPECT_EQ(sig, detail::to_hex(detail::hmac_sha256(TEST_SECRET, digest)));
+                               std::string(TEST_KEY) + detail::params_to_str(params) + std::to_string(nonce);
+    EXPECT_EQ(sig, detail::to_hex(detail::hmac_sha256(std::string(TEST_SECRET), digest)));
 }
 
 TEST(CryptoComSign, EmptyParams_AuthFrameStyle) {
     // The WS public/auth frame signs method + id + api_key + nonce only.
-    const CryptoComCredentials creds{TEST_KEY, TEST_SECRET};
+    const CryptoComCredentials creds{std::string(TEST_KEY), std::string(TEST_SECRET)};
     const int64_t id    = 1;
     const int64_t nonce = 1610905028000;
 
     const std::string sig = creds.sign("public/auth", id, json::object(), nonce);
 
     const std::string digest =
-        std::string("public/auth") + std::to_string(id) + TEST_KEY + "" + std::to_string(nonce);
-    EXPECT_EQ(sig, detail::to_hex(detail::hmac_sha256(TEST_SECRET, digest)));
+        std::string("public/auth") + std::to_string(id) + std::string(TEST_KEY) + "" + std::to_string(nonce);
+    EXPECT_EQ(sig, detail::to_hex(detail::hmac_sha256(std::string(TEST_SECRET), digest)));
 }
 
 TEST(CryptoComSign, DifferentParams_ProduceDifferentSignatures) {
-    const CryptoComCredentials creds{TEST_KEY, TEST_SECRET};
+    const CryptoComCredentials creds{std::string(TEST_KEY), std::string(TEST_SECRET)};
     const std::string a = creds.sign("private/create-order", 1, {{"quantity", "1"}}, 100);
     const std::string b = creds.sign("private/create-order", 1, {{"quantity", "2"}}, 100);
     EXPECT_NE(a, b);
@@ -178,7 +179,7 @@ TEST(CryptoComSign, DifferentParams_ProduceDifferentSignatures) {
 
 // Key order in the params object must not affect the signature (server re-sorts).
 TEST(CryptoComSign, ParamKeyOrder_DoesNotAffectSignature) {
-    const CryptoComCredentials creds{TEST_KEY, TEST_SECRET};
+    const CryptoComCredentials creds{std::string(TEST_KEY), std::string(TEST_SECRET)};
     const json p1 = {{"a", "1"}, {"b", "2"}};
     const json p2 = {{"b", "2"}, {"a", "1"}};
     EXPECT_EQ(creds.sign("m", 1, p1, 100), creds.sign("m", 1, p2, 100));
