@@ -147,8 +147,8 @@ Defaults stand if you approve the plan as written.
   resolves a request with one answer. Several orders go through `BatchCancelRequest`, whose one answer is a count, or one request
   each. Step 0 opened [#83](https://github.com/tomlin256/cryptocogs/issues/83) (no milestone) for the common client to deliver
   several answers to one `req_id`. *Alternative (a):* keep the three lists and say in the header that the future resolves with the
-  first order's answer; the venue still cancels every order. *Alternative (b):* teach `ExchangeWsClient` to hold a request open for *n* answers: a change to `common/`, which no
-  adapter edits, and to its API; a plan of its own.
+  first order's answer; the venue still cancels every order. *Alternative (b):* teach `ExchangeWsClient` to hold a request open for
+  *n* answers: a change to `common/`, which no adapter edits, and to its API; a plan of its own.
 - **D5. `account_id` and `otp` are in.** *Default:* `account_id` on the 11 account-data requests, sent as `?account_id=` and signed
   over the path and its query (F12); `otp` a member of `PrivateRequest`, so every private request can send it, in a form body and
   in the JSON bodies. Neither can be run from here; the signature over `path?query` is pinned by a known answer computed with
@@ -161,7 +161,8 @@ Defaults stand if you approve the plan as written.
   fix the method only.
 - **D7. Endpoints the library lacks are not in this plan.** *Default:* the 46 operations of the appendix's last table (6 of them
   deprecated, 15 a beta funding API) get one issue, [#84](https://github.com/tomlin256/cryptocogs/issues/84), `enhancement`, no
-  milestone: a new request type changes no existing layout, so each is a minor release. *Alternative:* a second plan in this milestone, released with this one.
+  milestone: a new request type changes no existing layout, so each is a minor release. *Alternative:* a second plan in this
+  milestone, released with this one.
 - **D8. The release.** *Default:* v3.0.0 after Step 8, its notes carrying a migration table: every member removed or renamed, and
   what replaces it. `find_package(cryptocogs 3)`. *Alternative:* no release until you ask for one.
 
@@ -405,6 +406,121 @@ Each step adds its record here when it is done.
 CI run). Issues opened, each body naming this plan and quoting its rows: #77 WS subscriptions (`bug`, `enhancement`), #78 WS
 channel messages (`enhancement`), #79 WS trading methods (`bug`), #80 REST account data (`bug`, `enhancement`), #81 REST trading
 (`bug`) and #82 REST market data, funding, earn and `otp` (`enhancement`), all in the milestone; #83 the common client's second
-answer and #84 the 46 operations (`enhancement`, no milestone). Comments with the plan's URL on #66 and #67. The repository has kind labels only, so no issue has
-an area. Every text passed `check_public_leaks.py --tree` (exit 0) before it was posted, and the labels and milestones were read
-back with `gh issue list`.
+answer and #84 the 46 operations (`enhancement`, no milestone). Comments with the plan's URL on #66 and #67. The repository has
+kind labels only, so no issue has an area. Every text passed `check_public_leaks.py --tree` (exit 0) before it was posted, and the
+labels and milestones were read back with `gh issue list`.
+
+### Step 1 — WebSocket subscriptions (#66, #77)
+
+*Start from green.* `debug-macos-arm64` at `e1b631f`: the **602 of 602** of *What I checked*; nothing but documentation changed
+since.
+
+*Measured first* (scratch scripts on `wss://ws.kraken.com/v2`, 2026-11-29):
+- `execution_venue` is spelled `bitnomial-exchange` on WebSocket, as the instrument page says: `bitnomial_exchange` is answered
+  `"EGeneral:Invalid arguments:execution_venue"`. REST spells it with the underscore (AssetPairs), so `ExecutionVenue` has a
+  converter per transport (R5).
+- An instrument unsubscribe without `execution_venue` after a subscription with `bitnomial-exchange`, and one without
+  `include_tokenized_assets` after a subscription that set it, are answered "Subscription Not Found"; each succeeds with the
+  parameter. The page lists neither on the unsubscribe.
+- A book at the default depth 10 and OHLC at the default interval unsubscribe without the parameter.
+
+*The change.*
+- `SubscribeRequest`: `event_trigger` (a new `EventTrigger`), `include_tokenized_assets`, `execution_venue` (a new
+  `ExecutionVenue` in `types.hpp`, with `kraken_ws_execution_venue_to_string`), `snap_orders`, `snap_trades`, `order_status`,
+  `ratecounter`, `rebased` and `users` (a new `UserScope`); `snapshot_trades` removed; `to_json()` throws on `snapshot` set on
+  `executions`. The comment above the type says which channel documents which member, and names #66's contradiction.
+- `SubscribeResponse`: `snapshot`, `depth`, `interval`, `event_trigger`, `snap_orders`, `snap_trades`, `maxratecount`, `warnings`.
+- `UnsubscribeRequest` and `TypedSubscribeRequest::unsubscribe_json`: `depth`, `interval`, `event_trigger`, and the measured
+  `include_tokenized_assets` and `execution_venue`.
+- The comment at the top of `ws_api.hpp` says what every type of it follows (R8).
+- `kraken_example`'s executions subscription: `kraken_example_ws_frames.txt` changed by that one line.
+
+*Tests.* `test_kraken_ws_subscriptions` (new, 31 tests): the subscribe example of each of the eight channels' pages, each new
+member set and unset, the refusal for both values of `snapshot`, `snapshot` written on the other channels, a concept that holds
+`snapshot_trades` gone; the three live cases of F21, the instrument's two, and the pages' unsubscribe examples; the pages'
+acknowledgements and the live ones (depth 25, `bbo`, the refusal). In `test_ws_client`,
+`Cancel.UnsubscribeCarriesTheParametersOfTheSubscription` over `MockWsConnection`, its requests moved into `subscribe_async` for
+GCC 15's false positive (`docs/dev-recipes.md`). The two new enums of `ws_api.hpp` and `ExecutionVenue` are pinned to
+`std::uint8_t`.
+
+*Live, once.* A scratch program, linked to the library and tapping the connection, subscribed through `KrakenWsClient` over
+`IxWsConnection` to the book at depth 25, OHLC at interval 5, the ticker on `bbo` and the instrument on `bitnomial-exchange`: four
+acknowledgements, and `SubscribeResponse::warnings` read the OHLC one's "timestamp is deprecated, use interval_begin". Each was
+cancelled through its handle, and the four unsubscribes were answered `"success":true`.
+
+*Checkpoint.*
+- `debug-macos-arm64` with the gate (LLVM 23): no warning; **746 of 746** (23.9 s with `-j8`): the 713 of the gate before, 32
+  tests and one clang-tidy unit.
+- `ubuntu-dev` (GCC 13.3, `clang-tidy-23`): `debug-linux-arm64` with the gate, 35 objects, no warning, **746 of 746** (47.6 s
+  with `-j6`); `release-`, `asan-` and `tsan-linux-arm64` built, 35 objects each, no warning.
+- GCC 15.2 (a throwaway `ubuntu:26.04` container, CMake 4.2.3, a copy of the working tree, the dependencies of
+  `debug-linux-arm64`, `-j4`): `release-`, `asan-` and `tsan-linux-arm64` built in full, 156, 158 and 157 objects, no warning.
+- The comparison scripts: the subscribe, acknowledgement and unsubscribe columns of the channel table read "—".
+
+Committed as `9f08a7b` and pushed; #66 and #77 are closed with their comments.
+
+*What differed from the plan.*
+- The instrument unsubscribe sends two members that its page does not list there, because the venue needs them. They are
+  documented members of the subscription, not undocumented names (D2 is about those).
+- #85 (`bug`, no milestone): `ExchangeWsClient::execute_async` and `subscribe_async` register a request's pending entry before
+  they call its `to_json()`, so a request that R6 refuses leaves one behind. Found while placing the refusal; it is `common/`
+  code, so not fixed here.
+- #83 gained a comment: Kraken answers a subscription to several symbols with one acknowledgement per symbol (the pages show two
+  for two), so the client resolves a subscribe with the first symbol's answer.
+- A live ticker frame carries `trades`, which the ticker page does not list; it is not read (D2).
+
+### Step 2 — WebSocket channel messages (#78)
+
+*Start from green.* `9f08a7b`, the Step 1 checkpoint.
+
+*Measured first.* Frames captured from the public endpoint (2026-11-29) for the fixtures: a ticker snapshot (with `timestamp`, and
+a `trades` that the page does not list), a book update (with `timestamp`), the instrument snapshot (3787 assets and 1793 pairs; a
+tokenised asset with `class` and `multiplier`, and `underlying_symbol` and `max_collateral_usd_value`, which the page does not
+list) and a status frame (`upcoming_maintenance` and `emergency` empty).
+
+*The change.*
+- `ExecutionData`: the 23 names of its row, with `contingent` (`ExecutionContingent`) and `triggers` (`ExecutionTriggers`) as
+  structs and `fees` as a list of `ExecutionFee`; `fee` and `fee_currency` stay, summed from `fees`; `leaves_qty` and the
+  singular fallback removed. `ExecutionsMessage::sequence`.
+- `BalanceData`: `asset_class`, `wallets` (`BalanceWallet`), and an update's `amount`, `fee`, `ledger_id`, `ref_id`, `timestamp`,
+  `type`, `subtype`, `category`, `wallet_type`, `wallet_id`, `user`; `hold_trade` removed. `BalancesMessage::sequence`.
+- `InstrumentInfo`: `marginable`, `price_precision`, `ws_display_price_precision`; `margin_initial` a `std::optional<double>`.
+  `AssetInfo`: `multiplier`, and `class` as `class_` (R1: `class` is a keyword).
+- `StatusMessage`: `api_version`, `connection_id` (`std::uint64_t`: the page's example is 13834774380200032777),
+  `upcoming_maintenance` and `emergency`, read through `MaintenanceWindow`, `IncidentStep` and `Incident` in `types.hpp`; the two
+  times the page documents as "string | null" go through a helper of `types.cpp` that reads `null` as unset (R4).
+- `TickerData::timestamp`, `BookData::timestamp`; `OHLCData::timestamp` removed.
+- `Level3Order`, `Level3Data`, `Level3Message`, `Level3SubscribeRequest`. The sections of `ws_api.hpp` and `ws_api.cpp` are
+  renumbered around level3.
+- The examples: OHLC lines print `interval_begin`, `private_ws` prints a balance's wallets, and `kraken_example`'s executions
+  frame loses `leaves_qty`.
+
+*Tests.* In `test_ws_responses.cpp`, 13 more: the status channel's live frame and the page's maintenance example, and its two
+times read as `null`; the live ticker and book timestamps; the level3 snapshot and update examples and `identify_message()` on
+level3; the instrument's live snapshot (`margin_initial` 0.1, a tokenised asset's `class_` and `multiplier`, a pair that is not
+marginable); the executions page's three updates and a frame with every field that they lack; that a singular `fee` is not read;
+the balances page's snapshot and deposit update; concepts that hold `OHLCData::timestamp`, `ExecutionData::leaves_qty` and
+`BalanceData::hold_trade` gone. In `test_ws_client.cpp`, a level3 frame reaches a `Level3SubscribeRequest`'s callback. The
+synthetic `executions`, `balances` and instrument fixtures are replaced, by the pages' examples and by the live capture.
+
+*Live, once.* Through the library, a scratch program read the status frame (`api_version` v2, a `connection_id`, both lists
+empty), the ticker's and the book's `timestamp`, and the instrument snapshot through `InstrumentMessage`: 3787 assets (2922 of
+them tokenised, with a `multiplier`), 1793 pairs, and 291 with a `margin_initial`, every one of them a fraction, which the
+`int32_t` truncated.
+
+*Checkpoint.*
+- `debug-macos-arm64` with the gate: no warning; **759 of 759**.
+- `ubuntu-dev`: `debug-linux-arm64` with the gate, 35 objects, no warning, **759 of 759** (49.0 s with `-j6`); `release-`, `asan-`
+  and `tsan-linux-arm64` built, 35 objects each, no warning.
+- GCC 15.2 (as in Step 1): `release-`, `asan-` and `tsan-linux-arm64` built in full, 156, 158 and 157 objects, no warning.
+- The comparison scripts: the message columns of the channel table read "—", once the script read the level3 types and the
+  status structs of `types.cpp`.
+
+Committed as `ec21b65` and pushed; #78 is closed with its comment.
+
+*What differed from the plan.*
+- Fields that a live frame or a page's example carries and the page's field list does not (`trades` on the ticker,
+  `underlying_symbol` and `max_collateral_usd_value` on a tokenised asset, `limit_price_type` in the executions page's first
+  example) are not read (D2). A fixture comment says which.
+- The status structs keep the venue's strings for their enumerations (phase, impact, the services), so that a value the venue adds
+  does not make the status unreadable; R4 gives no precedent for new types.
