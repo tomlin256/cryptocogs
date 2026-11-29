@@ -1,6 +1,6 @@
 # Docs and headers are accurate: the six issues of milestone 1
 
-**Status:** Approved as written (2026-11-24), so D1 to D5 stand at their defaults. **Done (2026-11-24).** The six issues of the milestone are closed; the three that the work opened in it (#71, #73, #74) keep it open.
+**Status:** Approved as written (2026-11-24), so D1 to D5 stand at their defaults. **Done (2026-11-24).** The six issues of the milestone are closed; the three that the work opened in it (#71, #73, #74) were closed by [plan readme-snippets-and-venue-sections](readme-snippets-and-venue-sections.md), and so was the milestone. Released in [v2.2.1](https://github.com/tomlin256/cryptocogs/releases/tag/v2.2.1) (2026-11-29): D5 stood at its default, and the removal of the two includes shipped with the next release.
 
 Closes [#31](https://github.com/tomlin256/cryptocogs/issues/31), [#35](https://github.com/tomlin256/cryptocogs/issues/35),
 [#53](https://github.com/tomlin256/cryptocogs/issues/53), [#62](https://github.com/tomlin256/cryptocogs/issues/62),
