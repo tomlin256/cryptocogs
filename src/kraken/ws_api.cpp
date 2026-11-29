@@ -9,11 +9,25 @@
 
 #include "exchange/kraken/ws_api.hpp"
 
+#include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace exchange::kraken::ws {
+
+namespace {
+
+// The value at `key` when the object has it, and nothing otherwise.
+template<typename T>
+std::optional<T> get_optional(const json& j, const char* key) {
+    const auto it = j.find(key);
+    if (it == j.end()) return std::nullopt;
+    return it->template get<T>();
+}
+
+} // namespace
 
 // ── Response base ─────────────────────────────────────────────────────────────
 
@@ -413,6 +427,7 @@ TickerData TickerData::from_json(const json& j) {
     t.high       = j.value("high", 0.0);
     t.change     = j.value("change", 0.0);
     t.change_pct = j.value("change_pct", 0.0);
+    t.timestamp  = j.value("timestamp", "");
     return t;
 }
 
@@ -444,6 +459,7 @@ BookData BookData::from_json(const json& j) {
             b.asks.push_back({item["price"].get<double>(), item["qty"].get<double>()});
     }
     if (j.contains("checksum")) b.checksum = j["checksum"].get<unsigned int>();
+    b.timestamp = j.value("timestamp", "");
     return b;
 }
 
@@ -459,7 +475,46 @@ BookMessage BookMessage::from_json(const json& j) {
     return m;
 }
 
-// ── 12. MARKET DATA - Trades ──────────────────────────────────────────────────
+// ── 12. MARKET DATA - Level3 (individual orders) ─────────────────────────────
+
+Level3Order Level3Order::from_json(const json& j) {
+    Level3Order o;
+    o.event       = get_optional<std::string>(j, "event");
+    o.order_id    = j.value("order_id", "");
+    o.limit_price = j.value("limit_price", 0.0);
+    o.order_qty   = j.value("order_qty", 0.0);
+    o.timestamp   = j.value("timestamp", "");
+    return o;
+}
+
+Level3Data Level3Data::from_json(const json& j) {
+    Level3Data d;
+    d.symbol = j.value("symbol", "");
+    const auto read_orders = [&j](const char* key, std::vector<Level3Order>& out) {
+        if (!j.contains(key)) return;
+        out.reserve(j[key].size());
+        for (const auto& item : j[key]) out.push_back(Level3Order::from_json(item));
+    };
+    read_orders("bids", d.bids);
+    read_orders("asks", d.asks);
+    d.checksum  = get_optional<unsigned int>(j, "checksum");
+    d.timestamp = j.value("timestamp", "");
+    return d;
+}
+
+Level3Message Level3Message::from_json(const json& j) {
+    Level3Message m;
+    m.channel = j.value("channel", "");
+    m.type    = j.value("type", "");
+    if (j.contains("data")) {
+        m.data.reserve(j["data"].size());
+        for (const auto& item : j["data"])
+            m.data.push_back(Level3Data::from_json(item));
+    }
+    return m;
+}
+
+// ── 13. MARKET DATA - Trades ──────────────────────────────────────────────────
 
 TradeData TradeData::from_json(const json& j) {
     TradeData t;
@@ -485,12 +540,11 @@ TradeMessage TradeMessage::from_json(const json& j) {
     return m;
 }
 
-// ── 13. MARKET DATA - OHLC ────────────────────────────────────────────────────
+// ── 14. MARKET DATA - OHLC ────────────────────────────────────────────────────
 
 OHLCData OHLCData::from_json(const json& j) {
     OHLCData o;
     o.symbol         = j.value("symbol", "");
-    o.timestamp      = j.value("timestamp", "");
     o.open           = j.value("open", 0.0);
     o.high           = j.value("high", 0.0);
     o.low            = j.value("low", 0.0);
@@ -515,7 +569,7 @@ OHLCMessage OHLCMessage::from_json(const json& j) {
     return m;
 }
 
-// ── 14. MARKET DATA - Instrument ─────────────────────────────────────────────
+// ── 15. MARKET DATA - Instrument ─────────────────────────────────────────────
 
 AssetInfo AssetInfo::from_json(const json& j) {
     AssetInfo a;
@@ -526,6 +580,8 @@ AssetInfo AssetInfo::from_json(const json& j) {
     if (j.contains("borrowable"))        a.borrowable        = j["borrowable"].get<bool>();
     if (j.contains("collateral_value"))  a.collateral_value  = j["collateral_value"].get<double>();
     if (j.contains("margin_rate"))       a.margin_rate       = j["margin_rate"].get<double>();
+    a.multiplier = get_optional<double>(j, "multiplier");
+    a.class_     = get_optional<std::string>(j, "class");
     return a;
 }
 
@@ -539,12 +595,15 @@ InstrumentInfo InstrumentInfo::from_json(const json& j) {
     i.qty_min         = j.value("qty_min", 0.0);
     i.price_increment = j.value("price_increment", 0.0);
     i.cost_min        = j.value("cost_min", 0.0);
-    i.margin_initial  = j.value("margin_initial", 0);
+    i.margin_initial  = get_optional<double>(j, "margin_initial");
     if (j.contains("position_limit_long"))  i.position_limit_long  = j["position_limit_long"].get<int32_t>();
     if (j.contains("position_limit_short")) i.position_limit_short = j["position_limit_short"].get<int32_t>();
     if (j.contains("has_index"))            i.has_index            = j["has_index"].get<bool>();
     if (j.contains("cost_precision"))       i.cost_precision       = j["cost_precision"].get<int32_t>();
     if (j.contains("qty_precision"))        i.qty_precision        = j["qty_precision"].get<int32_t>();
+    i.marginable                 = get_optional<bool>(j, "marginable");
+    i.price_precision            = get_optional<int32_t>(j, "price_precision");
+    i.ws_display_price_precision = get_optional<int32_t>(j, "ws_display_price_precision");
     return i;
 }
 
@@ -568,7 +627,7 @@ InstrumentMessage InstrumentMessage::from_json(const json& j) {
     return m;
 }
 
-// ── 15. USER DATA - Executions ────────────────────────────────────────────────
+// ── 16. USER DATA - Executions ────────────────────────────────────────────────
 
 ExecutionData ExecutionData::from_json(const json& j) {
     ExecutionData e;
@@ -580,7 +639,6 @@ ExecutionData ExecutionData::from_json(const json& j) {
     e.order_type   = j.value("order_type", "");
     e.order_qty    = j.value("order_qty", 0.0);
     e.cum_qty      = j.value("cum_qty", 0.0);
-    e.leaves_qty   = j.value("leaves_qty", 0.0);
     e.last_qty     = j.value("last_qty", 0.0);
     e.last_price   = j.value("last_price", 0.0);
     e.avg_price    = j.value("avg_price", 0.0);
@@ -589,18 +647,20 @@ ExecutionData ExecutionData::from_json(const json& j) {
     e.timestamp    = j.value("timestamp", "");
     if (j.contains("cl_ord_id"))     e.cl_ord_id     = j["cl_ord_id"].get<std::string>();
     if (j.contains("order_userref")) e.order_userref = j["order_userref"].get<int64_t>();
-    // Kraken WS v2 executions report fees as an array of {asset, qty} — currently
-    // always in the quote currency. Sum the quantities into `fee` and take the
-    // first element's asset as `fee_currency`. Fall back to a singular `fee` /
-    // `fee_currency` for legacy/synthetic payloads that predate the array form.
-    if (j.contains("fees") && j["fees"].is_array() && !j["fees"].empty()) {
+    // `fees` is a list of {asset, qty}; `fee` is its sum and `fee_currency` the asset of its first element.
+    if (j.contains("fees") && j["fees"].is_array()) {
+        std::vector<ExecutionFee> fees;
+        fees.reserve(j["fees"].size());
         double total = 0.0;
-        for (const auto& f : j["fees"]) total += f.value("qty", 0.0);
-        e.fee          = total;
-        e.fee_currency = j["fees"][0].value("asset", "");
-    } else if (j.contains("fee")) {
-        e.fee = j["fee"].get<double>();
-        if (j.contains("fee_currency")) e.fee_currency = j["fee_currency"].get<std::string>();
+        for (const auto& f : j["fees"]) {
+            fees.push_back({.asset = f.value("asset", ""), .qty = f.value("qty", 0.0)});
+            total += fees.back().qty;
+        }
+        if (!fees.empty()) {
+            e.fee          = total;
+            e.fee_currency = fees.front().asset;
+        }
+        e.fees = std::move(fees);
     }
     if (j.contains("liquidity_ind")) e.liquidity_ind = j["liquidity_ind"].get<std::string>();
     if (j.contains("fee_ccy_pref"))  e.fee_ccy_pref  = j["fee_ccy_pref"].get<std::string>();
@@ -609,6 +669,49 @@ ExecutionData ExecutionData::from_json(const json& j) {
     if (j.contains("post_only"))     e.post_only     = j["post_only"].get<bool>();
     if (j.contains("margin"))        e.margin        = j["margin"].get<bool>();
     if (j.contains("reason"))        e.reason        = j["reason"].get<std::string>();
+    e.amended            = get_optional<bool>(j, "amended");
+    e.cash_order_qty     = get_optional<double>(j, "cash_order_qty");
+    if (j.contains("contingent")) {
+        const auto& c = j["contingent"];
+        e.contingent = ExecutionContingent{
+            .order_type         = get_optional<std::string>(c, "order_type"),
+            .trigger_price      = get_optional<double>(c, "trigger_price"),
+            .trigger_price_type = get_optional<std::string>(c, "trigger_price_type"),
+            .limit_price        = get_optional<double>(c, "limit_price"),
+            .limit_price_type   = get_optional<std::string>(c, "limit_price_type"),
+        };
+    }
+    e.cum_cost           = get_optional<double>(j, "cum_cost");
+    e.display_qty        = get_optional<double>(j, "display_qty");
+    e.display_qty_remain = get_optional<double>(j, "display_qty_remain");
+    e.effective_time     = get_optional<std::string>(j, "effective_time");
+    e.expire_time        = get_optional<std::string>(j, "expire_time");
+    e.ext_ord_id         = get_optional<std::string>(j, "ext_ord_id");
+    e.ext_exec_id        = get_optional<std::string>(j, "ext_exec_id");
+    e.fee_usd_equiv      = get_optional<double>(j, "fee_usd_equiv");
+    e.liquidated         = get_optional<bool>(j, "liquidated");
+    e.margin_borrow      = get_optional<bool>(j, "margin_borrow");
+    e.no_mpp             = get_optional<bool>(j, "no_mpp");
+    e.ord_ref_id         = get_optional<std::string>(j, "ord_ref_id");
+    e.position_status    = get_optional<std::string>(j, "position_status");
+    e.ratecount          = get_optional<int32_t>(j, "ratecount");
+    e.reduce_only        = get_optional<bool>(j, "reduce_only");
+    e.sender_sub_id      = get_optional<std::string>(j, "sender_sub_id");
+    e.trade_id           = get_optional<int64_t>(j, "trade_id");
+    if (j.contains("triggers")) {
+        const auto& tr = j["triggers"];
+        e.triggers = ExecutionTriggers{
+            .reference    = get_optional<std::string>(tr, "reference"),
+            .price        = get_optional<double>(tr, "price"),
+            .price_type   = get_optional<std::string>(tr, "price_type"),
+            .actual_price = get_optional<double>(tr, "actual_price"),
+            .peak_price   = get_optional<double>(tr, "peak_price"),
+            .last_price   = get_optional<double>(tr, "last_price"),
+            .status       = get_optional<std::string>(tr, "status"),
+            .timestamp    = get_optional<std::string>(tr, "timestamp"),
+        };
+    }
+    e.user               = get_optional<std::string>(j, "user");
     return e;
 }
 
@@ -621,16 +724,35 @@ ExecutionsMessage ExecutionsMessage::from_json(const json& j) {
         for (const auto& item : j["data"])
             m.data.push_back(ExecutionData::from_json(item));
     }
+    m.sequence = get_optional<int64_t>(j, "sequence");
     return m;
 }
 
-// ── 16. USER DATA - Balances ──────────────────────────────────────────────────
+// ── 17. USER DATA - Balances ──────────────────────────────────────────────────
 
 BalanceData BalanceData::from_json(const json& j) {
     BalanceData b;
-    b.asset      = j.value("asset", "");
-    b.balance    = j.value("balance", 0.0);
-    b.hold_trade = j.value("hold_trade", 0.0);
+    b.asset       = j.value("asset", "");
+    b.balance     = j.value("balance", 0.0);
+    b.asset_class = get_optional<std::string>(j, "asset_class");
+    if (j.contains("wallets")) {
+        std::vector<BalanceWallet> wallets;
+        wallets.reserve(j["wallets"].size());
+        for (const auto& w : j["wallets"])
+            wallets.push_back({.type = w.value("type", ""), .id = w.value("id", ""), .balance = w.value("balance", 0.0)});
+        b.wallets = std::move(wallets);
+    }
+    b.amount      = get_optional<double>(j, "amount");
+    b.fee         = get_optional<double>(j, "fee");
+    b.ledger_id   = get_optional<std::string>(j, "ledger_id");
+    b.ref_id      = get_optional<std::string>(j, "ref_id");
+    b.timestamp   = get_optional<std::string>(j, "timestamp");
+    b.type        = get_optional<std::string>(j, "type");
+    b.subtype     = get_optional<std::string>(j, "subtype");
+    b.category    = get_optional<std::string>(j, "category");
+    b.wallet_type = get_optional<std::string>(j, "wallet_type");
+    b.wallet_id   = get_optional<std::string>(j, "wallet_id");
+    b.user        = get_optional<std::string>(j, "user");
     return b;
 }
 
@@ -643,10 +765,11 @@ BalancesMessage BalancesMessage::from_json(const json& j) {
         for (const auto& item : j["data"])
             m.data.push_back(BalanceData::from_json(item));
     }
+    m.sequence = get_optional<int64_t>(j, "sequence");
     return m;
 }
 
-// ── 17. ADMIN - Status / Heartbeat / Ping ────────────────────────────────────
+// ── 18. ADMIN - Status / Heartbeat / Ping ────────────────────────────────────
 
 StatusMessage StatusMessage::from_json(const json& j) {
     StatusMessage s;
@@ -654,8 +777,20 @@ StatusMessage StatusMessage::from_json(const json& j) {
     s.type    = j.value("type", "");
     if (j.contains("data") && !j["data"].empty()) {
         const auto& d = j["data"][0];
-        s.system  = d.value("system", "");
-        s.version = d.value("version", "");
+        s.system        = d.value("system", "");
+        s.version       = d.value("version", "");
+        s.api_version   = get_optional<std::string>(d, "api_version");
+        s.connection_id = get_optional<std::uint64_t>(d, "connection_id");
+        if (d.contains("upcoming_maintenance")) {
+            s.upcoming_maintenance.reserve(d["upcoming_maintenance"].size());
+            for (const auto& w : d["upcoming_maintenance"])
+                s.upcoming_maintenance.push_back(MaintenanceWindow::from_json(w));
+        }
+        if (d.contains("emergency")) {
+            s.emergency.reserve(d["emergency"].size());
+            for (const auto& i : d["emergency"])
+                s.emergency.push_back(Incident::from_json(i));
+        }
     }
     return s;
 }

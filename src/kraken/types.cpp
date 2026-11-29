@@ -9,11 +9,25 @@
 
 #include "exchange/kraken/types.hpp"
 
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace exchange::kraken {
+
+namespace {
+
+// The value at `key`, or nothing when the object has no such key or holds null there: Kraken documents some fields as
+// nullable, and get<>() throws on null.
+template<typename T>
+std::optional<T> get_nullable(const json& j, const char* key) {
+    const auto it = j.find(key);
+    if (it == j.end() || it->is_null()) return std::nullopt;
+    return it->template get<T>();
+}
+
+} // namespace
 
 // ── to_string / from_string for Kraken-specific enums ────────────────────────
 
@@ -305,6 +319,48 @@ LedgerEntry LedgerEntry::from_json(const json& j, const std::string& id) {
     e.fee     = std::stod(j.value("fee", "0"));
     e.balance = std::stod(j.value("balance", "0"));
     return e;
+}
+
+// ── Maintenance windows and incidents ───────────────────────────────────────
+
+MaintenanceWindow MaintenanceWindow::from_json(const json& j) {
+    MaintenanceWindow w;
+    w.event_id           = j.value("event_id", int64_t{0});
+    w.title              = j.value("title", "");
+    w.expected_start_utc = j.value("expected_start_utc", "");
+    w.expected_end_utc   = get_nullable<std::string>(j, "expected_end_utc");
+    w.time_to_start_s    = j.value("time_to_start_s", int64_t{0});
+    w.phase              = j.value("phase", "");
+    if (j.contains("affected_services")) w.affected_services = j["affected_services"].get<std::vector<std::string>>();
+    w.order_submission   = j.value("order_submission", "");
+    w.recommended_action = j.value("recommended_action", "");
+    w.cancel_before_utc  = get_nullable<std::string>(j, "cancel_before_utc");
+    w.source_url         = j.value("source_url", "");
+    return w;
+}
+
+IncidentStep IncidentStep::from_json(const json& j) {
+    IncidentStep s;
+    if (j.contains("applies_to")) s.applies_to = j["applies_to"].get<std::vector<std::string>>();
+    s.type            = j.value("type", "");
+    s.expected_at_utc = j.value("expected_at_utc", "");
+    return s;
+}
+
+Incident Incident::from_json(const json& j) {
+    Incident i;
+    i.event_id        = j.value("event_id", int64_t{0});
+    i.title           = j.value("title", "");
+    i.incident_status = j.value("incident_status", "");
+    i.impact          = j.value("impact", "");
+    if (j.contains("affected_services")) i.affected_services = j["affected_services"].get<std::vector<std::string>>();
+    i.started_at_utc  = j.value("started_at_utc", "");
+    if (j.contains("next_steps")) {
+        i.next_steps.reserve(j["next_steps"].size());
+        for (const auto& step : j["next_steps"]) i.next_steps.push_back(IncidentStep::from_json(step));
+    }
+    i.source_url      = j.value("source_url", "");
+    return i;
 }
 
 } // namespace exchange::kraken

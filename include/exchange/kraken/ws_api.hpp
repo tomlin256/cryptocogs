@@ -381,6 +381,7 @@ struct TickerData {
     double      high{0.0};
     double      change{0.0};
     double      change_pct{0.0};
+    std::string timestamp;
 
     static TickerData from_json(const json& j);
 };
@@ -405,6 +406,7 @@ struct BookData {
     std::vector<BookEntry>  bids;
     std::vector<BookEntry>  asks;
     std::optional<unsigned int> checksum;
+    std::string             timestamp;
 
     static BookData from_json(const json& j);
 };
@@ -417,7 +419,40 @@ struct BookMessage {
     static BookMessage from_json(const json& j);
 };
 
-// ── 12. MARKET DATA - Trades ──────────────────────────────────────────────────
+// ── 12. MARKET DATA - Level3 (individual orders) ─────────────────────────────
+//
+// The level3 channel needs a token and the authenticated endpoint. A snapshot lists the orders in the book; an update lists
+// order events, each with its `event`.
+
+struct Level3Order {
+    std::optional<std::string> event;   // updates only: add, modify, delete
+    std::string order_id;
+    double      limit_price{0.0};
+    double      order_qty{0.0};         // what is left of the order and visible in the book
+    std::string timestamp;
+
+    static Level3Order from_json(const json& j);
+};
+
+struct Level3Data {
+    std::string              symbol;
+    std::vector<Level3Order> bids;
+    std::vector<Level3Order> asks;
+    std::optional<unsigned int> checksum;   // CRC32 of the top 10 price levels
+    std::string              timestamp;
+
+    static Level3Data from_json(const json& j);
+};
+
+struct Level3Message {
+    std::string channel;
+    std::string type;
+    std::vector<Level3Data> data;
+
+    static Level3Message from_json(const json& j);
+};
+
+// ── 13. MARKET DATA - Trades ──────────────────────────────────────────────────
 
 struct TradeData {
     std::string symbol;
@@ -439,11 +474,11 @@ struct TradeMessage {
     static TradeMessage from_json(const json& j);
 };
 
-// ── 13. MARKET DATA - OHLC ────────────────────────────────────────────────────
+// ── 14. MARKET DATA - OHLC ────────────────────────────────────────────────────
 
+// The page deprecates the candle's `timestamp` ("use interval_begin"); it is not read.
 struct OHLCData {
     std::string symbol;
-    std::string timestamp;
     double      open{0.0};
     double      high{0.0};
     double      low{0.0};
@@ -465,7 +500,7 @@ struct OHLCMessage {
     static OHLCMessage from_json(const json& j);
 };
 
-// ── 14. MARKET DATA - Instrument ─────────────────────────────────────────────
+// ── 15. MARKET DATA - Instrument ─────────────────────────────────────────────
 
 struct AssetInfo {
     std::string id;
@@ -475,6 +510,8 @@ struct AssetInfo {
     std::optional<bool>    borrowable;
     std::optional<double>  collateral_value;
     std::optional<double>  margin_rate;
+    std::optional<double>  multiplier;    // tokenised assets: the fixed conversion rate of the token
+    std::optional<std::string> class_;    // wire name "class", a keyword: currency, tokenized_asset
 
     static AssetInfo from_json(const json& j);
 };
@@ -488,12 +525,15 @@ struct InstrumentInfo {
     double      qty_min{0.0};
     double      price_increment{0.0};
     double      cost_min{0.0};
-    int32_t     margin_initial{0};
+    std::optional<double>  margin_initial;        // marginable pairs only: the initial margin requirement, in percent
     std::optional<int32_t> position_limit_long;
     std::optional<int32_t> position_limit_short;
     std::optional<bool>    has_index;
     std::optional<int32_t> cost_precision;
     std::optional<int32_t> qty_precision;
+    std::optional<bool>    marginable;
+    std::optional<int32_t> price_precision;
+    std::optional<int32_t> ws_display_price_precision;
 
     static InstrumentInfo from_json(const json& j);
 };
@@ -507,8 +547,39 @@ struct InstrumentMessage {
     static InstrumentMessage from_json(const json& j);
 };
 
-// ── 15. USER DATA - Executions ────────────────────────────────────────────────
+// ── 16. USER DATA - Executions ────────────────────────────────────────────────
 
+// One fee of a trade event.
+struct ExecutionFee {
+    std::string asset;
+    double      qty{0.0};
+};
+
+// The template from which the secondary close orders are made when the primary order fills.
+struct ExecutionContingent {
+    std::optional<std::string> order_type;
+    std::optional<double>      trigger_price;
+    std::optional<std::string> trigger_price_type;   // static, pct, quote
+    std::optional<double>      limit_price;
+    std::optional<std::string> limit_price_type;     // static, pct, quote
+};
+
+// The price trigger of a triggered order type, and its status.
+struct ExecutionTriggers {
+    std::optional<std::string> reference;      // index, last
+    std::optional<double>      price;
+    std::optional<std::string> price_type;     // static, pct, quote
+    std::optional<double>      actual_price;   // the effective trigger price now
+    std::optional<double>      peak_price;     // trailing stops: the peak or trough
+    std::optional<double>      last_price;     // on activation: the last price that triggered the order
+    std::optional<std::string> status;         // triggered, untriggered
+    std::optional<std::string> timestamp;      // on activation
+};
+
+// One execution report. The fields a report carries depend on its exec_type, so each is optional but the ones every report
+// has; an enumeration is kept as the venue's string. `fee` and `fee_currency` are not fields of the venue: they are the sum
+// of `fees` and the asset of its first element (the page: "the fees are expressed in the quote currency only"). The
+// deprecated fields (cancel_reason, stop_price, trigger, triggered_price) are not read.
 struct ExecutionData {
     std::string exec_id;
     std::string exec_type;
@@ -518,7 +589,6 @@ struct ExecutionData {
     std::string order_type;
     double      order_qty{0.0};
     double      cum_qty{0.0};
-    double      leaves_qty{0.0};
     double      last_qty{0.0};
     double      last_price{0.0};
     double      avg_price{0.0};
@@ -527,8 +597,8 @@ struct ExecutionData {
     std::string timestamp;
     std::optional<std::string> cl_ord_id;
     std::optional<int64_t>     order_userref;
-    std::optional<double>      fee;            // total fee (summed from `fees[]`, quote ccy)
-    std::optional<std::string> fee_currency;   // asset of the first `fees[]` element
+    std::optional<double>      fee;            // the sum of `fees`
+    std::optional<std::string> fee_currency;   // the asset of the first element of `fees`
     std::optional<std::string> liquidity_ind;  // "m" (maker) / "t" (taker)
     std::optional<std::string> fee_ccy_pref;   // "fciq" (quote) / "fcib" (base)
     std::optional<double>      limit_price;
@@ -536,6 +606,29 @@ struct ExecutionData {
     std::optional<bool>        post_only;
     std::optional<bool>        margin;
     std::optional<std::string> reason;
+    std::optional<bool>                      amended;
+    std::optional<double>                    cash_order_qty;
+    std::optional<ExecutionContingent>       contingent;
+    std::optional<double>                    cum_cost;
+    std::optional<double>                    display_qty;
+    std::optional<double>                    display_qty_remain;
+    std::optional<std::string>               effective_time;
+    std::optional<std::string>               expire_time;
+    std::optional<std::string>               ext_ord_id;
+    std::optional<std::string>               ext_exec_id;
+    std::optional<std::vector<ExecutionFee>> fees;
+    std::optional<double>                    fee_usd_equiv;
+    std::optional<bool>                      liquidated;
+    std::optional<bool>                      margin_borrow;
+    std::optional<bool>                      no_mpp;
+    std::optional<std::string>               ord_ref_id;
+    std::optional<std::string>               position_status;   // opened, closing, closed
+    std::optional<int32_t>                   ratecount;         // with ratecounter on the subscription
+    std::optional<bool>                      reduce_only;
+    std::optional<std::string>               sender_sub_id;
+    std::optional<int64_t>                   trade_id;
+    std::optional<ExecutionTriggers>         triggers;
+    std::optional<std::string>               user;              // with users=all on the subscription
 
     static ExecutionData from_json(const json& j);
 };
@@ -544,16 +637,38 @@ struct ExecutionsMessage {
     std::string channel;
     std::string type;
     std::vector<ExecutionData> data;
+    std::optional<int64_t> sequence;
 
     static ExecutionsMessage from_json(const json& j);
 };
 
-// ── 16. USER DATA - Balances ──────────────────────────────────────────────────
+// ── 17. USER DATA - Balances ──────────────────────────────────────────────────
 
+// One wallet of an asset in a balances snapshot.
+struct BalanceWallet {
+    std::string type;          // spot, earn
+    std::string id;            // main, flex, bonded, flexible, liquid, locked, closed
+    double      balance{0.0};
+};
+
+// One asset of a snapshot, or one ledger transaction of an update. A snapshot entry has `wallets`; an update entry has the
+// transaction's fields (`amount` to `user`). An enumeration is kept as the venue's string.
 struct BalanceData {
     std::string asset;
     double      balance{0.0};
-    double      hold_trade{0.0};
+    std::optional<std::string>                asset_class;   // currency
+    std::optional<std::vector<BalanceWallet>> wallets;
+    std::optional<double>      amount;
+    std::optional<double>      fee;
+    std::optional<std::string> ledger_id;
+    std::optional<std::string> ref_id;
+    std::optional<std::string> timestamp;
+    std::optional<std::string> type;          // deposit, withdrawal, trade, margin, adjustment, rollover, credit, transfer, ...
+    std::optional<std::string> subtype;
+    std::optional<std::string> category;
+    std::optional<std::string> wallet_type;
+    std::optional<std::string> wallet_id;
+    std::optional<std::string> user;          // with users=all on the subscription
 
     static BalanceData from_json(const json& j);
 };
@@ -562,17 +677,23 @@ struct BalancesMessage {
     std::string channel;
     std::string type;
     std::vector<BalanceData> data;
+    std::optional<int64_t> sequence;
 
     static BalancesMessage from_json(const json& j);
 };
 
-// ── 17. ADMIN - Status / Heartbeat / Ping ────────────────────────────────────
+// ── 18. ADMIN - Status / Heartbeat / Ping ────────────────────────────────────
 
+// The status channel's message, flattened from its one data element.
 struct StatusMessage {
     std::string channel;
     std::string type;
-    std::string system;
+    std::string system;        // online, cancel_only, maintenance, post_only
     std::string version;
+    std::optional<std::string>   api_version;
+    std::optional<std::uint64_t> connection_id;   // the pages' example does not fit an int64_t
+    std::vector<MaintenanceWindow> upcoming_maintenance;
+    std::vector<Incident>          emergency;
 
     static StatusMessage from_json(const json& j);
 };
@@ -621,6 +742,7 @@ MessageKind identify_message(const json& j);
 
 using TickerSubscribeRequest     = TypedSubscribeRequest<TickerMessage,     SubscribeChannel::Ticker>;
 using BookSubscribeRequest       = TypedSubscribeRequest<BookMessage,       SubscribeChannel::Book>;
+using Level3SubscribeRequest     = TypedSubscribeRequest<Level3Message,     SubscribeChannel::Level3>;
 using TradeSubscribeRequest      = TypedSubscribeRequest<TradeMessage,      SubscribeChannel::Trade>;
 using OHLCSubscribeRequest       = TypedSubscribeRequest<OHLCMessage,       SubscribeChannel::OHLC>;
 using InstrumentSubscribeRequest = TypedSubscribeRequest<InstrumentMessage, SubscribeChannel::Instrument>;

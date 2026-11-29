@@ -100,9 +100,9 @@ static void handle_message(const json& j, bool dump_json)
         {
             auto m = exchange::kraken::ws::OHLCMessage::from_json(j);
             for (const auto& d : m.data)
-                spdlog::info("[ohlc/{}] {} ts={} O={:.4f} H={:.4f} L={:.4f} "
+                spdlog::info("[ohlc/{}] {} begin={} O={:.4f} H={:.4f} L={:.4f} "
                              "C={:.4f} vol={:.4f} trades={}",
-                             m.type, d.symbol, d.timestamp,
+                             m.type, d.symbol, d.interval_begin,
                              d.open, d.high, d.low, d.close,
                              d.volume, d.trades);
             break;

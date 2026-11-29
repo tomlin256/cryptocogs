@@ -241,6 +241,52 @@ struct LedgerEntry {
     static LedgerEntry from_json(const json& j, const std::string& id = "");
 };
 
+// ── Maintenance windows and incidents ───────────────────────────────────────
+//
+// The WebSocket status channel and the REST SystemStatus answer document the same two lists, so both read these. Each
+// enumeration (a phase, an impact, a service) is kept as the venue's string: the pages list the values, and a value added
+// later must not make the whole status unreadable.
+
+// A scheduled maintenance window that is announced or approaching.
+struct MaintenanceWindow {
+    int64_t                    event_id{0};
+    std::string                title;
+    std::string                expected_start_utc;   // RFC 3339
+    std::optional<std::string> expected_end_utc;     // null until known
+    int64_t                    time_to_start_s{0};   // counts down, 0 once the window has started
+    std::string                phase;                // announced, reminder_24h, approaching_30m, imminent_5m, ...
+    std::vector<std::string>   affected_services;    // spot_ws, spot_rest, spot_fix, spot_trading, futures_ws, ...
+    std::string                order_submission;     // allowed, discouraged, blocked, unspecified
+    std::string                recommended_action;   // continue, reduce_activity, cancel_open_orders, ...
+    std::optional<std::string> cancel_before_utc;    // null when not applicable
+    std::string                source_url;           // empty when none was provided
+
+    static MaintenanceWindow from_json(const json& j);
+};
+
+// One expected recovery step of an incident.
+struct IncidentStep {
+    std::vector<std::string> applies_to;
+    std::string              type;               // expected_restart, expected_cancel_only, expected_post_only, ...
+    std::string              expected_at_utc;    // RFC 3339
+
+    static IncidentStep from_json(const json& j);
+};
+
+// An unplanned incident that affects one or more services.
+struct Incident {
+    int64_t                   event_id{0};
+    std::string               title;
+    std::string               incident_status;    // investigating, identified, monitoring, unspecified
+    std::string               impact;             // none, minor, major, critical, unspecified
+    std::vector<std::string>  affected_services;
+    std::string               started_at_utc;     // RFC 3339
+    std::vector<IncidentStep> next_steps;
+    std::string               source_url;         // empty when none was provided
+
+    static Incident from_json(const json& j);
+};
+
 // ── Generic REST response envelope ───────────────────────────────────────────
 
 template<typename T>
