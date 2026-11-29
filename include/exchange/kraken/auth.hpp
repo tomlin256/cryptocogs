@@ -61,7 +61,7 @@ struct KrakenCredentials {
 
     // Compute the API-Sign header value:
     //   base64( HMAC-SHA512( base64_decode(api_secret), uri_path + SHA256(nonce + post_body) ) )
-    //   uri_path : e.g. "/0/private/AddOrder"
+    //   uri_path : e.g. "/0/private/AddOrder", and "?" and the query when the request has one
     //   nonce    : the nonce string included in post_body
     //   post_body: raw url-encoded POST body (must already include nonce=...)
     std::string sign(const std::string& uri_path,
@@ -82,6 +82,7 @@ struct KrakenCredentials {
 // Two body formats are supported:
 //   application/x-www-form-urlencoded — nonce= appears as the first key-value pair
 //   application/json                  — nonce is a top-level string field
+// The signed URI path is req.path, and "?" and req.query when the request has a query (an account_id).
 struct KrakenAuth : exchange::rest::IRestAuth {
     explicit KrakenAuth(KrakenCredentials creds);
 

@@ -11,16 +11,75 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
+#include <stdexcept>
 #include <string>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace exchange::kraken::rest {
 
-// ── Request base helper ───────────────────────────────────────────────────────
+namespace {
+
+// A set bool, as a form value.
+std::string form_bool(bool v) { return v ? "true" : "false"; }
+
+// A bound of a time range: a timestamp's digits, or the id as it is.
+std::string form_bound(const TimeOrId& bound) {
+    if (const auto* time = std::get_if<int64_t>(&bound)) return std::to_string(*time);
+    return std::get<std::string>(bound);
+}
+
+json json_bound(const TimeOrId& bound) {
+    if (const auto* time = std::get_if<int64_t>(&bound)) return *time;
+    return std::get<std::string>(bound);
+}
+
+std::string join_commas(const std::vector<std::string>& items) {
+    std::string out;
+    for (const auto& item : items) {
+        if (!out.empty()) out += ',';
+        out += item;
+    }
+    return out;
+}
+
+// The value at `key`, or nothing when it is absent or null (Kraken documents some fields as nullable).
+template<typename T>
+std::optional<T> get_nullable(const json& j, const char* key) {
+    const auto it = j.find(key);
+    if (it == j.end() || it->is_null()) return std::nullopt;
+    return it->template get<T>();
+}
+
+// A decimal that REST sends as a string (the documented form) or as a number, or nothing when it is absent or null.
+std::optional<double> get_decimal(const json& j, const char* key) {
+    const auto it = j.find(key);
+    if (it == j.end() || it->is_null()) return std::nullopt;
+    if (it->is_number()) return it->get<double>();
+    return std::stod(it->get<std::string>());
+}
+
+std::optional<PageCursor> read_cursor(const json& j) {
+    const auto it = j.find("cursor");
+    if (it == j.end() || it->is_null()) return std::nullopt;
+    return PageCursor{get_nullable<std::string>(*it, "next")};
+}
+
+void sign_with_account(HttpRequest& req, const KrakenCredentials& creds, const std::optional<std::string>& account_id) {
+    if (account_id) req.query = "account_id=" + detail::url_encode(*account_id);
+    KrakenAuth{creds}.sign(req);
+}
+
+} // namespace
+
+// ── Request base helpers ──────────────────────────────────────────────────────
 
 HttpRequest PrivateRequest::make_private_request(const std::string& uri_path,
                                                  std::map<std::string, std::string> params,
-                                                 const KrakenCredentials& creds) const {
+                                                 const KrakenCredentials& creds,
+                                                 const std::optional<std::string>& account_id) const {
     std::string nonce_str = std::to_string(make_nonce());
     params["nonce"] = nonce_str;
     std::string body = detail::build_form_body(params);
@@ -30,7 +89,22 @@ HttpRequest PrivateRequest::make_private_request(const std::string& uri_path,
     req.path   = uri_path;
     req.body   = body;
     req.headers["Content-Type"] = "application/x-www-form-urlencoded";
-    KrakenAuth{creds}.sign(req);
+    sign_with_account(req, creds, account_id);
+    return req;
+}
+
+HttpRequest PrivateRequest::make_private_json_request(const std::string& uri_path,
+                                                      json body,
+                                                      const KrakenCredentials& creds,
+                                                      const std::optional<std::string>& account_id) const {
+    body["nonce"] = std::to_string(make_nonce());
+
+    HttpRequest req;
+    req.method = HttpRequest::Method::POST;
+    req.path   = uri_path;
+    req.body   = body.dump();
+    req.headers["Content-Type"] = "application/json";
+    sign_with_account(req, creds, account_id);
     return req;
 }
 
@@ -256,7 +330,9 @@ RecentTradesResult RecentTradesResult::from_json(const json& j) {
 // ── ACCOUNT DATA (private) ────────────────────────────────────────────────────
 
 HttpRequest GetAccountBalanceRequest::build(const KrakenCredentials& creds) const {
-    return make_private_request("/0/private/Balance", {}, creds);
+    std::map<std::string, std::string> p;
+    if (rebase_multiplier) p["rebase_multiplier"] = to_string(*rebase_multiplier);
+    return make_private_request("/0/private/Balance", p, creds, account_id);
 }
 
 AccountBalanceResult AccountBalanceResult::from_json(const json& j) {
@@ -267,17 +343,19 @@ AccountBalanceResult AccountBalanceResult::from_json(const json& j) {
 }
 
 HttpRequest GetExtendedBalanceRequest::build(const KrakenCredentials& creds) const {
-    return make_private_request("/0/private/BalanceEx", {}, creds);
+    std::map<std::string, std::string> p;
+    if (rebase_multiplier) p["rebase_multiplier"] = to_string(*rebase_multiplier);
+    return make_private_request("/0/private/BalanceEx", p, creds, account_id);
 }
 
 ExtendedBalanceResult ExtendedBalanceResult::from_json(const json& j) {
     ExtendedBalanceResult r;
     for (const auto& [k, v] : j.items()) {
         ExtendedBalance b;
-        b.balance     = std::stod(v.value("balance", "0"));
-        b.hold_trade  = std::stod(v.value("hold_trade", "0"));
-        b.credit      = std::stod(v.value("credit", "0"));
-        b.credit_used = std::stod(v.value("credit_used", "0"));
+        b.balance     = get_decimal(v, "balance").value_or(0.0);
+        b.hold_trade  = get_decimal(v, "hold_trade").value_or(0.0);
+        b.credit      = get_decimal(v, "credit").value_or(0.0);
+        b.credit_used = get_decimal(v, "credit_used").value_or(0.0);
         r.balances[k] = b;
     }
     return r;
@@ -285,8 +363,9 @@ ExtendedBalanceResult ExtendedBalanceResult::from_json(const json& j) {
 
 HttpRequest GetTradeBalanceRequest::build(const KrakenCredentials& creds) const {
     std::map<std::string, std::string> p;
-    if (asset) p["asset"] = *asset;
-    return make_private_request("/0/private/TradeBalance", p, creds);
+    if (asset)             p["asset"]             = *asset;
+    if (rebase_multiplier) p["rebase_multiplier"] = to_string(*rebase_multiplier);
+    return make_private_request("/0/private/TradeBalance", p, creds, account_id);
 }
 
 TradeBalance TradeBalance::from_json(const json& j) {
@@ -294,15 +373,23 @@ TradeBalance TradeBalance::from_json(const json& j) {
     TradeBalance t;
     t.eb = d("eb"); t.tb = d("tb"); t.m = d("m"); t.n = d("n");
     t.c  = d("c");  t.v  = d("v"); t.e = d("e"); t.mf = d("mf");
-    if (j.contains("ml")) t.ml = std::stod(j["ml"].get<std::string>());
+    t.ml  = get_decimal(j, "ml");
+    t.mfo = get_decimal(j, "mfo");
+    t.uv  = get_decimal(j, "uv");
     return t;
 }
 
 HttpRequest GetOpenOrdersRequest::build(const KrakenCredentials& creds) const {
     std::map<std::string, std::string> p;
-    if (trades && *trades)  p["trades"]  = "true";
-    if (userref)            p["userref"] = std::to_string(*userref);
-    return make_private_request("/0/private/OpenOrders", p, creds);
+    if (trades.has_value())            p["trades"]            = form_bool(*trades);
+    if (userref)                       p["userref"]           = std::to_string(*userref);
+    if (cl_ord_id)                     p["cl_ord_id"]         = *cl_ord_id;
+    if (consolidate_taker.has_value()) p["consolidate_taker"] = form_bool(*consolidate_taker);
+    if (with_cursor.has_value())       p["with_cursor"]       = form_bool(*with_cursor);
+    if (limit)                         p["limit"]             = std::to_string(*limit);
+    if (cursor)                        p["cursor"]            = *cursor;
+    if (rebase_multiplier)             p["rebase_multiplier"] = to_string(*rebase_multiplier);
+    return make_private_request("/0/private/OpenOrders", p, creds, account_id);
 }
 
 OpenOrdersResult OpenOrdersResult::from_json(const json& j) {
@@ -310,18 +397,24 @@ OpenOrdersResult OpenOrdersResult::from_json(const json& j) {
     if (j.contains("open"))
         for (const auto& [k, v] : j["open"].items())
             r.open[k] = exchange::kraken::OrderInfo::from_json(v, k);
+    r.cursor = read_cursor(j);
     return r;
 }
 
 HttpRequest GetClosedOrdersRequest::build(const KrakenCredentials& creds) const {
     std::map<std::string, std::string> p;
-    if (trades && *trades) p["trades"]    = "true";
-    if (userref)           p["userref"]   = std::to_string(*userref);
-    if (start)             p["start"]     = std::to_string(*start);
-    if (end)               p["end"]       = std::to_string(*end);
-    if (ofs)               p["ofs"]       = std::to_string(*ofs);
-    if (closetime)         p["closetime"] = *closetime;
-    return make_private_request("/0/private/ClosedOrders", p, creds);
+    if (trades.has_value())            p["trades"]            = form_bool(*trades);
+    if (userref)                       p["userref"]           = std::to_string(*userref);
+    if (cl_ord_id)                     p["cl_ord_id"]         = *cl_ord_id;
+    if (start)                         p["start"]             = form_bound(*start);
+    if (end)                           p["end"]               = form_bound(*end);
+    if (with_cursor.has_value())       p["with_cursor"]       = form_bool(*with_cursor);
+    if (cursor)                        p["cursor"]            = *cursor;
+    if (closetime)                     p["closetime"]         = *closetime;
+    if (consolidate_taker.has_value()) p["consolidate_taker"] = form_bool(*consolidate_taker);
+    if (without_count.has_value())     p["without_count"]     = form_bool(*without_count);
+    if (rebase_multiplier)             p["rebase_multiplier"] = to_string(*rebase_multiplier);
+    return make_private_request("/0/private/ClosedOrders", p, creds, account_id);
 }
 
 ClosedOrdersResult ClosedOrdersResult::from_json(const json& j) {
@@ -330,16 +423,19 @@ ClosedOrdersResult ClosedOrdersResult::from_json(const json& j) {
         for (const auto& [k, v] : j["closed"].items())
             r.closed[k] = exchange::kraken::OrderInfo::from_json(v, k);
     if (j.contains("count")) r.count = j["count"].get<int32_t>();
+    r.cursor = read_cursor(j);
     return r;
 }
 
 HttpRequest QueryOrdersRequest::build(const KrakenCredentials& creds) const {
     std::map<std::string, std::string> p;
-    std::string ids;
-    for (size_t i = 0; i < txids.size(); ++i) { if (i) ids += ','; ids += txids[i]; }
-    p["txid"] = ids;
-    if (trades && *trades) p["trades"] = "true";
-    return make_private_request("/0/private/QueryOrders", p, creds);
+    p["txid"] = join_commas(txids);
+    if (trades.has_value())            p["trades"]            = form_bool(*trades);
+    if (userref)                       p["userref"]           = std::to_string(*userref);
+    if (cl_ord_id)                     p["cl_ord_id"]         = *cl_ord_id;
+    if (consolidate_taker.has_value()) p["consolidate_taker"] = form_bool(*consolidate_taker);
+    if (rebase_multiplier)             p["rebase_multiplier"] = to_string(*rebase_multiplier);
+    return make_private_request("/0/private/QueryOrders", p, creds, account_id);
 }
 
 QueryOrdersResultWrapper QueryOrdersResultWrapper::from_json(const json& j) {
@@ -351,12 +447,20 @@ QueryOrdersResultWrapper QueryOrdersResultWrapper::from_json(const json& j) {
 
 HttpRequest GetTradesHistoryRequest::build(const KrakenCredentials& creds) const {
     std::map<std::string, std::string> p;
-    if (type)              p["type"]   = *type;
-    if (trades && *trades) p["trades"] = "true";
-    if (start)             p["start"]  = std::to_string(*start);
-    if (end)               p["end"]    = std::to_string(*end);
-    if (ofs)               p["ofs"]    = std::to_string(*ofs);
-    return make_private_request("/0/private/TradesHistory", p, creds);
+    if (type)                          p["type"]              = *type;
+    if (trades.has_value())            p["trades"]            = form_bool(*trades);
+    if (start)                         p["start"]             = form_bound(*start);
+    if (end)                           p["end"]               = form_bound(*end);
+    if (without_count.has_value())     p["without_count"]     = form_bool(*without_count);
+    if (consolidate_taker.has_value()) p["consolidate_taker"] = form_bool(*consolidate_taker);
+    if (ledgers.has_value())           p["ledgers"]           = form_bool(*ledgers);
+    if (rebase_multiplier)             p["rebase_multiplier"] = to_string(*rebase_multiplier);
+    if (aclass)                        p["aclass"]            = to_string(*aclass);
+    if (pair)                          p["pair"]              = *pair;
+    if (limit)                         p["limit"]             = std::to_string(*limit);
+    if (with_cursor.has_value())       p["with_cursor"]       = form_bool(*with_cursor);
+    if (cursor)                        p["cursor"]            = *cursor;
+    return make_private_request("/0/private/TradesHistory", p, creds, account_id);
 }
 
 TradesHistoryResult TradesHistoryResult::from_json(const json& j) {
@@ -365,16 +469,17 @@ TradesHistoryResult TradesHistoryResult::from_json(const json& j) {
         for (const auto& [k, v] : j["trades"].items())
             r.trades[k] = exchange::kraken::TradeInfo::from_json(v, k);
     if (j.contains("count")) r.count = j["count"].get<int32_t>();
+    r.cursor = read_cursor(j);
     return r;
 }
 
 HttpRequest QueryTradesRequest::build(const KrakenCredentials& creds) const {
     std::map<std::string, std::string> p;
-    std::string ids;
-    for (size_t i = 0; i < txids.size(); ++i) { if (i) ids += ','; ids += txids[i]; }
-    p["txid"] = ids;
-    if (trades && *trades) p["trades"] = "true";
-    return make_private_request("/0/private/QueryTrades", p, creds);
+    p["txid"] = join_commas(txids);
+    if (trades.has_value())  p["trades"]            = form_bool(*trades);
+    if (ledgers.has_value()) p["ledgers"]           = form_bool(*ledgers);
+    if (rebase_multiplier)   p["rebase_multiplier"] = to_string(*rebase_multiplier);
+    return make_private_request("/0/private/QueryTrades", p, creds, account_id);
 }
 
 QueryTradesResultWrapper QueryTradesResultWrapper::from_json(const json& j) {
@@ -384,16 +489,14 @@ QueryTradesResultWrapper QueryTradesResultWrapper::from_json(const json& j) {
     return r;
 }
 
+// consolidation has one documented value, "market": the bool asks for it.
 HttpRequest GetOpenPositionsRequest::build(const KrakenCredentials& creds) const {
     std::map<std::string, std::string> p;
-    if (txids && !txids->empty()) {
-        std::string ids;
-        for (size_t i = 0; i < txids->size(); ++i) { if (i) ids += ','; ids += (*txids)[i]; }
-        p["txid"] = ids;
-    }
-    if (docalcs && *docalcs)             p["docalcs"]       = "true";
-    if (consolidation && *consolidation) p["consolidation"] = "market";
-    return make_private_request("/0/private/OpenPositions", p, creds);
+    if (txids && !txids->empty())        p["txid"]              = join_commas(*txids);
+    if (docalcs.has_value())             p["docalcs"]           = form_bool(*docalcs);
+    if (consolidation && *consolidation) p["consolidation"]     = "market";
+    if (rebase_multiplier)               p["rebase_multiplier"] = to_string(*rebase_multiplier);
+    return make_private_request("/0/private/OpenPositions", p, creds, account_id);
 }
 
 PositionInfo PositionInfo::from_json(const json& j) {
@@ -414,6 +517,8 @@ PositionInfo PositionInfo::from_json(const json& j) {
     if (j.contains("ordertype")) p.ordertype = kraken_order_type_from_string(j["ordertype"].get<std::string>());
     if (j.contains("value"))     p.value     = std::stod(j["value"].get<std::string>());
     if (j.contains("net"))       p.net       = std::stod(j["net"].get<std::string>());
+    p.posstatus = get_nullable<std::string>(j, "posstatus");
+    p.class_    = get_nullable<std::string>(j, "class");
     return p;
 }
 
@@ -425,18 +530,35 @@ OpenPositionsResult OpenPositionsResult::from_json(const json& j) {
 }
 
 HttpRequest GetLedgersRequest::build(const KrakenCredentials& creds) const {
-    std::map<std::string, std::string> p;
-    if (assets && !assets->empty()) {
-        std::string a;
-        for (size_t i = 0; i < assets->size(); ++i) { if (i) a += ','; a += (*assets)[i]; }
-        p["asset"] = a;
+    if (assets && assets_by_class)
+        throw std::invalid_argument("GetLedgersRequest: set assets or assets_by_class, not both (two forms of `asset`)");
+
+    if (assets_by_class) {
+        json body;
+        json asset_list = json::array();
+        for (const auto& filter : *assets_by_class)
+            asset_list.push_back({{"asset", filter.asset}, {"aclass", to_string(filter.aclass)}});
+        body["asset"] = asset_list;
+        if (type)                      body["type"]              = *type;
+        if (start)                     body["start"]             = json_bound(*start);
+        if (end)                       body["end"]               = json_bound(*end);
+        if (with_cursor.has_value())   body["with_cursor"]       = *with_cursor;
+        if (cursor)                    body["cursor"]            = *cursor;
+        if (without_count.has_value()) body["without_count"]     = *without_count;
+        if (rebase_multiplier)         body["rebase_multiplier"] = to_string(*rebase_multiplier);
+        return make_private_json_request("/0/private/Ledgers", std::move(body), creds, account_id);
     }
-    if (aclass) p["aclass"] = *aclass;
-    if (type)   p["type"]   = *type;
-    if (start)  p["start"]  = std::to_string(*start);
-    if (end)    p["end"]    = std::to_string(*end);
-    if (ofs)    p["ofs"]    = std::to_string(*ofs);
-    return make_private_request("/0/private/Ledgers", p, creds);
+
+    std::map<std::string, std::string> p;
+    if (assets && !assets->empty())  p["asset"]             = join_commas(*assets);
+    if (type)                        p["type"]              = *type;
+    if (start)                       p["start"]             = form_bound(*start);
+    if (end)                         p["end"]               = form_bound(*end);
+    if (with_cursor.has_value())     p["with_cursor"]       = form_bool(*with_cursor);
+    if (cursor)                      p["cursor"]            = *cursor;
+    if (without_count.has_value())   p["without_count"]     = form_bool(*without_count);
+    if (rebase_multiplier)           p["rebase_multiplier"] = to_string(*rebase_multiplier);
+    return make_private_request("/0/private/Ledgers", p, creds, account_id);
 }
 
 LedgersResult LedgersResult::from_json(const json& j) {
@@ -444,17 +566,16 @@ LedgersResult LedgersResult::from_json(const json& j) {
     if (j.contains("ledger"))
         for (const auto& [k, v] : j["ledger"].items())
             r.ledger[k] = exchange::kraken::LedgerEntry::from_json(v, k);
-    if (j.contains("count")) r.count = j["count"].get<int32_t>();
+    r.count  = get_nullable<int32_t>(j, "count");
+    r.cursor = read_cursor(j);
     return r;
 }
 
 HttpRequest QueryLedgersRequest::build(const KrakenCredentials& creds) const {
     std::map<std::string, std::string> p;
-    std::string id_str;
-    for (size_t i = 0; i < ids.size(); ++i) { if (i) id_str += ','; id_str += ids[i]; }
-    p["id"] = id_str;
-    if (trades && *trades) p["trades"] = "true";
-    return make_private_request("/0/private/QueryLedgers", p, creds);
+    p["id"] = join_commas(ids);
+    if (rebase_multiplier) p["rebase_multiplier"] = to_string(*rebase_multiplier);
+    return make_private_request("/0/private/QueryLedgers", p, creds, account_id);
 }
 
 QueryLedgersResultWrapper QueryLedgersResultWrapper::from_json(const json& j) {

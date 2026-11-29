@@ -9,6 +9,8 @@
 
 #include "exchange/kraken/types.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -25,6 +27,14 @@ std::optional<T> get_nullable(const json& j, const char* key) {
     const auto it = j.find(key);
     if (it == j.end() || it->is_null()) return std::nullopt;
     return it->template get<T>();
+}
+
+// A decimal that REST sends as a string (the documented form) or as a number, or nothing when it is absent or null.
+std::optional<double> get_decimal(const json& j, const char* key) {
+    const auto it = j.find(key);
+    if (it == j.end() || it->is_null()) return std::nullopt;
+    if (it->is_number()) return it->get<double>();
+    return std::stod(it->get<std::string>());
 }
 
 } // namespace
@@ -77,6 +87,27 @@ FeePreference fee_preference_from_string(const std::string& s) {
     if (s == "base")  return FeePreference::Base;
     if (s == "quote") return FeePreference::Quote;
     throw std::invalid_argument("Unknown FeePreference: " + s);
+}
+
+std::string to_string(RebaseMultiplier v) {
+    switch (v) {
+        case RebaseMultiplier::Rebased: return "rebased";
+        case RebaseMultiplier::Base:    return "base";
+    }
+    throw std::invalid_argument("Unknown RebaseMultiplier");
+}
+
+std::string to_string(AssetClass v) {
+    switch (v) {
+        case AssetClass::Currency:        return "currency";
+        case AssetClass::TokenizedAsset:  return "tokenized_asset";
+        case AssetClass::Forex:           return "forex";
+        case AssetClass::EquityPair:      return "equity_pair";
+        case AssetClass::FuturesContract: return "futures_contract";
+        case AssetClass::SyntheticPair:   return "synthetic_pair";
+        case AssetClass::ExternalPair:    return "external_pair";
+    }
+    throw std::invalid_argument("Unknown AssetClass");
 }
 
 std::string kraken_ws_execution_venue_to_string(ExecutionVenue v) {
@@ -244,6 +275,7 @@ OrderDescription OrderDescription::from_json(const json& j) {
     d.close    = j.value("close", "");
     if (j.contains("type"))      d.side       = side_from_string(j["type"].get<std::string>());
     if (j.contains("ordertype")) d.order_type = kraken_order_type_from_string(j["ordertype"].get<std::string>());
+    d.aclass = get_nullable<std::string>(j, "aclass");
     return d;
 }
 
@@ -263,13 +295,28 @@ OrderInfo OrderInfo::from_json(const json& j, const std::string& id) {
     o.oflags    = j.value("oflags", "");
     if (j.contains("status"))   o.status  = order_status_from_string(j["status"].get<std::string>());
     if (j.contains("descr"))    o.descr   = OrderDescription::from_json(j["descr"]);
-    if (j.contains("userref"))  o.userref = j["userref"].get<int64_t>();
+    o.userref = get_nullable<int64_t>(j, "userref");
     if (j.contains("opentm"))   o.opentm  = j["opentm"].get<double>();
     if (j.contains("closetm"))  o.closetm = j["closetm"].get<double>();
     if (j.contains("starttm"))  o.starttm = j["starttm"].get<double>();
     if (j.contains("expiretm")) o.expiretm= j["expiretm"].get<double>();
-    if (j.contains("reason"))   o.reason  = j["reason"].get<std::string>();
+    o.reason  = get_nullable<std::string>(j, "reason");
     if (j.contains("trades"))   o.trades  = j["trades"].get<std::vector<std::string>>();
+    o.refid            = get_nullable<std::string>(j, "refid");
+    o.cl_ord_id        = get_nullable<std::string>(j, "cl_ord_id");
+    if (const auto tif = get_nullable<std::string>(j, "time_in_force")) {
+        std::string lower = *tif;
+        std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        o.time_in_force = kraken_tif_from_string(lower);
+    }
+    o.displayvol       = get_decimal(j, "displayvol");
+    o.displayvolremain = get_decimal(j, "displayvolremain");
+    o.ext_ord_id       = get_nullable<std::string>(j, "ext_ord_id");
+    o.link_id          = get_nullable<std::string>(j, "link_id");
+    o.reduce_only      = get_nullable<bool>(j, "reduce_only");
+    if (const auto trigger = get_nullable<std::string>(j, "trigger")) o.trigger = trigger_ref_from_string(*trigger);
+    o.margin           = get_nullable<bool>(j, "margin");
+    o.sender_sub_id    = get_nullable<std::string>(j, "sender_sub_id");
     return o;
 }
 
@@ -296,6 +343,15 @@ TradeInfo TradeInfo::from_json(const json& j, const std::string& id) {
     if (j.contains("cvol"))      t.cvol      = std::stod(j["cvol"].get<std::string>());
     if (j.contains("cmargin"))   t.cmargin   = std::stod(j["cmargin"].get<std::string>());
     if (j.contains("net"))       t.net       = std::stod(j["net"].get<std::string>());
+    t.postxid        = get_nullable<std::string>(j, "postxid");
+    t.leverage       = get_nullable<std::string>(j, "leverage");
+    t.ledgers        = get_nullable<std::vector<std::string>>(j, "ledgers");
+    t.trade_id       = get_nullable<int64_t>(j, "trade_id");
+    t.maker          = get_nullable<bool>(j, "maker");
+    t.aclass         = get_nullable<std::string>(j, "aclass");
+    t.ext_exec_id    = get_nullable<std::string>(j, "ext_exec_id");
+    t.tradeordertype = get_nullable<std::string>(j, "tradeordertype");
+    t.trades         = get_nullable<std::vector<std::string>>(j, "trades");
     return t;
 }
 
@@ -313,6 +369,7 @@ LedgerEntry LedgerEntry::from_json(const json& j, const std::string& id) {
     e.amount  = std::stod(j.value("amount", "0"));
     e.fee     = std::stod(j.value("fee", "0"));
     e.balance = std::stod(j.value("balance", "0"));
+    e.amount_token = get_nullable<std::string>(j, "amount_token");
     return e;
 }
 

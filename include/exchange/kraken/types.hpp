@@ -62,6 +62,23 @@ enum class FeePreference : std::uint8_t { Base, Quote };
 // transport has its own converter.
 enum class ExecutionVenue : std::uint8_t { International, BitnomialExchange };
 
+// How REST shows xStocks (tokenised equities): in terms of the underlying equity (rebased, the default) or of the tokens
+// (base).
+enum class RebaseMultiplier : std::uint8_t { Rebased, Base };
+
+// The asset classes that REST parameters name. Each endpoint documents its own subset: Assets and the funding requests
+// currency and tokenized_asset, Ticker forex and tokenized_asset, TradesHistory forex, equity_pair, futures_contract,
+// synthetic_pair and external_pair.
+enum class AssetClass : std::uint8_t {
+    Currency,
+    TokenizedAsset,
+    Forex,
+    EquityPair,
+    FuturesContract,
+    SyntheticPair,
+    ExternalPair
+};
+
 // ── to_string / from_string for Kraken-specific enums (src/kraken/types.cpp) ──
 
 std::string      to_string(PriceType v);
@@ -78,6 +95,9 @@ FeePreference    fee_preference_from_string(const std::string& s);
 
 // The WebSocket spelling: "international", "bitnomial-exchange".
 std::string      kraken_ws_execution_venue_to_string(ExecutionVenue v);
+
+std::string      to_string(RebaseMultiplier v);   // "rebased", "base"
+std::string      to_string(AssetClass v);         // "currency", "tokenized_asset", "forex", "equity_pair", ...
 
 // Kraken wire format uses different strings for OrderType than common/types.hpp.
 std::string      kraken_order_type_to_string(OrderType v);
@@ -172,12 +192,16 @@ struct OrderDescription {
     std::string leverage;
     std::string order;
     std::string close;
+    std::optional<std::string> aclass;
 
     static OrderDescription from_json(const json& j);
 };
 
 // ── Full order info ───────────────────────────────────────────────────────────
 
+// An order of OpenOrders, ClosedOrders or QueryOrders. refid, userref, cl_ord_id and sender_sub_id are documented as
+// nullable, and reason is null in the QueryOrders example: each reads null as unset. time_in_force is read in either case
+// (REST documents lower case, the executions channel upper case).
 struct OrderInfo {
     std::string       txid;
     OrderStatus       status{OrderStatus::Unknown};
@@ -198,6 +222,17 @@ struct OrderInfo {
     std::optional<double>      expiretm;
     std::optional<std::string> reason;
     std::optional<std::vector<std::string>> trades;
+    std::optional<std::string>      refid;
+    std::optional<std::string>      cl_ord_id;
+    std::optional<TimeInForce>      time_in_force;
+    std::optional<double>           displayvol;
+    std::optional<double>           displayvolremain;
+    std::optional<std::string>      ext_ord_id;
+    std::optional<std::string>      link_id;
+    std::optional<bool>             reduce_only;
+    std::optional<TriggerReference> trigger;
+    std::optional<bool>             margin;
+    std::optional<std::string>      sender_sub_id;
 
     static OrderInfo from_json(const json& j, const std::string& id = "");
 };
@@ -224,6 +259,15 @@ struct TradeInfo {
     std::optional<double>      cvol;
     std::optional<double>      cmargin;
     std::optional<double>      net;
+    std::optional<std::string> postxid;
+    std::optional<std::string> leverage;
+    std::optional<std::vector<std::string>> ledgers;   // with ledgers=true on the request
+    std::optional<int64_t>     trade_id;
+    std::optional<bool>        maker;
+    std::optional<std::string> aclass;
+    std::optional<std::string> ext_exec_id;
+    std::optional<std::string> tradeordertype;
+    std::optional<std::vector<std::string>> trades;    // the closing trades of a position
 
     static TradeInfo from_json(const json& j, const std::string& id = "");
 };
@@ -241,6 +285,7 @@ struct LedgerEntry {
     double      amount{0.0};
     double      fee{0.0};
     double      balance{0.0};
+    std::optional<std::string> amount_token;   // tokenised assets only: the amount in the token's raw base units
 
     static LedgerEntry from_json(const json& j, const std::string& id = "");
 };

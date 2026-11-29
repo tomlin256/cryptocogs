@@ -33,6 +33,8 @@ static_assert(std::is_same_v<std::underlying_type_t<exchange::kraken::TriggerRef
 static_assert(std::is_same_v<std::underlying_type_t<exchange::kraken::StpType>,           std::uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<exchange::kraken::FeePreference>,     std::uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<exchange::kraken::ExecutionVenue>,    std::uint8_t>);
+static_assert(std::is_same_v<std::underlying_type_t<exchange::kraken::RebaseMultiplier>,  std::uint8_t>);
+static_assert(std::is_same_v<std::underlying_type_t<exchange::kraken::AssetClass>,        std::uint8_t>);
 
 namespace {
 
@@ -127,4 +129,20 @@ TEST(TimeInForceToString, KrakenLowerCaseSpelling) {
         EXPECT_EQ(exchange::kraken::kraken_tif_from_string(wire), tif);
     }
     EXPECT_THROW(exchange::kraken::kraken_tif_from_string("day"), std::invalid_argument);
+}
+
+// REST's rebase_multiplier and asset class values, as the OpenAPI document spells them.
+TEST(KrakenRestEnums, RebaseMultiplierAndAssetClass) {
+    using exchange::kraken::AssetClass;
+    using exchange::kraken::RebaseMultiplier;
+    EXPECT_EQ(exchange::kraken::to_string(RebaseMultiplier::Rebased), "rebased");
+    EXPECT_EQ(exchange::kraken::to_string(RebaseMultiplier::Base), "base");
+    for (const auto& [value, wire] : {std::pair{AssetClass::Currency, "currency"},
+                                      std::pair{AssetClass::TokenizedAsset, "tokenized_asset"},
+                                      std::pair{AssetClass::Forex, "forex"},
+                                      std::pair{AssetClass::EquityPair, "equity_pair"},
+                                      std::pair{AssetClass::FuturesContract, "futures_contract"},
+                                      std::pair{AssetClass::SyntheticPair, "synthetic_pair"},
+                                      std::pair{AssetClass::ExternalPair, "external_pair"}})
+        EXPECT_EQ(exchange::kraken::to_string(value), wire);
 }

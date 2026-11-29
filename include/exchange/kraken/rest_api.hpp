@@ -13,6 +13,11 @@
 // Kraken Spot REST API – request builders and response parsers.
 // All member/function bodies are defined in src/kraken/rest_api.cpp.
 //
+// Each type follows its endpoint in Kraken's Spot REST OpenAPI document (docs.kraken.com/openapi/spot-rest.yaml, read
+// 2026-11-29): a member has the wire name of its parameter or field, an optional member is sent only when it is set, a
+// parameter the document marks deprecated is not offered, and a field it documents as nullable reads null as unset. Where
+// the document disagrees with itself, the comment at the type says which reading it takes.
+//
 // Namespace: exchange::kraken::rest
 
 #include "exchange/kraken/auth.hpp"
@@ -24,6 +29,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace exchange::kraken::rest {
@@ -47,10 +53,28 @@ struct PrivateRequest {
     virtual HttpRequest build(const KrakenCredentials& creds) const = 0;
 
 protected:
-    // Defined in src/kraken/rest_api.cpp.
+    // A form-encoded POST of `params` with the next nonce, signed. An account_id goes in the query (`?account_id=`), which
+    // the signature covers. Defined in src/kraken/rest_api.cpp.
     HttpRequest make_private_request(const std::string& uri_path,
                                      std::map<std::string, std::string> params,
-                                     const KrakenCredentials& creds) const;
+                                     const KrakenCredentials& creds,
+                                     const std::optional<std::string>& account_id = std::nullopt) const;
+
+    // The same with a JSON body: for a parameter whose value is a list of objects, which a form cannot carry. The nonce is
+    // added as a top-level string. Defined in src/kraken/rest_api.cpp.
+    HttpRequest make_private_json_request(const std::string& uri_path,
+                                          json body,
+                                          const KrakenCredentials& creds,
+                                          const std::optional<std::string>& account_id = std::nullopt) const;
+};
+
+// A bound of a time range on ClosedOrders, TradesHistory and Ledgers: a unix timestamp, or the id of an order, a trade or a
+// ledger entry ("Starting unix timestamp or order tx ID of results").
+using TimeOrId = std::variant<int64_t, std::string>;
+
+// The cursor of a page of results, with with_cursor: next is the token for the next page, and null on the last one.
+struct PageCursor {
+    std::optional<std::string> next;
 };
 
 // Typed bases — link each request type to its response type at compile time.
@@ -270,8 +294,16 @@ struct RecentTradesResult {
 };
 
 // ── ACCOUNT DATA (private) ────────────────────────────────────────────────────
+//
+// Each request sends what its endpoint documents (the Spot REST OpenAPI document, read 2026-11-29). account_id names a
+// wallet account other than the default one, and goes in the query; rebase_multiplier is for xStocks. A set bool is sent as
+// "true" or "false". ofs is deprecated in favour of cursor paging (with_cursor, cursor, and the result's cursor), and is
+// not offered.
 
 struct GetAccountBalanceRequest : TypedPrivateRequest<AccountBalanceResult> {
+    std::optional<RebaseMultiplier> rebase_multiplier;
+    std::optional<std::string>      account_id;
+
     HttpRequest build(const KrakenCredentials& creds) const override;
 };
 
@@ -281,9 +313,13 @@ struct AccountBalanceResult {
 };
 
 struct GetExtendedBalanceRequest : TypedPrivateRequest<ExtendedBalanceResult> {
+    std::optional<RebaseMultiplier> rebase_multiplier;
+    std::optional<std::string>      account_id;
+
     HttpRequest build(const KrakenCredentials& creds) const override;
 };
 
+// The document's schema has these as strings and its example as numbers: either is read.
 struct ExtendedBalance {
     double balance{0.0};
     double hold_trade{0.0};
@@ -297,7 +333,9 @@ struct ExtendedBalanceResult {
 };
 
 struct GetTradeBalanceRequest : TypedPrivateRequest<TradeBalance> {
-    std::optional<std::string> asset;
+    std::optional<std::string>      asset;
+    std::optional<RebaseMultiplier> rebase_multiplier;
+    std::optional<std::string>      account_id;
 
     HttpRequest build(const KrakenCredentials& creds) const override;
 };
@@ -311,43 +349,65 @@ struct TradeBalance {
     double v{0.0};
     double e{0.0};
     double mf{0.0};
-    std::optional<double> ml;
+    std::optional<double> ml;    // nullable: only with margin positions open
+    std::optional<double> mfo;   // margin free for orders
+    std::optional<double> uv;    // unexecuted value of open orders
 
     static TradeBalance from_json(const json& j);
 };
 
 struct GetOpenOrdersRequest : TypedPrivateRequest<OpenOrdersResult> {
-    std::optional<bool>    trades;
-    std::optional<int64_t> userref;
+    std::optional<bool>             trades;
+    std::optional<int64_t>          userref;
+    std::optional<std::string>      cl_ord_id;
+    std::optional<bool>             consolidate_taker;
+    std::optional<bool>             with_cursor;
+    std::optional<int32_t>          limit;       // with with_cursor: 50 by default, at most 100; without: at most 1000
+    std::optional<std::string>      cursor;
+    std::optional<RebaseMultiplier> rebase_multiplier;
+    std::optional<std::string>      account_id;
 
     HttpRequest build(const KrakenCredentials& creds) const override;
 };
 
 struct OpenOrdersResult {
     std::map<std::string, exchange::kraken::OrderInfo> open;
+    std::optional<PageCursor> cursor;
     static OpenOrdersResult from_json(const json& j);
 };
 
 struct GetClosedOrdersRequest : TypedPrivateRequest<ClosedOrdersResult> {
-    std::optional<bool>    trades;
-    std::optional<int64_t> userref;
-    std::optional<double>  start;
-    std::optional<double>  end;
-    std::optional<int32_t> ofs;
-    std::optional<std::string> closetime;
+    std::optional<bool>             trades;
+    std::optional<int64_t>          userref;
+    std::optional<std::string>      cl_ord_id;
+    std::optional<TimeOrId>         start;       // exclusive
+    std::optional<TimeOrId>         end;         // inclusive
+    std::optional<bool>             with_cursor;
+    std::optional<std::string>      cursor;
+    std::optional<std::string>      closetime;   // open, close, both
+    std::optional<bool>             consolidate_taker;
+    std::optional<bool>             without_count;
+    std::optional<RebaseMultiplier> rebase_multiplier;
+    std::optional<std::string>      account_id;
 
     HttpRequest build(const KrakenCredentials& creds) const override;
 };
 
 struct ClosedOrdersResult {
     std::map<std::string, exchange::kraken::OrderInfo> closed;
-    int32_t count{0};
+    int32_t count{0};    // 0 with with_cursor or without_count
+    std::optional<PageCursor> cursor;
     static ClosedOrdersResult from_json(const json& j);
 };
 
 struct QueryOrdersRequest : TypedPrivateRequest<QueryOrdersResultWrapper> {
-    std::vector<std::string> txids;
-    std::optional<bool>      trades;
+    std::vector<std::string>        txids;       // required: up to 50
+    std::optional<bool>             trades;
+    std::optional<int64_t>          userref;
+    std::optional<std::string>      cl_ord_id;
+    std::optional<bool>             consolidate_taker;
+    std::optional<RebaseMultiplier> rebase_multiplier;
+    std::optional<std::string>      account_id;
 
     HttpRequest build(const KrakenCredentials& creds) const override;
 };
@@ -358,11 +418,20 @@ struct QueryOrdersResultWrapper {
 };
 
 struct GetTradesHistoryRequest : TypedPrivateRequest<TradesHistoryResult> {
-    std::optional<std::string> type;
-    std::optional<bool>        trades;
-    std::optional<double>      start;
-    std::optional<double>      end;
-    std::optional<int32_t>     ofs;
+    std::optional<std::string>      type;        // all, any position, closed position, closing position, no position
+    std::optional<bool>             trades;
+    std::optional<TimeOrId>         start;       // exclusive
+    std::optional<TimeOrId>         end;         // inclusive
+    std::optional<bool>             without_count;
+    std::optional<bool>             consolidate_taker;
+    std::optional<bool>             ledgers;
+    std::optional<RebaseMultiplier> rebase_multiplier;
+    std::optional<AssetClass>       aclass;      // of the pair filter
+    std::optional<std::string>      pair;
+    std::optional<int32_t>          limit;       // 1 to 100 per page
+    std::optional<bool>             with_cursor;
+    std::optional<std::string>      cursor;
+    std::optional<std::string>      account_id;
 
     HttpRequest build(const KrakenCredentials& creds) const override;
 };
@@ -370,12 +439,16 @@ struct GetTradesHistoryRequest : TypedPrivateRequest<TradesHistoryResult> {
 struct TradesHistoryResult {
     std::map<std::string, exchange::kraken::TradeInfo> trades;
     int32_t count{0};
+    std::optional<PageCursor> cursor;
     static TradesHistoryResult from_json(const json& j);
 };
 
 struct QueryTradesRequest : TypedPrivateRequest<QueryTradesResultWrapper> {
-    std::vector<std::string> txids;
-    std::optional<bool>      trades;
+    std::vector<std::string>        txids;
+    std::optional<bool>             trades;
+    std::optional<bool>             ledgers;
+    std::optional<RebaseMultiplier> rebase_multiplier;
+    std::optional<std::string>      account_id;
 
     HttpRequest build(const KrakenCredentials& creds) const override;
 };
@@ -389,6 +462,8 @@ struct GetOpenPositionsRequest : TypedPrivateRequest<OpenPositionsResult> {
     std::optional<std::vector<std::string>> txids;
     std::optional<bool> docalcs;
     std::optional<bool> consolidation;
+    std::optional<RebaseMultiplier> rebase_multiplier;
+    std::optional<std::string>      account_id;
 
     HttpRequest build(const KrakenCredentials& creds) const override;
 };
@@ -410,6 +485,8 @@ struct PositionInfo {
     std::string rollovertm;
     std::string misc;
     std::string oflags;
+    std::optional<std::string> posstatus;
+    std::optional<std::string> class_;    // wire name "class", a keyword
 
     static PositionInfo from_json(const json& j);
 };
@@ -419,26 +496,41 @@ struct OpenPositionsResult {
     static OpenPositionsResult from_json(const json& j);
 };
 
+// One entry of the list form of the Ledgers `asset`: an asset of a given class (an xStock is tokenized_asset).
+struct LedgerAssetFilter {
+    std::string asset;
+    AssetClass  aclass{};
+};
+
+// `asset` has two forms: a comma list of names (assets) or a list of {asset, aclass} (assets_by_class), which replaces the
+// deprecated aclass and needs a JSON body; build() throws std::invalid_argument when both are set.
 struct GetLedgersRequest : TypedPrivateRequest<LedgersResult> {
-    std::optional<std::vector<std::string>> assets;
-    std::optional<std::string> aclass;
-    std::optional<std::string> type;
-    std::optional<double>  start;
-    std::optional<double>  end;
-    std::optional<int32_t> ofs;
+    std::optional<std::vector<std::string>>       assets;
+    std::optional<std::vector<LedgerAssetFilter>> assets_by_class;
+    std::optional<std::string>      type;        // all, trade, deposit, withdrawal, transfer, margin, ...
+    std::optional<TimeOrId>         start;       // exclusive
+    std::optional<TimeOrId>         end;         // inclusive
+    std::optional<bool>             with_cursor;
+    std::optional<std::string>      cursor;
+    std::optional<bool>             without_count;
+    std::optional<RebaseMultiplier> rebase_multiplier;
+    std::optional<std::string>      account_id;
 
     HttpRequest build(const KrakenCredentials& creds) const override;
 };
 
 struct LedgersResult {
     std::map<std::string, exchange::kraken::LedgerEntry> ledger;
-    int32_t count{0};
+    std::optional<int32_t> count;    // null with without_count
+    std::optional<PageCursor> cursor;
     static LedgersResult from_json(const json& j);
 };
 
+// The endpoint's `trades` is deprecated ("do not rely on this parameter") and is not offered.
 struct QueryLedgersRequest : TypedPrivateRequest<QueryLedgersResultWrapper> {
-    std::vector<std::string> ids;
-    std::optional<bool>      trades;
+    std::vector<std::string>        ids;
+    std::optional<RebaseMultiplier> rebase_multiplier;
+    std::optional<std::string>      account_id;
 
     HttpRequest build(const KrakenCredentials& creds) const override;
 };
