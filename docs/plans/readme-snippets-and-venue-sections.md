@@ -3,8 +3,8 @@
 **Status:** Approved as written (2026-11-29), so D1 to D6 stand at their defaults.
 
 Closes [#71](https://github.com/tomlin256/cryptocogs/issues/71), [#73](https://github.com/tomlin256/cryptocogs/issues/73),
-[#74](https://github.com/tomlin256/cryptocogs/issues/74), and the issue that Step 0 opens for the README code that does not compile
-(D1).
+[#74](https://github.com/tomlin256/cryptocogs/issues/74) and [#75](https://github.com/tomlin256/cryptocogs/issues/75), which Step 0
+opened for the README code that does not compile (D1).
 
 **Milestone:** [Docs and headers are accurate](https://github.com/tomlin256/cryptocogs/milestone/1): "README, the add-an-exchange
 playbook, example comments, plan-doc links and public headers say what the code and the build do today." These are its last three
@@ -13,7 +13,8 @@ issues, and Step 4 closes it.
 **Follows:** [plan docs-and-headers-accurate](docs-and-headers-accurate.md), which opened all three.
 **Not here:** the unused includes of public headers ([#72](https://github.com/tomlin256/cryptocogs/issues/72), no milestone); the
 code blocks of the playbook (audited claim by claim by the plan above; they quote declarations, they do not make calls); Quick
-start lines for the two venues; what becomes of the two common request templates that nothing derives from (D5); a release (D4).
+start lines for the two venues; what becomes of the two common request templates that nothing derives from
+([#76](https://github.com/tomlin256/cryptocogs/issues/76), D5); a release (D4).
 
 ## Problem
 
@@ -311,4 +312,17 @@ once they have finished, and not waited for. A finding gets its own issue. *Done
 
 ## Outcome
 
-Not started.
+Each step adds its record here when it is done.
+
+### Step 0
+
+`f97ca37` `docs(plan): readme-snippets-and-venue-sections approved as written`: pushed, no CI run (documentation only). Issues
+opened: [#75](https://github.com/tomlin256/cryptocogs/issues/75) *README: six C++ blocks do not compile, and four statements and a
+command line do not hold* (`documentation`, milestone *Docs and headers are accurate*), and
+[#76](https://github.com/tomlin256/cryptocogs/issues/76) *common/rest.hpp: no adapter derives from TypedPublicRequest or
+TypedPrivateRequest* (`enhancement`, no milestone). Comments with the plan's URL on #71, #73 and #74. The repository has kind labels
+only, so neither new issue has an area. Every text passed `check_public_leaks.py --tree` (exit 0) before it was posted.
+
+What differed from the plan: the draft of #76 said that the common `TypedPublicRequest`'s `build() const` could not be overridden by
+a private request; a private request derives from the private template, which has no `build`. The posted text gives the real cost of
+deriving instead: every request would have two polymorphic bases, a layout change.
