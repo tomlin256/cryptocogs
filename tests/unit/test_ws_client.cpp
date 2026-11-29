@@ -119,8 +119,8 @@ TEST(TypedWsRequest, ResponseTypeAliases) {
                                  exchange::kraken::ws::CancelOrderResponse>);
     static_assert(std::is_same_v<exchange::kraken::ws::CancelAllRequest::response_type,
                                  exchange::kraken::ws::CancelAllResponse>);
-    static_assert(std::is_same_v<exchange::kraken::ws::CancelOnDisconnectRequest::response_type,
-                                 exchange::kraken::ws::CancelOnDisconnectResponse>);
+    static_assert(std::is_same_v<exchange::kraken::ws::CancelAllOrdersAfterRequest::response_type,
+                                 exchange::kraken::ws::CancelAllOrdersAfterResponse>);
     static_assert(std::is_same_v<exchange::kraken::ws::BatchAddRequest::response_type,
                                  exchange::kraken::ws::BatchAddResponse>);
     static_assert(std::is_same_v<exchange::kraken::ws::BatchCancelRequest::response_type,

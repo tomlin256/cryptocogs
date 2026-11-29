@@ -186,9 +186,9 @@ int main(int argc, char* argv[]) {
             auto http = rest_cancel.build(creds);
             std::cout << "POST " << http.path << "\n";
 
-            ws::CancelOrderRequest ws_cancel;
-            ws_cancel.order_ids = std::vector<std::string>{"AA5JGQ-SBMRC-SCJ7J7"};
-            ws_cancel.token     = ws_creds.token;
+            ws::CancelOrderRequest ws_cancel;   // one order: Kraken answers each order of a cancel separately
+            ws_cancel.order_id = "AA5JGQ-SBMRC-SCJ7J7";
+            ws_cancel.token    = ws_creds.token;
             ws_send(ws_cancel.to_json(), ws_creds);
         }
 
@@ -199,7 +199,7 @@ int main(int argc, char* argv[]) {
             auto http = dms.build(creds);
             std::cout << "POST " << http.path << " timeout=300\n";
 
-            ws::CancelOnDisconnectRequest ws_dms;
+            ws::CancelAllOrdersAfterRequest ws_dms;
             ws_dms.timeout = 300;
             ws_dms.token   = ws_creds.token;
             ws_send(ws_dms.to_json(), ws_creds);
@@ -228,8 +228,7 @@ int main(int argc, char* argv[]) {
             auto http = rest_batch.build(creds);
             std::cout << "POST " << http.path << "\n";
 
-            // WS (symbol in WS format)
-            for (auto& o : ops) o.symbol = "BTC/USD";
+            // WS: the batch has the symbol, in WS format; its orders do not
             ws::BatchAddRequest ws_batch;
             ws_batch.symbol = "BTC/USD";
             ws_batch.orders = std::move(ops);

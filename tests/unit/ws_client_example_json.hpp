@@ -12,7 +12,7 @@
 // A frame of a public channel (ticker, book, trade, ohlc, instrument, status, heartbeat) is a real frame from
 // wss://ws.kraken.com/v2, captured on the date beside it. A frame of a private channel (executions, balances, level3) is an
 // example from its page under docs.kraken.com/exchange/api-reference/spot-websocket-v2/ (read 2026-11-29): a private channel
-// cannot be read here. The method responses at the end (pong, add_order, ...) are synthetic, written to the types.
+// cannot be read here. The method responses at the end (pong, add_order, ...) are the pages' examples too.
 
 #pragma once
 
@@ -112,25 +112,30 @@ inline constexpr const char* kBalancesSnapshotDocJson = R"({"channel":"balances"
 inline constexpr const char* kBalancesUpdateDocJson = R"({"channel":"balances","type":"update","data":[{"ledger_id":"ADKKFF-WEA5A-CNUBHG","ref_id":"AGBWUJRU-LAREZ-W3UFAN","timestamp":"2023-09-22T10:23:42.925034Z","type":"deposit","asset":"BTC","asset_class":"currency","category":"deposit","wallet_type":"spot","wallet_id":"main","amount":0.01,"fee":0.0,"balance":0.02}],"sequence":2})";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Method responses (synthetic — require private credentials or a prior request)
+// Method responses — the response example of each method's page (read 2026-11-29)
 // ─────────────────────────────────────────────────────────────────────────────
 
-inline constexpr const char* kPongJson = R"({"method":"pong","req_id":42})";
+inline constexpr const char* kPongJson = R"({"method":"pong","req_id":101,"time_in":"2023-09-24T14:10:23.799685Z","time_out":"2023-09-24T14:10:23.799703Z"})";
 
-inline constexpr const char* kAddOrderResponseJson = R"({"method":"add_order","req_id":2,"result":{"cl_ord_id":"my-order-1","order_id":"ORDER-001","order_userref":12345},"success":true,"time_in":"2026-03-15T12:00:00.000Z","time_out":"2026-03-15T12:00:00.001Z"})";
+inline constexpr const char* kAddOrderResponseJson = R"({"method":"add_order","req_id":123456789,"result":{"order_id":"AA5JGQ-SBMRC-SCJ7J7","order_userref":100054},"success":true,"time_in":"2023-09-21T14:15:07.197274Z","time_out":"2023-09-21T14:15:07.205301Z"})";
 
-inline constexpr const char* kAmendOrderResponseJson = R"({"method":"amend_order","req_id":3,"result":{"cl_ord_id":"my-order-1","order_id":"ORDER-001"},"success":true,"time_in":"2026-03-15T12:00:00.000Z","time_out":"2026-03-15T12:00:00.001Z"})";
+inline constexpr const char* kAddOrderErrorResponseJson = R"({"error":"EOrder:Insufficient funds","method":"add_order","req_id":123456789,"success":false,"time_in":"2023-09-21T14:15:07.197274Z","time_out":"2023-09-21T14:15:07.205301Z"})";
 
-inline constexpr const char* kCancelOrderResponseJson = R"({"method":"cancel_order","req_id":4,"result":{"orders_cancelled":[{"order_id":"ORDER-001","success":true}]},"success":true,"time_in":"2026-03-15T12:00:00.000Z","time_out":"2026-03-15T12:00:00.001Z"})";
+inline constexpr const char* kAmendOrderResponseJson = R"({"method":"amend_order","result":{"amend_id":"TTW6PD-RC36L-ZZSWNU","cl_ord_id":"2c6be801-1f53-4f79-a0bb-4ea1c95dfae9"},"success":true,"time_in":"2024-07-26T13:39:04.922699Z","time_out":"2024-07-26T13:39:04.924912Z"})";
 
-inline constexpr const char* kCancelAllResponseJson = R"({"method":"cancel_all","req_id":5,"result":{"count":3},"success":true,"time_in":"2026-03-15T12:00:00.000Z","time_out":"2026-03-15T12:00:00.001Z"})";
+// One order's answer; a request that names several orders is answered once per order (the page).
+inline constexpr const char* kCancelOrderResponseJson = R"({"method":"cancel_order","req_id":123456789,"result":{"order_id":"OLUMT4-UTEGU-ZYM7E9"},"success":true,"time_in":"2023-09-21T14:36:57.428972Z","time_out":"2023-09-21T14:36:57.437952Z"})";
 
-inline constexpr const char* kCancelOnDisconnectResponseJson = R"({"method":"cancel_after","req_id":6,"result":{"current_time":"2026-03-15T12:00:00.000Z","trigger_time":"2026-03-15T12:01:00.000Z"},"success":true,"time_in":"2026-03-15T12:00:00.000Z","time_out":"2026-03-15T12:00:00.001Z"})";
+inline constexpr const char* kCancelAllResponseJson = R"({"method":"cancel_all","req_id":1234567890,"result":{"count":1},"success":true,"time_in":"2023-09-26T13:09:48.463201Z","time_out":"2023-09-26T13:09:48.471419Z"})";
 
-inline constexpr const char* kBatchAddResponseJson = R"({"method":"batch_add","req_id":7,"result":{"orders":[{"cl_ord_id":"batch-1","order_id":"ORDER-A","success":true},{"order_id":"ORDER-B","success":true}]},"success":true,"time_in":"2026-03-15T12:00:00.000Z","time_out":"2026-03-15T12:00:00.001Z"})";
+// The method is cancel_all_orders_after, and the times are in camel case.
+inline constexpr const char* kCancelAllOrdersAfterResponseJson = R"({"method":"cancel_all_orders_after","req_id":1234567890,"result":{"currentTime":"2023-09-21T15:49:29Z","triggerTime":"2023-09-21T15:51:09Z"},"success":true,"time_in":"2023-09-21T15:49:28.627900Z","time_out":"2023-09-21T15:49:28.649057Z"})";
 
-inline constexpr const char* kBatchCancelResponseJson = R"({"method":"batch_cancel","req_id":8,"result":{"orders_cancelled":2},"success":true,"time_in":"2026-03-15T12:00:00.000Z","time_out":"2026-03-15T12:00:00.001Z"})";
+// The result is the list of orders itself.
+inline constexpr const char* kBatchAddResponseJson = R"({"method":"batch_add","req_id":1234567890,"result":[{"order_id":"ORDERX-IDXXX-XXXXX1","order_userref":1},{"order_id":"ORDERX-IDXXX-XXXXX2","order_userref":2}],"success":true,"time_in":"2022-06-13T08:09:10.123456Z","time_out":"2022-06-13T08:09:10.7890123"})";
 
-inline constexpr const char* kEditOrderResponseJson = R"({"method":"edit_order","req_id":9,"result":{"cl_ord_id":"edit-1","order_id":"ORDER-002","original_order_id":"ORDER-001"},"success":true,"time_in":"2026-03-15T12:00:00.000Z","time_out":"2026-03-15T12:00:00.001Z"})";
+inline constexpr const char* kBatchCancelResponseJson = R"({"method":"batch_cancel","req_id":1234567890,"result":{"count":3},"success":true,"time_in":"2022-06-13T08:09:10.123456Z","time_out":"2022-06-13T08:09:10.7890123"})";
+
+inline constexpr const char* kEditOrderResponseJson = R"({"method":"edit_order","req_id":1234567890,"result":{"order_id":"ORDERX-IDXXX-XXXXX2","original_order_id":"ORDERX-IDXXX-XXXXX1"},"success":true,"time_in":"2022-07-15T12:56:09.876488Z","time_out":"2022-07-15T12:56:09.923422Z"})";
 
 } // namespace exchange::kraken::ws::test

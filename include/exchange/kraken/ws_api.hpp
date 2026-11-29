@@ -53,7 +53,7 @@ struct AddOrderResponse;
 struct AmendOrderResponse;
 struct CancelOrderResponse;
 struct CancelAllResponse;
-struct CancelOnDisconnectResponse;
+struct CancelAllOrdersAfterResponse;
 struct BatchAddResponse;
 struct BatchCancelResponse;
 struct EditOrderResponse;
@@ -121,6 +121,9 @@ struct AddOrderResponse : BaseResponse {
 
 // ── 2. AMEND ORDER ───────────────────────────────────────────────────────────
 
+// Names its order by order_id or by cl_ord_id ("Either order_id or cl_ord_id is required"): to_json() throws
+// std::invalid_argument when neither is set. The trigger is amended through trigger_price and trigger_price_type, not a
+// triggers object; symbol is required for non-crypto pairs (xStocks).
 struct AmendOrderRequest : TypedWsRequest<AmendOrderResponse> {
     std::string token;
     std::optional<std::string> order_id;
@@ -129,14 +132,17 @@ struct AmendOrderRequest : TypedWsRequest<AmendOrderResponse> {
     std::optional<double>    display_qty;
     std::optional<TickPrice> limit_price;
     std::optional<PriceType> limit_price_type;
-    std::optional<Triggers>  triggers;
+    std::optional<TickPrice> trigger_price;
+    std::optional<PriceType> trigger_price_type;
     std::optional<bool>      post_only;
     std::optional<std::string> deadline;
+    std::optional<std::string> symbol;
 
     json to_json() const;
 };
 
 struct AmendOrderResponse : BaseResponse {
+    std::optional<std::string> amend_id;
     std::optional<std::string> order_id;
     std::optional<std::string> cl_ord_id;
     std::optional<std::vector<std::string>> warnings;
@@ -146,22 +152,24 @@ struct AmendOrderResponse : BaseResponse {
 
 // ── 3. CANCEL ORDER ───────────────────────────────────────────────────────────
 
+// Cancels one order, named by exactly one of order_id, cl_ord_id and order_userref; to_json() throws std::invalid_argument
+// for none or more than one (the page: each "cannot be combined with" the others). The page takes a list of each, and
+// "when cancelling multiple orders, there will be a stream of individual order responses", one per order with the same
+// req_id; the client resolves a request with its first answer (#83). So a request names one order, and its one answer is
+// the whole answer: several orders go through BatchCancelRequest, or a request each.
 struct CancelOrderRequest : TypedWsRequest<CancelOrderResponse> {
     std::string token;
-    std::optional<std::vector<std::string>> order_ids;
-    std::optional<std::vector<std::string>> cl_ord_ids;
+    std::optional<std::string> order_id;
+    std::optional<std::string> cl_ord_id;
+    std::optional<int64_t>     order_userref;
 
     json to_json() const;
 };
 
-struct CancelOrderResult {
-    std::string order_id;
-    bool        success{false};
-    std::optional<std::string> error;
-};
-
 struct CancelOrderResponse : BaseResponse {
-    std::optional<std::vector<CancelOrderResult>> orders_cancelled;
+    std::optional<std::string> order_id;
+    std::optional<std::string> cl_ord_id;
+    std::optional<std::vector<std::string>> warnings;
 
     static CancelOrderResponse from_json(const json& j);
 };
@@ -176,24 +184,27 @@ struct CancelAllRequest : TypedWsRequest<CancelAllResponse> {
 
 struct CancelAllResponse : BaseResponse {
     std::optional<int32_t> count;
+    std::optional<std::vector<std::string>> warnings;
 
     static CancelAllResponse from_json(const json& j);
 };
 
-// ── 5. CANCEL ON DISCONNECT ───────────────────────────────────────────────────
+// ── 5. CANCEL ALL ORDERS AFTER (dead man's switch) ───────────────────────────
 
-struct CancelOnDisconnectRequest : TypedWsRequest<CancelOnDisconnectResponse> {
+// The method is cancel_all_orders_after (the page's slug is cancel_after): all orders are cancelled when timeout seconds pass
+// without another request; timeout 0 disables the timer. The answer's times are currentTime and triggerTime, in camel case.
+struct CancelAllOrdersAfterRequest : TypedWsRequest<CancelAllOrdersAfterResponse> {
     std::string token;
     int32_t     timeout{60};
 
     json to_json() const;
 };
 
-struct CancelOnDisconnectResponse : BaseResponse {
-    std::optional<std::string> current_time;
-    std::optional<std::string> trigger_time;
+struct CancelAllOrdersAfterResponse : BaseResponse {
+    std::optional<std::string> current_time;   // wire: currentTime
+    std::optional<std::string> trigger_time;   // wire: triggerTime
 
-    static CancelOnDisconnectResponse from_json(const json& j);
+    static CancelAllOrdersAfterResponse from_json(const json& j);
 };
 
 // ── 6. BATCH ADD ──────────────────────────────────────────────────────────────
@@ -208,15 +219,15 @@ struct BatchAddRequest : TypedWsRequest<BatchAddResponse> {
     json to_json() const;
 };
 
+// The symbol, deadline and validate are the batch's, at the top level: an order of the batch does not carry them.
 struct BatchAddResult {
     std::string              order_id;
-    bool                     success{false};
     std::optional<std::string> cl_ord_id;
     std::optional<int64_t>   order_userref;
-    std::optional<std::string> error;
     std::optional<std::vector<std::string>> warnings;
 };
 
+// The answer's result is the list of orders itself, in the order of the request.
 struct BatchAddResponse : BaseResponse {
     std::optional<std::vector<BatchAddResult>> orders;
 
@@ -225,33 +236,40 @@ struct BatchAddResponse : BaseResponse {
 
 // ── 7. BATCH CANCEL ───────────────────────────────────────────────────────────
 
+// orders holds Kraken order_ids or order_userrefs, as strings, and is required; cl_ord_ids holds client identifiers.
 struct BatchCancelRequest : TypedWsRequest<BatchCancelResponse> {
     std::string token;
-    std::optional<std::vector<std::string>> order_ids;
-    std::optional<std::vector<std::string>> cl_ord_ids;
+    std::vector<std::string>                orders;       // wire: orders
+    std::optional<std::vector<std::string>> cl_ord_ids;   // wire: cl_ord_id
 
     json to_json() const;
 };
 
 struct BatchCancelResponse : BaseResponse {
-    std::optional<int32_t> orders_cancelled;
+    std::optional<int32_t> count;
+    std::optional<std::vector<std::string>> warnings;
 
     static BatchCancelResponse from_json(const json& j);
 };
 
 // ── 8. EDIT ORDER ─────────────────────────────────────────────────────────────
 
+// order_id and symbol are required (the symbol cannot be edited). order_userref is put on the edited order: it does not
+// name the order to edit.
 struct EditOrderRequest : TypedWsRequest<EditOrderResponse> {
     std::string token;
-    std::optional<std::string> order_id;
-    std::optional<std::string> cl_ord_id;
-    std::optional<double>    order_qty;
-    std::optional<double>    display_qty;
-    std::optional<TickPrice> limit_price;
-    std::optional<Triggers>  triggers;
-    std::optional<bool>      post_only;
-    std::optional<std::string> deadline;
-    std::optional<std::string> new_cl_ord_id;
+    std::string order_id;
+    std::string symbol;
+    std::optional<double>        order_qty;
+    std::optional<double>        display_qty;
+    std::optional<TickPrice>     limit_price;
+    std::optional<Triggers>      triggers;
+    std::optional<bool>          post_only;
+    std::optional<bool>          reduce_only;
+    std::optional<std::string>   deadline;
+    std::optional<FeePreference> fee_preference;
+    std::optional<int64_t>       order_userref;
+    std::optional<bool>          validate;
 
     json to_json() const;
 };
@@ -259,7 +277,6 @@ struct EditOrderRequest : TypedWsRequest<EditOrderResponse> {
 struct EditOrderResponse : BaseResponse {
     std::optional<std::string> order_id;
     std::optional<std::string> original_order_id;
-    std::optional<std::string> cl_ord_id;
     std::optional<std::vector<std::string>> warnings;
 
     static EditOrderResponse from_json(const json& j);
@@ -716,7 +733,7 @@ enum class MessageKind : std::uint8_t {
     AmendOrderResponse,
     CancelOrderResponse,
     CancelAllResponse,
-    CancelOnDisconnectResponse,
+    CancelAllOrdersAfterResponse,
     BatchAddResponse,
     BatchCancelResponse,
     EditOrderResponse,

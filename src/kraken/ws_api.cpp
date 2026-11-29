@@ -101,17 +101,21 @@ AddOrderResponse AddOrderResponse::from_json(const json& j) {
 // ── 2. AMEND ORDER ───────────────────────────────────────────────────────────
 
 json AmendOrderRequest::to_json() const {
+    if (!order_id && !cl_ord_id)
+        throw std::invalid_argument("AmendOrderRequest: set order_id or cl_ord_id (the order to amend)");
     json params;
     params["token"] = token;
-    if (order_id)         params["order_id"]         = *order_id;
-    if (cl_ord_id)        params["cl_ord_id"]        = *cl_ord_id;
-    if (order_qty)        params["order_qty"]        = *order_qty;
-    if (display_qty)      params["display_qty"]      = *display_qty;
-    if (limit_price)      params["limit_price"]      = limit_price->to_json();
-    if (limit_price_type) params["limit_price_type"] = to_string(*limit_price_type);
-    if (triggers)         params["triggers"]         = triggers->to_json();
-    if (post_only)        params["post_only"]        = *post_only;
-    if (deadline)         params["deadline"]         = *deadline;
+    if (order_id)           params["order_id"]           = *order_id;
+    if (cl_ord_id)          params["cl_ord_id"]          = *cl_ord_id;
+    if (order_qty)          params["order_qty"]          = *order_qty;
+    if (display_qty)        params["display_qty"]        = *display_qty;
+    if (limit_price)        params["limit_price"]        = limit_price->to_json();
+    if (limit_price_type)   params["limit_price_type"]   = to_string(*limit_price_type);
+    if (trigger_price)      params["trigger_price"]      = trigger_price->to_json();
+    if (trigger_price_type) params["trigger_price_type"] = to_string(*trigger_price_type);
+    if (post_only)          params["post_only"]          = *post_only;
+    if (deadline)           params["deadline"]           = *deadline;
+    if (symbol)             params["symbol"]             = *symbol;
 
     json msg;
     msg["method"] = "amend_order";
@@ -125,6 +129,7 @@ AmendOrderResponse AmendOrderResponse::from_json(const json& j) {
     parse_base(j, r);
     if (j.contains("result") && r.success) {
         const auto& res = j["result"];
+        if (res.contains("amend_id"))  r.amend_id  = res["amend_id"].get<std::string>();
         if (res.contains("order_id"))  r.order_id  = res["order_id"].get<std::string>();
         if (res.contains("cl_ord_id")) r.cl_ord_id = res["cl_ord_id"].get<std::string>();
         if (res.contains("warnings"))  r.warnings  = res["warnings"].get<std::vector<std::string>>();
@@ -135,10 +140,15 @@ AmendOrderResponse AmendOrderResponse::from_json(const json& j) {
 // ── 3. CANCEL ORDER ───────────────────────────────────────────────────────────
 
 json CancelOrderRequest::to_json() const {
+    const int named = int{order_id.has_value()} + int{cl_ord_id.has_value()} + int{order_userref.has_value()};
+    if (named != 1)
+        throw std::invalid_argument(
+            "CancelOrderRequest: set exactly one of order_id, cl_ord_id and order_userref (the page: they cannot be combined)");
     json params;
     params["token"] = token;
-    if (order_ids && !order_ids->empty())   params["order_id"]  = *order_ids;
-    if (cl_ord_ids && !cl_ord_ids->empty()) params["cl_ord_id"] = *cl_ord_ids;
+    if (order_id)      params["order_id"]      = json::array({*order_id});
+    if (cl_ord_id)     params["cl_ord_id"]     = json::array({*cl_ord_id});
+    if (order_userref) params["order_userref"] = json::array({*order_userref});
 
     json msg;
     msg["method"] = "cancel_order";
@@ -152,18 +162,9 @@ CancelOrderResponse CancelOrderResponse::from_json(const json& j) {
     parse_base(j, r);
     if (j.contains("result") && r.success) {
         const auto& res = j["result"];
-        if (res.contains("orders_cancelled")) {
-            std::vector<CancelOrderResult> v;
-            v.reserve(res["orders_cancelled"].size());
-            for (const auto& item : res["orders_cancelled"]) {
-                CancelOrderResult cr;
-                cr.order_id = item.at("order_id").get<std::string>();
-                cr.success  = item.value("success", false);
-                if (item.contains("error")) cr.error = item["error"].get<std::string>();
-                v.push_back(cr);
-            }
-            r.orders_cancelled = v;
-        }
+        if (res.contains("order_id"))  r.order_id  = res["order_id"].get<std::string>();
+        if (res.contains("cl_ord_id")) r.cl_ord_id = res["cl_ord_id"].get<std::string>();
+        if (res.contains("warnings"))  r.warnings  = res["warnings"].get<std::vector<std::string>>();
     }
     return r;
 }
@@ -183,29 +184,30 @@ CancelAllResponse CancelAllResponse::from_json(const json& j) {
     parse_base(j, r);
     if (j.contains("result") && r.success) {
         const auto& res = j["result"];
-        if (res.contains("count")) r.count = res["count"].get<int32_t>();
+        if (res.contains("count"))    r.count    = res["count"].get<int32_t>();
+        if (res.contains("warnings")) r.warnings = res["warnings"].get<std::vector<std::string>>();
     }
     return r;
 }
 
-// ── 5. CANCEL ON DISCONNECT ───────────────────────────────────────────────────
+// ── 5. CANCEL ALL ORDERS AFTER (dead man's switch) ───────────────────────────
 
-json CancelOnDisconnectRequest::to_json() const {
+json CancelAllOrdersAfterRequest::to_json() const {
     json msg;
-    msg["method"] = "cancel_after";
+    msg["method"] = "cancel_all_orders_after";
     msg["params"]["token"]   = token;
     msg["params"]["timeout"] = timeout;
     msg["req_id"] = req_id;
     return msg;
 }
 
-CancelOnDisconnectResponse CancelOnDisconnectResponse::from_json(const json& j) {
-    CancelOnDisconnectResponse r;
+CancelAllOrdersAfterResponse CancelAllOrdersAfterResponse::from_json(const json& j) {
+    CancelAllOrdersAfterResponse r;
     parse_base(j, r);
     if (j.contains("result") && r.success) {
         const auto& res = j["result"];
-        if (res.contains("current_time")) r.current_time = res["current_time"].get<std::string>();
-        if (res.contains("trigger_time")) r.trigger_time = res["trigger_time"].get<std::string>();
+        if (res.contains("currentTime")) r.current_time = res["currentTime"].get<std::string>();
+        if (res.contains("triggerTime")) r.trigger_time = res["triggerTime"].get<std::string>();
     }
     return r;
 }
@@ -233,23 +235,18 @@ json BatchAddRequest::to_json() const {
 BatchAddResponse BatchAddResponse::from_json(const json& j) {
     BatchAddResponse r;
     parse_base(j, r);
-    if (j.contains("result") && r.success) {
-        const auto& res = j["result"];
-        if (res.contains("orders")) {
-            std::vector<BatchAddResult> v;
-            v.reserve(res["orders"].size());
-            for (const auto& item : res["orders"]) {
-                BatchAddResult br;
-                br.success  = item.value("success", false);
-                if (item.contains("order_id"))      br.order_id      = item["order_id"].get<std::string>();
-                if (item.contains("cl_ord_id"))     br.cl_ord_id     = item["cl_ord_id"].get<std::string>();
-                if (item.contains("order_userref")) br.order_userref = item["order_userref"].get<int64_t>();
-                if (item.contains("error"))         br.error         = item["error"].get<std::string>();
-                if (item.contains("warnings"))      br.warnings      = item["warnings"].get<std::vector<std::string>>();
-                v.push_back(br);
-            }
-            r.orders = v;
+    if (j.contains("result") && j["result"].is_array() && r.success) {
+        std::vector<BatchAddResult> v;
+        v.reserve(j["result"].size());
+        for (const auto& item : j["result"]) {
+            BatchAddResult br;
+            if (item.contains("order_id"))      br.order_id      = item["order_id"].get<std::string>();
+            if (item.contains("cl_ord_id"))     br.cl_ord_id     = item["cl_ord_id"].get<std::string>();
+            if (item.contains("order_userref")) br.order_userref = item["order_userref"].get<int64_t>();
+            if (item.contains("warnings"))      br.warnings      = item["warnings"].get<std::vector<std::string>>();
+            v.push_back(std::move(br));
         }
+        r.orders = std::move(v);
     }
     return r;
 }
@@ -258,8 +255,8 @@ BatchAddResponse BatchAddResponse::from_json(const json& j) {
 
 json BatchCancelRequest::to_json() const {
     json params;
-    params["token"] = token;
-    if (order_ids && !order_ids->empty())   params["order_id"]  = *order_ids;
+    params["token"]  = token;
+    params["orders"] = orders;
     if (cl_ord_ids && !cl_ord_ids->empty()) params["cl_ord_id"] = *cl_ord_ids;
 
     json msg;
@@ -274,7 +271,8 @@ BatchCancelResponse BatchCancelResponse::from_json(const json& j) {
     parse_base(j, r);
     if (j.contains("result") && r.success) {
         const auto& res = j["result"];
-        if (res.contains("orders_cancelled")) r.orders_cancelled = res["orders_cancelled"].get<int32_t>();
+        if (res.contains("count"))    r.count    = res["count"].get<int32_t>();
+        if (res.contains("warnings")) r.warnings = res["warnings"].get<std::vector<std::string>>();
     }
     return r;
 }
@@ -283,16 +281,19 @@ BatchCancelResponse BatchCancelResponse::from_json(const json& j) {
 
 json EditOrderRequest::to_json() const {
     json params;
-    params["token"] = token;
-    if (order_id)      params["order_id"]      = *order_id;
-    if (cl_ord_id)     params["cl_ord_id"]      = *cl_ord_id;
-    if (order_qty)     params["order_qty"]      = *order_qty;
-    if (display_qty)   params["display_qty"]    = *display_qty;
-    if (limit_price)   params["limit_price"]    = limit_price->to_json();
-    if (triggers)      params["triggers"]       = triggers->to_json();
-    if (post_only)     params["post_only"]      = *post_only;
-    if (deadline)      params["deadline"]       = *deadline;
-    if (new_cl_ord_id) params["new_cl_ord_id"]  = *new_cl_ord_id;
+    params["token"]    = token;
+    params["order_id"] = order_id;
+    params["symbol"]   = symbol;
+    if (order_qty)      params["order_qty"]      = *order_qty;
+    if (display_qty)    params["display_qty"]    = *display_qty;
+    if (limit_price)    params["limit_price"]    = limit_price->to_json();
+    if (triggers)       params["triggers"]       = triggers->to_json();
+    if (post_only)      params["post_only"]      = *post_only;
+    if (reduce_only)    params["reduce_only"]    = *reduce_only;
+    if (deadline)       params["deadline"]       = *deadline;
+    if (fee_preference) params["fee_preference"] = to_string(*fee_preference);
+    if (order_userref)  params["order_userref"]  = *order_userref;
+    if (validate)       params["validate"]       = *validate;
 
     json msg;
     msg["method"] = "edit_order";
@@ -308,7 +309,6 @@ EditOrderResponse EditOrderResponse::from_json(const json& j) {
         const auto& res = j["result"];
         if (res.contains("order_id"))          r.order_id          = res["order_id"].get<std::string>();
         if (res.contains("original_order_id")) r.original_order_id = res["original_order_id"].get<std::string>();
-        if (res.contains("cl_ord_id"))         r.cl_ord_id         = res["cl_ord_id"].get<std::string>();
         if (res.contains("warnings"))          r.warnings          = res["warnings"].get<std::vector<std::string>>();
     }
     return r;
@@ -818,7 +818,7 @@ MessageKind identify_message(const json& j) {
         if (m == "amend_order")  return MessageKind::AmendOrderResponse;
         if (m == "cancel_order") return MessageKind::CancelOrderResponse;
         if (m == "cancel_all")   return MessageKind::CancelAllResponse;
-        if (m == "cancel_after") return MessageKind::CancelOnDisconnectResponse;
+        if (m == "cancel_all_orders_after") return MessageKind::CancelAllOrdersAfterResponse;
         if (m == "batch_add")    return MessageKind::BatchAddResponse;
         if (m == "batch_cancel") return MessageKind::BatchCancelResponse;
         if (m == "edit_order")   return MessageKind::EditOrderResponse;

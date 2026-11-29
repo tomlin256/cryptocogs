@@ -14,7 +14,9 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <stdexcept>
 #include <type_traits>
+#include <utility>
 
 using exchange::OrderType;
 
@@ -116,14 +118,13 @@ TEST(TimeInForceToString, CanonicalIncludesFok) {
     EXPECT_EQ(exchange::to_string(TimeInForce::FOK), "fok");
 }
 
-TEST(TimeInForceToString, KrakenRejectsFok) {
+// Kraken documents fill-or-kill: add_order and batch_add write "fok", and REST orders read it.
+TEST(TimeInForceToString, KrakenLowerCaseSpelling) {
     using exchange::TimeInForce;
-    // Kraken's Spot API has no fill-or-kill time-in-force; the canonical
-    // value exists for Binance. The Kraken converter must throw rather than
-    // emit a string Kraken would reject (or worse, misinterpret).
-    EXPECT_EQ(exchange::kraken::kraken_tif_to_string(TimeInForce::GTC), "gtc");
-    EXPECT_THROW(exchange::kraken::kraken_tif_to_string(TimeInForce::FOK),
-                 std::invalid_argument);
-    EXPECT_THROW(exchange::kraken::kraken_tif_from_string("fok"),
-                 std::invalid_argument);
+    for (const auto& [tif, wire] : {std::pair{TimeInForce::GTC, "gtc"}, std::pair{TimeInForce::GTD, "gtd"},
+                                    std::pair{TimeInForce::IOC, "ioc"}, std::pair{TimeInForce::FOK, "fok"}}) {
+        EXPECT_EQ(exchange::kraken::kraken_tif_to_string(tif), wire);
+        EXPECT_EQ(exchange::kraken::kraken_tif_from_string(wire), tif);
+    }
+    EXPECT_THROW(exchange::kraken::kraken_tif_from_string("day"), std::invalid_argument);
 }
