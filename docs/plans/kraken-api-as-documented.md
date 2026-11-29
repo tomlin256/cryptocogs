@@ -1,0 +1,396 @@
+# The Kraken API as documented: every typed request, response and message held to Kraken's docs, released as v3.0.0
+
+**Status:** Approved as written (2026-11-29), so D1 to D8 stand at their defaults.
+
+Closes [#66](https://github.com/tomlin256/cryptocogs/issues/66), [#67](https://github.com/tomlin256/cryptocogs/issues/67), and the
+six issues Step 0 opens in this milestone, one for each step that #66 and #67 do not cover.
+
+**Milestone:** [Kraken API as documented (major release)](https://github.com/tomlin256/cryptocogs/milestone/6): "The typed Kraken
+requests and responses cover what the venue documents, and use its current parameter names where it has deprecated the old ones.
+Each addition changes the layout of a public type, which is a major release, so they are meant to ship together." Its two issues
+are a small part of what that sentence covers. Rob chose the whole API for this major (2026-11-29), over the two issues alone and
+over two areas.
+
+**The measurement:** [appendix kraken-api-gap](appendix-kraken-api-gap.md), one row per type, and the findings F1 to F27.
+**Not here:** the 46 documented operations the library has no request for (D7); a common WebSocket client that delivers several
+answers to one request (D4); Kraken's FIX, Futures and WebSocket v1 APIs; the other three venues.
+
+## Problem
+
+Measured at `1696513` (v2.2.1) against Kraken's docs as downloaded on 2026-11-29: the Spot REST OpenAPI document
+(`openapi/spot-rest.yaml`, version 1.1.0) and the 19 Spot WebSocket v2 reference pages.
+
+| Area | Types | Documented, and not covered by the type | Found by reading, not by name |
+|---|---|---|---|
+| REST requests | 35 | 81 parameters in 26 requests, 10 per order of `AddOrderBatch`, `otp` on all 27 private requests; 5 deprecated parameters offered | F1 to F6, F9, F11, F12 |
+| REST responses | 34 results and the objects in them | 90 fields in 19 types; 3 nullable fields read as non-null; 2 deprecated members that nothing fills | F8, F10 |
+| WebSocket methods | 9 | 23 parameters and fields, and `fok`; 16 names sent or read that the pages do not have | F13 to F20, F24 |
+| WebSocket channels | 10 | 11 subscribe parameters, 8 acknowledgement fields, 4 unsubscribe parameters, about 100 message fields; `level3` has no message type | F21 to F23, F25, F26 |
+
+The names alone undersell it. Some of what the library sends today is wrong, and three of these were measured:
+
+- **Sizes and prices sent as text have six decimals** (F1). `std::to_string(double)` prints `%f`: a REST order for `0.12345678`
+  BTC is sent as `volume=0.123457`, and one for `0.00000001` as `0.000000`. `CLAUDE.md` already says that a price or size sent as
+  text is an exact decimal from `TickPrice`; the REST order, amend and edit requests predate that rule.
+- **A subscription with a non-default depth, interval or trigger cannot be cancelled** (F21). `SubscriptionHandle::cancel()` sends
+  `channel`, `symbol` and `token`. Sent to Kraken's public WebSocket: an unsubscribe without `depth` after a book subscription at
+  depth 25 is answered `"Subscription with depth 10 not Found BTC/USD"`, and the same for an OHLC interval of 5 and a ticker on
+  `bbo`; each succeeds with the parameter.
+- **Kraken's warnings are dropped** (F26). The OHLC acknowledgement says `"warnings":["timestamp is deprecated, use
+  interval_begin"]`, and `OHLCData` reads `timestamp`; the instrument acknowledgement says `tick_size` is deprecated.
+  `SubscribeResponse` reads `channel` and `symbol` only.
+
+And four WebSocket methods do not have the shape their pages document: the dead man's switch sends `"method":"cancel_after"`
+where the method is `cancel_all_orders_after` (F13), `batch_cancel` sends `order_id` where the key is `orders` (F14), and the
+answers of `batch_add` and `cancel_order` are read from keys that the documented answers do not have (F15, F16). Their tests pass
+because the fixtures are synthetic and were written to the code (F27). The REST order request loses a stop-limit's limit price,
+sends a leverage of 5 for any margin order, and drops nine order fields without a word (F2 to F4).
+
+### What the two issues say, and what holds (`1696513`)
+
+- **#66.** `SubscribeRequest` has `snapshot` and `snapshot_trades` and no `snap_orders` or `snap_trades`
+  (`include/exchange/kraken/ws_api.hpp:278`, `src/kraken/ws_api.cpp:319`): holds. The executions page lists, besides the two, four
+  more parameters the type cannot send (`order_status`, `rebased`, `ratecounter`, `users`) and four acknowledgement fields. The
+  contradiction #66 names holds too: the page gives `snap_trades` "Default: false", and its *Snapshot / Update* section says "By
+  default, the snapshot response contains all open orders and latest 50 trades". A private subscription cannot be made from here, so
+  the header comment names the contradiction (R8).
+- **#67.** `GetClosedOrdersRequest` and `QueryOrdersRequest` have no `cl_ord_id`, and `OrderInfo::from_json`
+  (`src/kraken/types.cpp:235`) does not read it: holds. `GetOpenOrdersRequest` lacks it as well, and the three requests lack eight
+  more parameters (the appendix); `OrderInfo` lacks ten more fields, and reads the nullable `userref` with `get<int64_t>()`, which
+  throws on `null` (F8).
+
+### What I checked (2026-11-29, `1696513`)
+
+- **The docs.** The OpenAPI document and the Markdown of each WebSocket page, downloaded into a scratch directory; Kraken's
+  authentication guide for `otp` and the signature; Kraken's Go SDK for how a request with a query is signed (F12).
+- **The comparison.** Scratch scripts compared each documented name with the keys each `build()` and `to_json()` writes and each
+  `from_json()` reads; each row was then read in the source, which is how F1 to F27 were found. The live answers of F21 and F26
+  came from two runs of a scratch script on `wss://ws.kraken.com/v2`. The scripts stay in the scratch directory: each step runs them
+  again and records that its rows read "—".
+- **What the tests hold.** `tests/unit/ws_client_example_json.hpp` says that its method responses and its `executions` and
+  `balances` frames are synthetic; they have the code's shapes (F27). No test reads an `OrderInfo` (a benchmark builds one): the
+  REST response tests cover the envelope, the time, the ticker, balances, add order, the token, earn, cancel and two enum
+  converters; the request tests check paths, queries and two bodies.
+- **Green at the start.** `debug-macos-arm64`: up to date, **602 of 602** (7.6 s with `-j8`).
+- **Environment.** Docker Desktop is running (29.6.2); 38 GB of disk are free; `CLAUDE.md` is 19918 bytes of 21000.
+
+## How an addition is made
+
+Rules for every step, so that a step's work is the rows of its tables and not a fresh design each time.
+
+- **R1. Names.** A new member has its wire name. A member that already exists keeps its name (`pairs` for `pair`, `txids` for
+  `txid`, `order_ids` for `order_id`), and a new list member of that kind follows it (`cl_ord_ids`). A wire name that is not an
+  identifier gets the nearest one (`close[ordertype]` is `close.ordertype`; `fee-percentage` is `fee_percentage`).
+- **R2. Optional unless required.** A member is `std::optional<T>` unless its page marks it required, and is not written when unset
+  (`docs/agent-add-exchange.md` §4). A required member is a plain member, so a request without it does not compile to a frame the
+  venue refuses.
+- **R3. Request types.** `bool`; `int32_t` or `int64_t` as documented; `std::string` for identifiers, free text and timestamps; an
+  `enum class E : std::uint8_t` with `{}` initialisers and a `to_string` for a documented closed set (`CLAUDE.md`, *Coding
+  conventions*); `TickPrice` for a size or price sent as text, and for REST prices a `RestPrice` (D3), which adds the documented
+  relative forms.
+- **R4. Response types.** The representation the type already uses for a field of the same kind: in REST, numbers in strings to
+  `double` through `std::stod`, enumerations through the Kraken converters; in `ExecutionData`, `std::string` for enumerations, as
+  its seven existing ones are (`exec_type`, `side`, `order_type`, `order_status`, `liquidity_ind`, `fee_ccy_pref`,
+  `time_in_force`). A documented-nullable field is `std::optional` and `null` reads as unset, through one helper per
+  JSON kind in `src/kraken/` that no header declares.
+- **R5. One converter per spelling.** Where the docs spell a value differently by transport or direction (F7: time in force; the
+  self-trade-prevention values `cancel_newest` in WebSocket and `cancel-newest` in REST; `execution_venue` with a hyphen in WebSocket
+  and an underscore in REST), each spelling has its own converter, and each is tested against its page.
+- **R6. Refuse what the docs forbid.** A combination the docs forbid (F17) or a deprecated name on a channel where it is deprecated
+  (`snapshot` on `executions`) is a `std::invalid_argument` from `to_json()` or `build()` that names the field and what to use
+  instead; nothing is sent.
+- **R7. Tests from the pages.** A request is tested against the request example on its page (the JSON, quoted, with the page named),
+  a response or message against the response examples there; the synthetic fixtures of F27 are replaced by them, and a public
+  channel or endpoint is also tested against a live capture where Steps 1, 2 and 6 make one. Every new member has a set and an unset
+  case; every removed member a `requires`-expression test that it is gone, so that it cannot come back by accident.
+- **R8. Comments say the wire.** The comment at the top of each touched header says what its types send and read and which page
+  each came from, and names where the docs contradict themselves (#66's default, F7's spellings).
+
+## Decisions to confirm
+
+Defaults stand if you approve the plan as written.
+
+- **D1. Deprecated names leave the typed API.** *Default:* removed in this major, each with its replacement added in the same step:
+  `SubscribeRequest::snapshot_trades` (`snap_trades`); `ofs` on `GetClosedOrdersRequest`, `GetTradesHistoryRequest` and
+  `GetLedgersRequest` (`with_cursor`, `cursor`, and `cursor` on their results); `GetLedgersRequest::aclass` (the `{asset, aclass}`
+  list form of `asset`, which needs a JSON body, as `AddOrderBatch` and `CancelOrderBatch` send); `QueryLedgersRequest::trades`
+  ("deprecated, do not rely on this parameter", no replacement); `AssetPairInfo::fees` and `fees_maker` (F10); `OHLCData::timestamp`
+  (`interval_begin`, which it reads already). `SubscribeRequest::snapshot` stays, because the seven other channels document it, and
+  R6 refuses it on `executions`. *Alternative:* keep each as a `[[deprecated]]` member until the next major. Our targets compile
+  with `-Werror=deprecated-declarations`, so no test or example could set them, and a caller's build warns at each use.
+- **D2. Undocumented names leave too.** *Default:* a member that sends or reads a name its page does not have is removed, or renamed
+  to the documented name: REST `EditOrderRequest::cl_ord_id` (F11); WebSocket `EditOrderRequest::cl_ord_id` and `new_cl_ord_id`
+  and `EditOrderResponse::cl_ord_id` (F18), `AmendOrderRequest::triggers` (F19), `BatchCancelRequest::order_ids` (F14),
+  `CancelOrderResponse::orders_cancelled` with `CancelOrderResult` (F16), `BatchCancelResponse::orders_cancelled` (`count`, F14),
+  `BatchAddResult::success` and `error` (F15), `OrderParams::symbol`, `deadline` and `validate` (F20: `BatchAddRequest` has its own),
+  `ExecutionData::leaves_qty` and its fallback to a singular `fee` and `fee_currency`, and `BalanceData::hold_trade` (F23).
+  `ExecutionData::fee` and `fee_currency` stay, summed from the documented `fees[]`, beside the list itself. *Alternative:* keep the
+  three reads of F23, in case the venue sends the fields although its page does not list them; the private channels cannot be read
+  from here, so nothing would show whether it does.
+- **D3. REST orders are REST-shaped.** *Default:* `AddOrderRequest` and `AddOrderBatchRequest` stop taking `OrderParams`, the
+  WebSocket order, and take a `RestOrder` with the AddOrder names and meanings: `ordertype`, `type`, `volume`, `displayvol`,
+  `price`, `price2`, `trigger`, `leverage`, `reduce_only`, `stptype`, `oflags` (a list of the four live flags), `timeinforce`,
+  `starttm`, `expiretm`, `userref`, `cl_ord_id`. `AddOrderRequest` adds `pair`, `close` (`ordertype`, `price`, `price2`),
+  `asset_class`, `deadline`, `validate` and `broker`. A price is a `RestPrice`: a `TickPrice` and the documented relative forms
+  (`+`, `-` and `#` before it, `%` after it; a trailing stop must use one). `apply_order_params_to_rest` goes, and with it F2 to F4.
+  *Cost:* two public types and an enum; every REST order call site (the README's order block, `kraken_example`'s demonstration of
+  one `OrderParams` sent both ways, and the README sentence that says so). *Alternative:* keep `OrderParams` on REST and map every
+  field: `price` and `price2` by order type, `trigger`, `oflags` as a list, `starttm`; add the REST-only fields (`leverage`,
+  `asset_class`, `broker`, `close`, relative prices) to it or beside it; refuse a field with no REST form (`sender_sub_id`, a
+  `margin` with no leverage). The same tests and more code: a mapping to hold, and one type whose fields mean different things on
+  the two transports.
+- **D4. A WebSocket `cancel_order` names one order.** *Default:* `CancelOrderRequest` takes exactly one of `order_id`, `cl_ord_id`
+  and `order_userref`, one value (R6 refuses none or two), because the venue answers each order separately (F16) and the client
+  resolves a request with one answer. Several orders go through `BatchCancelRequest`, whose one answer is a count, or one request
+  each. Step 0 opens an issue (no milestone) for the common client to deliver several answers to one `req_id`. *Alternative (a):*
+  keep the three lists and say in the header that the future resolves with the first order's answer; the venue still cancels
+  every order. *Alternative (b):* teach `ExchangeWsClient` to hold a request open for *n* answers: a change to `common/`, which no
+  adapter edits, and to its API; a plan of its own.
+- **D5. `account_id` and `otp` are in.** *Default:* `account_id` on the 11 account-data requests, sent as `?account_id=` and signed
+  over the path and its query (F12); `otp` a member of `PrivateRequest`, so every private request can send it, in a form body and
+  in the JSON bodies. Neither can be run from here; the signature over `path?query` is pinned by a known answer computed with
+  `openssl dgst` and not with this library, as `Sign_KnownAnswers` in `test_kraken_auth.cpp` pins the others. *Alternative:* both
+  out, with an issue. Each is a layout change, so the release that adds them later is another major.
+- **D6. The dead man's switch is named for its method.** *Default:* the WebSocket `CancelOnDisconnectRequest` and
+  `CancelOnDisconnectResponse` become `CancelAllOrdersAfterRequest` and `CancelAllOrdersAfterResponse`, as their REST counterparts
+  are named, and `MessageKind::CancelOnDisconnectResponse` becomes `CancelAllOrdersAfterResponse`: the method is
+  `cancel_all_orders_after`, and Kraken documents cancel-on-disconnect as a FIX feature (F13). *Alternative:* keep the names and
+  fix the method only.
+- **D7. Endpoints the library lacks are not in this plan.** *Default:* the 46 operations of the appendix's last table (6 of them
+  deprecated, 15 a beta funding API) get one issue, `enhancement`, no milestone: a new request type changes no existing layout, so
+  each is a minor release. *Alternative:* a second plan in this milestone, released with this one.
+- **D8. The release.** *Default:* v3.0.0 after Step 8, its notes carrying a migration table: every member removed or renamed, and
+  what replaces it. `find_package(cryptocogs 3)`. *Alternative:* no release until you ask for one.
+
+## Steps
+
+Commits go straight to `main` and are pushed after each checkpoint; the CI runs they start are read in passing and not waited
+for. No commit message carries a closing keyword: each issue is closed by hand after its closing comment, and every text posted is
+audited with `check_public_leaks.py --tree` first. A checkout can hold another session's files (`.DS_Store` is untracked now):
+commits are made by explicit path.
+
+**The checkpoint of a code step.** `debug-macos-arm64` with the clang-tidy gate on (`-DCRYPTOCOGS_CLANG_TIDY=clang-tidy`, off again
+after the step): full build and ctest, no warning. In `ubuntu-dev` (GCC 13.3, `clang-tidy-23`): `debug-linux-arm64` with the gate
+on, full build and ctest, and `release-`, `asan-` and `tsan-linux-arm64` built. GCC 15.2 in the throwaway container of
+`docs/dev-recipes.md`: `release-`, `asan-` and `tsan-linux-arm64` built. The comparison scripts run again and the step's rows read
+"—". Then commit, fetch, push, and close the step's issues with their comments. Each step starts from the green of the step before.
+
+### Step 0 — Approval
+
+You approve or edit. Then: commit this plan and its appendix (`docs(plan): kraken-api-as-documented approved as written`, status
+line changed), push (documentation only: no CI run), comment on #66 and #67 with the plan's URL, and open eight issues, each body
+naming this plan and quoting its rows of the appendix:
+
+| Issue | Labels | Milestone | Closed by |
+|---|---|---|---|
+| Kraken WS: subscriptions cannot send most documented parameters, cannot cancel a non-default depth, interval or trigger, and drop the acknowledgement's warnings | `bug`, `enhancement` | this one | Step 1, with #66 |
+| Kraken WS: channel messages do not read the documented fields, and level3 has no message type | `enhancement` | this one | Step 2 |
+| Kraken WS: trading methods do not have the documented shapes | `bug` | this one | Step 3 |
+| Kraken REST: account-data requests and results lack documented parameters and fields, and three nullable fields throw | `bug`, `enhancement` | this one | Step 4, with #67 |
+| Kraken REST: trading requests send sizes and prices with six decimals and drop order fields | `bug` | this one | Step 5 |
+| Kraken REST: market-data, funding, earn and subaccount requests and results lack documented parameters and fields; no request can send an OTP | `enhancement` | this one | Step 6 |
+| Common WS client: a second answer to one `req_id` is dropped (D4) | `enhancement` | none | — |
+| Kraken REST: 46 documented operations have no typed request (D7) | `enhancement` | none | — |
+
+The repository has kind labels only, so no issue has an area. *Done when:* the plan, the appendix and the ten issues link each
+other.
+
+### Step 1 — WebSocket subscriptions (#66 and its issue)
+
+*Covers:* the subscribe, acknowledgement and unsubscribe columns of the channel table; F21; F26.
+
+*Change.*
+- `SubscribeRequest`: `event_trigger` (ticker), `include_tokenized_assets` and `execution_venue` (instrument), `snap_orders`,
+  `snap_trades`, `order_status`, `ratecounter` (executions), `rebased` and `users` (executions and balances); `snapshot_trades`
+  removed (D1); `snapshot` refused on `executions` (R6). The comment above it says which channel documents which member, and #66's
+  contradiction.
+- `SubscribeResponse`: `snapshot`, `warnings`, `depth`, `interval`, `event_trigger`, `snap_orders`, `snap_trades`, `maxratecount`.
+- `UnsubscribeRequest`: `depth`, `interval`, `event_trigger`; `TypedSubscribeRequest::unsubscribe_json` copies them (F21).
+- `kraken_example`: its executions subscription uses `snap_orders` and `snap_trades`; `kraken_example_ws_frames.txt` is regenerated
+  and the diff read.
+
+*Tests.* In a new `test_kraken_ws_subscriptions.cpp`: for each of the eight channels, the subscribe example of its page equals
+`to_json()` of the same request; each new member set and unset; `snapshot` on `executions` throws, naming `snap_orders`;
+`snapshot_trades` is gone. The unsubscribe frames of the three live cases of F21 carry their parameter, and in `test_ws_client.cpp`
+`SubscriptionHandle::cancel()` sends it over `MockWsConnection`. `SubscribeResponse` reads each page's acknowledgement examples and
+the live ones (the `ohlc` and `instrument` warnings, the book at depth 25).
+
+*Live, once.* A scratch program linked to the library subscribes to the book at depth 25, OHLC at interval 5 and the ticker on
+`bbo` through `KrakenWsClient` over `IxWsConnection`, cancels each through its handle, and records each answer: every unsubscribe
+succeeds.
+
+*Done when:* the step's rows read "—", the three cancels succeed live, the checkpoint is green, and #66 and its issue are closed.
+
+### Step 2 — WebSocket channel messages
+
+*Covers:* the message columns of the channel table; F22, F23, F25.
+
+*Change.*
+- `ExecutionData`: the 23 names of its row (`contingent` and `triggers` are two new structs of 5 and 8 fields, and `fees` a list);
+  `leaves_qty` and the singular fallback removed (D2); `ExecutionsMessage::sequence`.
+- `BalanceData`: the snapshot's `asset_class` and `wallets[]` (a new struct), the update's ledger fields; `hold_trade` removed (D2);
+  `BalancesMessage::sequence`.
+- `InstrumentInfo` and `AssetInfo`: the five fields of their row; `margin_initial` a `double` (F22).
+- `StatusMessage`: `api_version`, `connection_id`, `upcoming_maintenance[]` and `emergency[]`, as three structs in `types.hpp`
+  shared with the REST `SystemStatus` of Step 6 (the two pages document the same objects).
+- `TickerData` and `BookData`: `timestamp`. `OHLCData::timestamp` removed (D1).
+- Level3 (F25): `Level3Order`, `Level3Data`, `Level3Message` and the `Level3SubscribeRequest` alias.
+
+*Tests.* In `test_ws_responses.cpp`: each message type reads the examples of its page; the synthetic `executions` and `balances`
+fixtures are replaced by the documented ones (F27); `margin_initial` reads `0.2` as `0.2`; the removed members are gone. A live
+capture of the ticker, book, instrument and status frames is read through the new types (public channels). In `test_ws_client.cpp`
+a level3 frame reaches a `Level3SubscribeRequest`'s callback over `MockWsConnection`. Level3 needs a token and is not run live.
+
+*Done when:* the step's rows read "—", the checkpoint is green, and its issue is closed.
+
+### Step 3 — WebSocket trading methods
+
+*Covers:* the methods table; F13 to F20, F24.
+
+*Change.* The rows of the table, and:
+- `CancelAllOrdersAfterRequest` and `…Response` (D6), sending and reading `cancel_all_orders_after`, reading `currentTime` and
+  `triggerTime`; `identify_message()` maps the method.
+- `BatchCancelRequest` sends `orders` and `cl_ord_id`; `BatchCancelResponse` reads `count` and `warnings`.
+- `BatchAddResponse` reads the documented list; `CancelOrderRequest` names one order (D4), `CancelOrderResponse` reads the one
+  documented result; `CancelAllResponse` reads `warnings`.
+- `EditOrderRequest`: `order_id` and `symbol` required (R2), `fee_preference`, `order_userref`, `reduce_only`, `validate`; the
+  undocumented members removed (D2). `AmendOrderRequest`: `trigger_price`, `trigger_price_type`, `symbol`; `triggers` removed.
+  `AmendOrderResponse::amend_id`.
+- Time in force: the WebSocket spelling writes `fok` (F24); `OrderParams` loses `symbol`, `deadline` and `validate` (D2, F20).
+- `kraken_example`: the dead man's switch and the batch as renamed and reshaped; the frames file regenerated and the diff read.
+
+*Tests.* In `test_ws_responses.cpp` and a new `test_kraken_ws_methods.cpp`: `to_json()` of each method equals the request example of
+its page; each response example of each page parses; the synthetic method fixtures are replaced (F27); `identify_message()` and
+`kraken_frame_descriptor()` classify the documented `cancel_all_orders_after` answer; each R6 refusal throws; `fok` is written and
+read.
+
+*Done when:* the step's rows read "—", the checkpoint is green, and its issue is closed. Nothing is run live: every method is
+private.
+
+### Step 4 — REST account data (#67 and its issue)
+
+*Covers:* the eleven account-data rows of both REST tables; F8, F9, F12; `account_id` (D5).
+
+*Change.*
+- The parameters of the eleven rows: `cl_ord_id`, `userref`, `consolidate_taker`, `with_cursor`, `cursor`, `limit`,
+  `without_count`, `ledgers`, `aclass`, `pair`, `rebase_multiplier` and `account_id`, as each row lists them; `ofs`, the Ledgers
+  `aclass` and the QueryLedgers `trades` removed (D1); the `{asset, aclass}` form of the Ledgers `asset`.
+- `start` and `end`: a timestamp or an id (F9), never a formatted `double`.
+- The results: `OrderInfo` (eleven fields), `OrderDescription::aclass`, `TradeInfo` (nine), `PositionInfo` (two),
+  `LedgerEntry::amount_token`, `TradeBalance` (`mfo`, `uv`), `cursor` on the four paged results; `userref`, `ml` and `count` read
+  `null` as unset (F8, R4).
+- `KrakenAuth::sign` signs the path and, when there is one, `?` and the query (F12).
+
+*Tests.* In `test_rest_requests.cpp`: each request's body has each new parameter under its documented name and nothing when it is
+unset; `account_id` is in the query, and in `test_kraken_auth.cpp` the signature over `path?query` equals a known answer computed
+with `openssl dgst`; `start` as an integer and as a transaction id; the Ledgers list form in a JSON body. In
+`test_rest_responses.cpp`: each result reads the documented example of its endpoint, and the three nullable fields read `null`.
+
+*Done when:* the step's rows read "—", the checkpoint is green, and #67 and its issue are closed. Nothing is run live: every request
+is private.
+
+### Step 5 — REST trading
+
+*Covers:* the rows of `AddOrder`, `AddOrderBatch`, `EditOrder`, `AmendOrder`, `CancelOrder`, `CancelOrderBatch` and `CancelAll`;
+F1 to F7, F11.
+
+*Change.*
+- `RestOrder`, `RestPrice` and the order-flag enum (D3); `AddOrderRequest` and `AddOrderBatchRequest` take them;
+  `apply_order_params_to_rest` removed.
+- `EditOrderRequest` and `AmendOrderRequest`: sizes are `TickPrice` and prices `RestPrice` (F1); `asset_class` and
+  `cancel_response`, and `pair` and `post_only`; `cl_ord_id` removed from the edit (F11).
+- `CancelOrderRequest::cl_ord_id`; `CancelOrderBatchRequest` sends `orders` and `cl_ord_ids` as their documented objects (F6).
+- `EditOrderResult` (eight fields), `CancelAllResult::pending`.
+- Time in force (F7): REST requests in upper case with FOK; REST orders and `executions` read in the case their pages give.
+- The README's REST order block (`tests/readme_snippets/kraken_rest_add_order.cpp` first) and the REST half of `kraken_example`.
+
+*Tests.* In `test_rest_requests.cpp`: a limit, a stop-loss-limit (`price` the trigger, `price2` the limit) and a trailing stop
+(`+1.5%`); volumes of `0.00000001` and `0.12345678` sent as written; `oflags=post,fciq`; `starttm` of `+60` sent as `%2B60`; the
+batch's JSON body per order; the cancel batch's objects; `RestPrice::str()` for each form. In `test_rest_responses.cpp`: the
+documented examples of the edit and cancel-all results.
+
+*Done when:* the step's rows read "—", F1 to F7 and F11 are gone, the checkpoint is green, and its issue is closed.
+
+### Step 6 — REST market data, funding, earn, subaccounts, and `otp`
+
+*Covers:* the remaining REST rows; F10; `otp` (D5).
+
+*Change.* The public requests' `assetVersion`, `aclass_base`, `country_code`, `execution_venue` and `asset_class`; `TickerInfo` (five
+volumes), `PublicTrade::trade_id`, `AssetInfo` (three fields), `AssetPairInfo` (fourteen; `fees` and `fees_maker` removed, D1),
+`SystemStatus` (the structs of Step 2); the funding
+requests' `aclass`, `amount` and `rebase_multiplier`; `DepositMethod` (three), `DepositAddress::tag`; `PrivateRequest::otp`, sent by
+`make_private_request` and by every JSON body (the batches, and the Ledgers list form of Step 4).
+
+*Tests.* Each public request's query with each new parameter; each result against the documented example and against a live
+response captured once (Assets, AssetPairs with `country_code` and `aclass_base`, SystemStatus); `otp` in a form body and in each
+JSON body, absent when unset.
+
+*Live, once.* Each public request with each new parameter, through the library from a scratch program, against `api.kraken.com`:
+the status and the first line of each answer recorded.
+
+*Done when:* every row of the appendix reads "—" or names only what D4 and D7 leave out, the checkpoint is green, and its issue is
+closed.
+
+### Step 7 — The prose
+
+The README's Kraken sections (the sentence that one `OrderParams` serves both transports; the subscription parameters; the level3
+sentence; the dead man's switch), the comment at the top of each header that Steps 1 to 6 changed (R8), and
+`docs/agent-add-exchange.md` where it names a Kraken type that changed. The migration table for the release notes, written into this plan's
+*Outcome* from the diff of `include/` (`git diff 1696513 -- include`): every member removed or renamed, and what replaces it.
+*Done when:* every C++ block of the README is held (`test_readme_snippets`) and no README or header text names a member that is
+gone.
+
+### Step 8 — Record, and the milestone
+
+This plan's *Outcome*: commits, figures measured at each checkpoint, what differed from the plan. Status line to Done. Full ctest
+(`test_plan_docs` reads the plans). Commit, fetch, push. The milestone is closed (`gh api -X PATCH
+repos/tomlin256/cryptocogs/milestones/6 -f state=closed`) if none of its issues is open, and read back.
+
+### Step 9 — Release v3.0.0 (D8)
+
+As `docs/dev-recipes.md` says: `sizeof` and `alignof` of the public Kraken types at `v2.2.1` and at the bump, which the notes list;
+the bump commit (`project(CRYPTOCOGS VERSION 3.0.0 …)`, the README's `GIT_TAG` and `find_package(cryptocogs 3)` lines, and the
+sentence of `CLAUDE.md` that says `find_package(cryptocogs 2)`); the gate on the Mac and in `ubuntu-dev`; the annotated tag; the
+GitHub Release with the migration table, its text audited first; CI read after.
+
+### Step 10 — After the push
+
+Not blocking. `asan-macos-arm64` and `tsan-macos-arm64`, full suites, with the options of `CLAUDE.md`. Each push's CI runs read once
+they have finished. A finding gets its own issue.
+
+## Designs I rejected
+
+- **One subscribe type per channel**, so that `event_trigger` compiles on the ticker only. Eight types that repeat `symbols`, `token`
+  and `snapshot`, and a change to every alias; the venue already refuses a parameter its channel does not take, and
+  `SubscribeResponse` reads that answer and its warnings now.
+- **Generating the types from the OpenAPI document.** It covers REST and not WebSocket, the generator would be code to own and test,
+  and the library's choices (`TickPrice`, the enums, the namespaces, R1's names) would have to be taught to it.
+- **A committed check that compares the types with the docs.** It needs the docs, either fetched (tests have no network) or copied
+  into this public repository and kept current. The scratch scripts run at each checkpoint instead, and the *Outcome* records them.
+- **Fixing the shapes and leaving the names.** Each name is a layout change too; leaving them makes the next release another major.
+
+## Self-review — risks and assumptions
+
+- **Nothing private can be run from here.** Every change to a private request, method or channel is held to the documented examples
+  only; where a page is wrong, the code will be wrong the same way. That is the milestone's bar ("as documented"), and the public
+  paths run live in Steps 1, 2 and 6.
+- **The docs contradict themselves** (F7's four spellings of time in force, #66's default, a hyphen against an underscore in
+  `execution_venue` and the self-trade-prevention values). Each spelling has its own converter and its own test (R5), and the
+  header comment says which page gave it.
+- **The docs move.** Cursor paging, xStocks and the status lists were added after the library was written; the appendix is dated,
+  and what Kraken adds after 2026-11-29 is not in this plan.
+- **The documented examples are examples.** Some are plainly hand-made (`"ORDERX-IDXXX-XXXXX1"`). They are the bar for a private
+  path; where a live public frame exists, the test reads that too.
+- **Callers break,** by design (D1 to D4, D6). The migration table lists every member that moved.
+- **Size.** Six code steps, each with the full checkpoint (three compilers, five configurations). Each step is one area with its own
+  tables, so a step can be reviewed against its rows.
+- **D4 removes a capability:** a WebSocket cancel of several orders in one request.
+- **The frames file and README snippets change** in Steps 1, 3 and 5; each regeneration's diff is read.
+- **clang-tidy 23** reads every new optional through `ASSERT_HAS_VALUE` (`CLAUDE.md`, *Tests*).
+- **`CLAUDE.md`** (19918 of 21000 bytes) changes at the release only, by one number.
+- **This plan names no plan path that does not exist,** because `test_plan_docs` reads every file for `docs/plans/<x>`.
+- **Hash and date assumptions:** every figure is at `1696513`, 2026-11-29; each step measures again.
+
+## Outcome
+
+Each step adds its record here when it is done.
