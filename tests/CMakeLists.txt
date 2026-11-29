@@ -288,6 +288,27 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR AND CRYPTOCOGS_INSTALL)
 endif()
 
 #-------------------------------------------------------------------------------
+# How the code reads text: plain cmake -P scripts
+#-------------------------------------------------------------------------------
+
+# Text that code reads is a std::string_view, never a const char*, except on a line that names the C function that has that
+# type (getenv, curl_slist_append) or one of the two constants of cryptocogs#87. A const char* compiles, and clang-tidy has no
+# check for it, so nothing else would stop one coming back. Top level only, where the checkout it reads is this project's own.
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    add_test(NAME test_read_only_text
+             COMMAND ${CMAKE_COMMAND}
+                     -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_checks/check_read_only_text.cmake)
+
+    # The check itself: small checkouts that it must accept, and ones that it must refuse, are made at run time and the check is
+    # run over each. A check that accepted everything would pass the test above.
+    add_test(NAME test_read_only_text_fixtures
+             COMMAND ${CMAKE_COMMAND}
+                     -DSCRATCH_ROOT=${CMAKE_CURRENT_BINARY_DIR}/cmake_checks
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_checks/check_read_only_text_fixtures.cmake)
+endif()
+
+#-------------------------------------------------------------------------------
 # What CI caches (plan ci-cache): a plain cmake -P script
 #-------------------------------------------------------------------------------
 
