@@ -66,9 +66,9 @@ enum class ExecutionVenue : std::uint8_t { International, BitnomialExchange };
 // (base).
 enum class RebaseMultiplier : std::uint8_t { Rebased, Base };
 
-// The asset classes that REST parameters name. Each endpoint documents its own subset: Assets and the funding requests
-// currency and tokenized_asset, Ticker forex and tokenized_asset, TradesHistory forex, equity_pair, futures_contract,
-// synthetic_pair and external_pair.
+// The asset classes that REST parameters name. Each endpoint documents its own subset: AssetPairs' aclass_base and the
+// funding requests currency and tokenized_asset, Ticker forex and tokenized_asset, OHLC, Depth, Trades and AddOrder
+// tokenized_asset, TradesHistory forex, equity_pair, futures_contract, synthetic_pair and external_pair.
 enum class AssetClass : std::uint8_t {
     Currency,
     TokenizedAsset,
@@ -95,6 +95,8 @@ FeePreference    fee_preference_from_string(const std::string& s);
 
 // The WebSocket spelling: "international", "bitnomial-exchange".
 std::string      kraken_ws_execution_venue_to_string(ExecutionVenue v);
+// The REST spelling: "international", "bitnomial_exchange".
+std::string      kraken_rest_execution_venue_to_string(ExecutionVenue v);
 
 std::string      to_string(RebaseMultiplier v);   // "rebased", "base"
 std::string      to_string(AssetClass v);         // "currency", "tokenized_asset", "forex", "equity_pair", ...

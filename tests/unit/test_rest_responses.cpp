@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace exchange::kraken::rest;
@@ -260,7 +261,7 @@ TEST(StpTypeParsing, InvalidValueThrows) {
 namespace {
 
 template<typename T>
-T parse_ok(const char* text) {
+T parse_ok(const std::string_view text) {
     auto resp = exchange::kraken::parse_rest_response<T>(json::parse(text));
     EXPECT_TRUE(resp.ok);
     EXPECT_TRUE(resp.result.has_value());
@@ -502,4 +503,196 @@ TEST(KrakenRestTradingResults, AmendCancelAllAndBatchCancelDocExamples) {
     ASSERT_HAS_VALUE(after.result);
     EXPECT_EQ(after.result->current_time, "2023-03-24T17:41:56Z");
     EXPECT_EQ(after.result->trigger_time, "2023-03-24T17:42:56Z");
+}
+
+
+// ---------------------------------------------------------------------------
+// Market data and funding — the response examples of the Spot REST OpenAPI document (read 2026-11-29), and the answers of
+// api.kraken.com to the requests of test_rest_requests.cpp, captured on 2026-11-29.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+template<typename T> concept HasFees      = requires(T r) { r.fees; };
+template<typename T> concept HasFeesMaker = requires(T r) { r.fees_maker; };
+
+} // namespace
+
+// fees and fees_maker are deprecated ("always returns an empty array"): neither is offered.
+static_assert(!HasFees<AssetPairInfo>);
+static_assert(!HasFeesMaker<AssetPairInfo>);
+
+TEST(KrakenRestMarketResults, SystemStatusDocExamples) {
+    const auto nominal = parse_ok<SystemStatus>(R"({"error":[],"result":{"status":"online","timestamp":"2023-07-06T18:52:00Z","upcoming_maintenance":[],"emergency":[]}})");
+    EXPECT_EQ(nominal.status, "online");
+    EXPECT_TRUE(nominal.upcoming_maintenance.empty());
+    EXPECT_TRUE(nominal.emergency.empty());
+
+    const auto maintenance = parse_ok<SystemStatus>(R"({"error":[],"result":{"status":"online","timestamp":"2026-05-11T08:30:00Z","upcoming_maintenance":[{"event_id":21,"title":"Scheduled Maintenance - Website","expected_start_utc":"2026-05-11T09:00:00Z","expected_end_utc":"2026-05-11T10:00:00Z","time_to_start_s":1740,"phase":"approaching_30m","affected_services":["spot_trading"],"order_submission":"allowed","recommended_action":"reduce_activity","cancel_before_utc":"2026-05-11T08:55:00Z","source_url":"https://status.kraken.com/incidents/b7k2r9wqmn41"}],"emergency":[]}})");
+    ASSERT_EQ(maintenance.upcoming_maintenance.size(), 1u);
+    const auto& w = maintenance.upcoming_maintenance[0];
+    EXPECT_EQ(w.event_id, 21);
+    EXPECT_EQ(w.title, "Scheduled Maintenance - Website");
+    EXPECT_EQ(w.expected_end_utc, "2026-05-11T10:00:00Z");
+    EXPECT_EQ(w.time_to_start_s, 1740);
+    EXPECT_EQ(w.phase, "approaching_30m");
+    EXPECT_EQ(w.affected_services, std::vector<std::string>{"spot_trading"});
+    EXPECT_EQ(w.recommended_action, "reduce_activity");
+    EXPECT_EQ(w.cancel_before_utc, "2026-05-11T08:55:00Z");
+
+    const auto emergency = parse_ok<SystemStatus>(R"({"error":[],"result":{"status":"cancel_only","timestamp":"2026-05-08T14:28:00Z","upcoming_maintenance":[],"emergency":[{"event_id":4821,"title":"Elevated API error rates","incident_status":"identified","impact":"critical","affected_services":["spot_ws","spot_rest","spot_fix"],"started_at_utc":"2026-05-08T14:23:11Z","next_steps":[{"applies_to":["spot_trading"],"type":"expected_restart","expected_at_utc":"2026-05-08T14:30:00Z"}],"source_url":"https://stspg.io/c378t4f7rh0n"}]}})");
+    EXPECT_EQ(emergency.status, "cancel_only");
+    ASSERT_EQ(emergency.emergency.size(), 1u);
+    const auto& i = emergency.emergency[0];
+    EXPECT_EQ(i.event_id, 4821);
+    EXPECT_EQ(i.incident_status, "identified");
+    EXPECT_EQ(i.impact, "critical");
+    EXPECT_EQ(i.affected_services, (std::vector<std::string>{"spot_ws", "spot_rest", "spot_fix"}));
+    ASSERT_EQ(i.next_steps.size(), 1u);
+    EXPECT_EQ(i.next_steps[0].type, "expected_restart");
+    EXPECT_EQ(i.next_steps[0].expected_at_utc, "2026-05-08T14:30:00Z");
+}
+
+// The live answer carries neither list.
+TEST(KrakenRestMarketResults, SystemStatusLive) {
+    const auto s = parse_ok<SystemStatus>(R"({"error":[],"result":{"status":"online","timestamp":"2026-11-29T17:26:41Z"}})");
+    EXPECT_EQ(s.status, "online");
+    EXPECT_FALSE(s.timestamp.empty());
+    EXPECT_TRUE(s.upcoming_maintenance.empty());
+    EXPECT_TRUE(s.emergency.empty());
+}
+
+// margin_rate is a number in the document and a string in the answers.
+TEST(KrakenRestMarketResults, AssetsDocExampleAndLive) {
+    const auto doc = parse_ok<AssetInfoResult>(R"({"error":[],"result":{"XXBT":{"aclass":"currency","altname":"XBT","decimals":10,"display_decimals":5,"collateral_value":1,"status":"enabled"},"ZEUR":{"aclass":"currency","altname":"EUR","decimals":4,"display_decimals":2,"collateral_value":1,"status":"enabled"},"ZUSD":{"aclass":"currency","altname":"USD","decimals":4,"display_decimals":2,"collateral_value":1,"status":"enabled"}}})");
+    const auto& usd = doc.assets.at("ZUSD");
+    EXPECT_EQ(usd.collateral_value, 1.0);
+    EXPECT_EQ(usd.status, "enabled");
+    EXPECT_FALSE(usd.margin_rate.has_value());
+
+    const auto xbt = parse_ok<AssetInfoResult>(R"({"error":[],"result":{"XXBT":{"aclass":"currency","altname":"XBT","decimals":10,"display_decimals":5,"collateral_value":0.99,"status":"enabled","margin_rate":"0.01"}}})").assets.at("XXBT");
+    EXPECT_EQ(xbt.collateral_value, 0.99);
+    EXPECT_EQ(xbt.margin_rate, 0.01);
+
+    const auto tsla = parse_ok<AssetInfoResult>(R"({"error":[],"result":{"TSLAx":{"aclass":"tokenized_asset","altname":"TSLAx","decimals":8,"display_decimals":8,"collateral_value":0.8,"max_collateral_balance_usd_value":"250000","status":"enabled","margin_rate":"0.02","token_multiplier":"1"}}})").assets.at("TSLAx");
+    EXPECT_EQ(tsla.aclass, "tokenized_asset");
+    EXPECT_EQ(tsla.collateral_value, 0.8);
+    EXPECT_EQ(tsla.margin_rate, 0.02);
+    EXPECT_EQ(tsla.status, "enabled");
+}
+
+TEST(KrakenRestMarketResults, AssetPairsDocExample) {
+    const auto doc = parse_ok<AssetPairsResult>(R"({"error":[],"result":{"XETHXXBT":{"altname":"ETHXBT","wsname":"ETH/XBT","aclass_base":"currency","base":"XETH","aclass_quote":"currency","quote":"XXBT","lot":"unit","cost_decimals":6,"pair_decimals":5,"lot_decimals":8,"lot_multiplier":1,"leverage_buy":[2,3,4,5],"leverage_sell":[2,3,4,5],"fees":[],"fees_maker":[],"fee_volume_currency":"ZUSD","margin_call":80,"margin_stop":40,"ordermin":"0.01","costmin":"0.00002","tick_size":"0.00001","status":"online","long_position_limit":1100,"short_position_limit":400},"XXBTZUSD":{"altname":"XBTUSD","wsname":"XBT/USD","aclass_base":"currency","base":"XXBT","aclass_quote":"currency","quote":"ZUSD","lot":"unit","cost_decimals":5,"pair_decimals":1,"lot_decimals":8,"lot_multiplier":1,"leverage_buy":[2,3,4,5],"leverage_sell":[2,3,4,5],"fees":[],"fees_maker":[],"fee_volume_currency":"ZUSD","margin_call":80,"margin_stop":40,"ordermin":"0.0001","costmin":"0.5","tick_size":"0.1","status":"online","long_position_limit":250,"short_position_limit":200}}})");
+    const auto& eth = doc.pairs.at("XETHXXBT");
+    EXPECT_EQ(eth.aclass_base, "currency");
+    EXPECT_EQ(eth.aclass_quote, "currency");
+    EXPECT_EQ(eth.cost_decimals, 6);
+    EXPECT_EQ(eth.lot_multiplier, 1);
+    EXPECT_EQ(eth.leverage_buy, (std::vector<int>{2, 3, 4, 5}));
+    EXPECT_EQ(eth.leverage_sell, (std::vector<int>{2, 3, 4, 5}));
+    EXPECT_EQ(eth.fee_volume_currency, "ZUSD");
+    EXPECT_EQ(eth.margin_call, 80);
+    EXPECT_EQ(eth.margin_stop, 40);
+    EXPECT_EQ(eth.tick_size, 0.00001);
+    EXPECT_EQ(eth.status, "online");
+    EXPECT_EQ(eth.long_position_limit, 1100);
+    EXPECT_EQ(eth.short_position_limit, 400);
+    EXPECT_FALSE(eth.execution_venue.has_value());   // the example has none
+}
+
+// The answer to execution_venue=international,bitnomial_exchange, one pair of each; and an xStock's pair.
+TEST(KrakenRestMarketResults, AssetPairsLive) {
+    const auto venues = parse_ok<AssetPairsResult>(R"({"error":[],"result":{"AAVEUSD:BTNL":{"altname":"AAVEUSD:BTNL","wsname":"AAVE/USD:BTNL","aclass_base":"currency","base":"AAVE","aclass_quote":"currency","quote":"ZUSD","lot":"unit","cost_decimals":5,"pair_decimals":2,"lot_decimals":8,"lot_multiplier":1,"leverage_buy":[2,3,4,5],"leverage_sell":[2,3,4,5],"fees":[],"fees_maker":[],"fee_volume_currency":"ZUSD","margin_call":80,"margin_stop":40,"ordermin":"0.03","costmin":"0.5","tick_size":"0.01","status":"online","execution_venue":"bitnomial_exchange","long_position_limit":3600,"short_position_limit":2600},"XXBTZUSD":{"altname":"XBTUSD","wsname":"XBT/USD","aclass_base":"currency","base":"XXBT","aclass_quote":"currency","quote":"ZUSD","lot":"unit","cost_decimals":5,"pair_decimals":1,"lot_decimals":8,"lot_multiplier":1,"leverage_buy":[2,3,4,5,6,7,8,9,10],"leverage_sell":[2,3,4,5,6,7,8,9,10],"fees":[],"fees_maker":[],"fee_volume_currency":"ZUSD","margin_call":80,"margin_stop":40,"ordermin":"0.00006","costmin":"0.5","tick_size":"0.1","status":"online","execution_venue":"international","long_position_limit":350,"short_position_limit":250}}})");
+    ASSERT_EQ(venues.pairs.size(), 2u);
+    const auto& xbt = venues.pairs.at("XXBTZUSD");
+    EXPECT_EQ(xbt.execution_venue, "international");
+    EXPECT_EQ(xbt.leverage_buy, (std::vector<int>{2, 3, 4, 5, 6, 7, 8, 9, 10}));
+    EXPECT_EQ(xbt.tick_size, 0.1);
+    EXPECT_EQ(xbt.long_position_limit, 350);
+    EXPECT_EQ(xbt.short_position_limit, 250);
+    const auto& aave = venues.pairs.at("AAVEUSD:BTNL");
+    EXPECT_EQ(aave.execution_venue, "bitnomial_exchange");
+    EXPECT_EQ(aave.wsname, "AAVE/USD:BTNL");
+    EXPECT_EQ(aave.cost_decimals, 5);
+    EXPECT_EQ(aave.tick_size, 0.01);
+
+    const auto xstock = parse_ok<AssetPairsResult>(R"({"error":[],"result":{"TSLAxUSD":{"altname":"TSLAxUSD","wsname":"TSLAx/USD","aclass_base":"tokenized_asset","base":"TSLAx","aclass_quote":"currency","quote":"ZUSD","lot":"unit","cost_decimals":5,"pair_decimals":2,"lot_decimals":8,"lot_multiplier":1,"leverage_buy":[2,3],"leverage_sell":[2,3],"fees":[],"fees_maker":[],"fee_volume_currency":"ZUSD","margin_call":80,"margin_stop":40,"ordermin":"0.00000001","costmin":"0.5","tick_size":"0.01","status":"online","execution_venue":"international","long_position_limit":250,"short_position_limit":250}}})").pairs.at("TSLAxUSD");
+    EXPECT_EQ(xstock.aclass_base, "tokenized_asset");
+    EXPECT_EQ(xstock.aclass_quote, "currency");
+    EXPECT_EQ(xstock.wsname, "TSLAx/USD");
+}
+
+// a and b are [price, whole lot volume, lot volume], c [price, lot volume].
+TEST(KrakenRestMarketResults, TickerDocExampleAndLive) {
+    const auto t = parse_ok<TickerResult>(R"({"error":[],"result":{"XXBTZUSD":{"a":["30300.10000","1","1.000"],"b":["30300.00000","1","1.000"],"c":["30303.20000","0.00067643"],"v":["4083.67001100","4412.73601799"],"p":["30706.77771","30689.13205"],"t":[34619,38907],"l":["29868.30000","29868.30000"],"h":["31631.00000","31631.00000"],"o":"30502.80000"}}})").tickers.at("XXBTZUSD");
+    EXPECT_DOUBLE_EQ(t.ask, 30300.1);
+    EXPECT_DOUBLE_EQ(t.ask_whole_lot_volume, 1.0);
+    EXPECT_DOUBLE_EQ(t.ask_lot_volume, 1.0);
+    EXPECT_DOUBLE_EQ(t.bid, 30300.0);
+    EXPECT_DOUBLE_EQ(t.bid_whole_lot_volume, 1.0);
+    EXPECT_DOUBLE_EQ(t.bid_lot_volume, 1.0);
+    EXPECT_DOUBLE_EQ(t.last, 30303.2);
+    EXPECT_DOUBLE_EQ(t.last_lot_volume, 0.00067643);
+
+    // asset_class=tokenized_asset
+    const auto x = parse_ok<TickerResult>(R"({"error":[],"result":{"TSLAxUSD":{"a":["403.01","2","2.000"],"b":["403.00","39","39.000"],"c":["403.00","0.778200"],"v":["566.436829","576.195378"],"p":["402.65","402.58"],"t":[744,760],"l":["397.12","397.12"],"h":["403.05","403.05"],"o":"398.25"}}})").tickers.at("TSLAxUSD");
+    EXPECT_DOUBLE_EQ(x.ask, 403.01);
+    EXPECT_DOUBLE_EQ(x.ask_whole_lot_volume, 2.0);
+    EXPECT_DOUBLE_EQ(x.ask_lot_volume, 2.0);
+    EXPECT_DOUBLE_EQ(x.bid_whole_lot_volume, 39.0);
+    EXPECT_DOUBLE_EQ(x.bid_lot_volume, 39.0);
+    EXPECT_DOUBLE_EQ(x.last_lot_volume, 0.7782);
+}
+
+TEST(KrakenRestMarketResults, TradesDocExampleAndLive) {
+    const auto doc = parse_ok<RecentTradesResult>(R"({"error":[],"result":{"XXBTZUSD":[["30243.40000","0.34507674",1688669597.8277369,"b","m","",61044952],["30243.30000","0.00376960",1688669598.2804112,"s","l","",61044953],["30243.30000","0.01235716",1688669602.698379,"s","m","",61044956]],"last":"1688671969993150842"}})");
+    ASSERT_EQ(doc.trades.size(), 3u);
+    EXPECT_EQ(doc.trades[0].trade_id, 61044952);
+    EXPECT_EQ(doc.trades[2].trade_id, 61044956);
+    EXPECT_EQ(doc.last, "1688671969993150842");
+
+    // asset_class=tokenized_asset
+    const auto live = parse_ok<RecentTradesResult>(R"({"error":[],"result":{"TSLAxUSD":[["403.00","0.778200",1795973413.2934737,"s","l","",149045]],"last":"1795973413293473828"}})");
+    EXPECT_EQ(live.pair, "TSLAxUSD");
+    ASSERT_EQ(live.trades.size(), 1u);
+    EXPECT_EQ(live.trades[0].trade_id, 149045);
+    EXPECT_EQ(live.trades[0].side, exchange::kraken::Side::Sell);
+}
+
+// The example's limit is false, for no limit; its second method has no gen-address.
+TEST(KrakenRestFundingResults, DepositMethodsDocExample) {
+    const auto r = parse_ok<DepositMethodsResult>(R"({"error":[],"result":[{"method":"Bitcoin","limit":false,"fee":"0.0000000000","gen-address":true,"minimum":"0.00010000"},{"method":"Bitcoin Lightning","limit":false,"fee":"0.00000000","minimum":"0.00010000"}]})");
+    ASSERT_EQ(r.methods.size(), 2u);
+    EXPECT_EQ(r.methods[0].method, "Bitcoin");
+    EXPECT_FALSE(r.methods[0].limit.has_value());
+    EXPECT_EQ(r.methods[0].fee, "0.0000000000");
+    EXPECT_TRUE(r.methods[0].gen_address);
+    EXPECT_EQ(r.methods[0].minimum, "0.00010000");
+    EXPECT_EQ(r.methods[1].method, "Bitcoin Lightning");
+    EXPECT_FALSE(r.methods[1].gen_address);
+    EXPECT_FALSE(r.methods[1].fee_percentage.has_value());
+}
+
+TEST(KrakenRestFundingResults, DepositMethodFieldsThatNoExampleCarries) {
+    const auto m = DepositMethod::from_json(json::parse(R"({"method":"Bitcoin Lightning","limit":"1.5","fee":"0",
+        "fee-percentage":"0.1","address-setup-fee":"0.00000000","minimum":"0.00001"})"));
+    EXPECT_EQ(m.limit, "1.5");
+    EXPECT_EQ(m.fee_percentage, "0.1");
+    EXPECT_EQ(m.address_setup_fee, "0.00000000");
+    EXPECT_EQ(m.minimum, "0.00001");
+    // The document gives limit no type: a number is read as its text.
+    EXPECT_EQ(DepositMethod::from_json(json::parse(R"({"limit":2.5})")).limit, "2.5");
+}
+
+// The schema has tag; the example's last address has memo instead.
+TEST(KrakenRestFundingResults, DepositAddressesDocExample) {
+    const auto r = parse_ok<DepositAddressesResult>(R"({"error":[],"result":[{"address":"2N9fRkx5JTWXWHmXzZtvhQsufvoYRMq9ExV","expiretm":"0","new":true},{"address":"2NCpXUCEYr8ur9WXM1tAjZSem2w3aQeTcAo","expiretm":"0","new":true},{"address":"2Myd4eaAW96ojk38A2uDK4FbioCayvkEgVq","expiretm":"0"},{"address":"rLHzPsX3oXdzU2qP17kHCH2G4csZv1rAJh","expiretm":"0","new":true,"tag":"1361101127"},{"address":"krakenkraken","expiretm":"0","memo":"4150096490"}]})");
+    ASSERT_EQ(r.addresses.size(), 5u);
+    EXPECT_TRUE(r.addresses[0].new_addr);
+    EXPECT_FALSE(r.addresses[0].tag.has_value());
+    EXPECT_FALSE(r.addresses[2].new_addr);
+    EXPECT_EQ(r.addresses[3].tag, "1361101127");
+    EXPECT_FALSE(r.addresses[3].memo.has_value());
+    EXPECT_EQ(r.addresses[4].memo, "4150096490");
+    EXPECT_FALSE(r.addresses[4].tag.has_value());
 }

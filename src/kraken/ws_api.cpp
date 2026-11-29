@@ -13,6 +13,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace exchange::kraken::ws {
@@ -21,7 +22,7 @@ namespace {
 
 // The value at `key` when the object has it, and nothing otherwise.
 template<typename T>
-std::optional<T> get_optional(const json& j, const char* key) {
+std::optional<T> get_optional(const json& j, const std::string_view key) {
     const auto it = j.find(key);
     if (it == j.end()) return std::nullopt;
     return it->template get<T>();
@@ -490,10 +491,11 @@ Level3Order Level3Order::from_json(const json& j) {
 Level3Data Level3Data::from_json(const json& j) {
     Level3Data d;
     d.symbol = j.value("symbol", "");
-    const auto read_orders = [&j](const char* key, std::vector<Level3Order>& out) {
-        if (!j.contains(key)) return;
-        out.reserve(j[key].size());
-        for (const auto& item : j[key]) out.push_back(Level3Order::from_json(item));
+    const auto read_orders = [&j](const std::string_view key, std::vector<Level3Order>& out) {
+        const auto it = j.find(key);
+        if (it == j.end()) return;
+        out.reserve(it->size());
+        for (const auto& item : *it) out.push_back(Level3Order::from_json(item));
     };
     read_orders("bids", d.bids);
     read_orders("asks", d.asks);
