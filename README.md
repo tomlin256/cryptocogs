@@ -279,7 +279,7 @@ switch (exchange::kraken::ws::identify_message(j)) {
 
 Source: [tests/examples/kraken_example.cpp](tests/examples/kraken_example.cpp)
 
-Shows how the REST and WebSocket layers share types from `exchange/kraken/types.hpp` — the same `OrderParams`, `Side`, and `OrderType` enums are used for placing orders on both transports.
+Shows the REST and WebSocket layers side by side. They share the enums of `exchange/kraken/types.hpp` (`Side`, `OrderType`), and each has its own order: the REST `rest::RestOrder` has AddOrder's names and meanings (`price` and `price2`, `oflags`, `leverage`), the WebSocket `OrderParams` and `ws::AddOrderRequest` those of `add_order`.
 
 ---
 
@@ -703,11 +703,12 @@ if (resp.ok && resp.result) {
 <!-- snippet: tests/readme_snippets/kraken_rest_add_order.cpp -->
 ```cpp
 exchange::kraken::rest::AddOrderRequest req;
-req.params.order_type  = exchange::kraken::OrderType::Limit;
-req.params.side        = exchange::kraken::Side::Buy;
-req.params.symbol      = "XBTUSD";
-req.params.limit_price = exchange::TickPrice::from(26500.0, 1);  // an exact decimal, 1 place
-req.params.order_qty   = 0.001;
+req.pair            = "XBTUSD";
+req.order.ordertype = exchange::kraken::OrderType::Limit;
+req.order.type      = exchange::kraken::Side::Buy;
+req.order.volume    = exchange::TickPrice::from(0.001, 8);                // exact decimals: 8 places
+req.order.price     = exchange::kraken::rest::RestPrice::absolute(
+    exchange::TickPrice::from(26500.0, 1));                            // and 1
 
 auto resp = client.execute(req, creds);  // RestResponse<AddOrderResult>
 if (resp.ok && resp.result)

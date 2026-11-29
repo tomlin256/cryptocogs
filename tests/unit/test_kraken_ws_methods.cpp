@@ -238,11 +238,17 @@ TEST(KrakenWsBatchAdd, MatchesTheDocExample) {
     EXPECT_EQ(req.to_json(), json::parse(R"({"method":"batch_add","params":{"deadline":"2022-06-13T08:09:10.123456Z","orders":[{"limit_price":1010.1,"order_qty":0.123456789,"order_type":"limit","order_userref":1,"side":"buy"},{"limit_price":2020.2,"order_qty":0.987654321,"order_type":"limit","order_userref":2,"side":"sell","stp_type":"cancel_both"}],"symbol":"BTC/USD","token":"TxxxxxxxxxOxxxxxxxxxxKxxxxxxxExxxxxxxxN","validate":false},"req_id":1234567890})"));
 }
 
-TEST(KrakenWsBatchAdd, AnOrdersSymbolDeadlineAndValidateAreNotWritten) {
+// A batch order has no symbol, deadline or validate of its own: those are the batch's.
+template<typename T> concept HasSymbol   = requires(T o) { o.symbol; };
+template<typename T> concept HasDeadline = requires(T o) { o.deadline; };
+template<typename T> concept HasValidate = requires(T o) { o.validate; };
+static_assert(!HasSymbol<OrderParams>);
+static_assert(!HasDeadline<OrderParams>);
+static_assert(!HasValidate<OrderParams>);
+
+TEST(KrakenWsBatchAdd, AnOrderWritesNoneOfTheBatchsFields) {
     OrderParams o;
-    o.symbol   = "BTC/USD";
-    o.deadline = "2022-06-13T08:09:10.123456Z";
-    o.validate = true;
+    o.order_type = OrderType::Limit;
     const json order = o.to_json();
     EXPECT_FALSE(order.contains("symbol"));
     EXPECT_FALSE(order.contains("deadline"));

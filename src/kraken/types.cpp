@@ -167,6 +167,25 @@ TimeInForce kraken_tif_from_string(const std::string& s) {
     throw std::invalid_argument("Unknown time_in_force: " + s);
 }
 
+std::string kraken_rest_tif_to_string(TimeInForce v) {
+    switch (v) {
+        case TimeInForce::GTC: return "GTC";
+        case TimeInForce::GTD: return "GTD";
+        case TimeInForce::IOC: return "IOC";
+        case TimeInForce::FOK: return "FOK";
+    }
+    throw std::invalid_argument("Unknown TimeInForce");
+}
+
+std::string kraken_rest_stp_type_to_string(StpType v) {
+    switch (v) {
+        case StpType::CancelNewest: return "cancel-newest";
+        case StpType::CancelOldest: return "cancel-oldest";
+        case StpType::CancelBoth:   return "cancel-both";
+    }
+    throw std::invalid_argument("Unknown StpType");
+}
+
 // ── Triggers ─────────────────────────────────────────────────────────────────
 
 json Triggers::to_json() const {
@@ -238,8 +257,6 @@ OrderParams OrderParams::from_json(const json& j) {
     if (j.contains("order_type"))  p.order_type = kraken_order_type_from_string(j["order_type"].get<std::string>());
     if (j.contains("side"))        p.side       = side_from_string(j["side"].get<std::string>());
     if (j.contains("order_qty"))   p.order_qty  = j["order_qty"].get<double>();
-    if (j.contains("symbol"))      p.symbol = j["symbol"].get<std::string>();
-    else if (j.contains("pair"))   p.symbol = j["pair"].get<std::string>();
 
     if (j.contains("limit_price"))      p.limit_price      = TickPrice::from_json(j["limit_price"]);
     if (j.contains("limit_price_type")) p.limit_price_type = price_type_from_string(j["limit_price_type"].get<std::string>());
@@ -251,14 +268,12 @@ OrderParams OrderParams::from_json(const json& j) {
     if (j.contains("reduce_only"))      p.reduce_only      = j["reduce_only"].get<bool>();
     if (j.contains("effective_time"))   p.effective_time   = j["effective_time"].get<std::string>();
     if (j.contains("expire_time"))      p.expire_time      = j["expire_time"].get<std::string>();
-    if (j.contains("deadline"))         p.deadline         = j["deadline"].get<std::string>();
     if (j.contains("cl_ord_id"))        p.cl_ord_id        = j["cl_ord_id"].get<std::string>();
     if (j.contains("order_userref"))    p.order_userref    = j["order_userref"].get<int64_t>();
     if (j.contains("display_qty"))      p.display_qty      = j["display_qty"].get<double>();
     if (j.contains("fee_preference"))   p.fee_preference   = fee_preference_from_string(j["fee_preference"].get<std::string>());
     if (j.contains("stp_type"))         p.stp_type         = stp_type_from_string(j["stp_type"].get<std::string>());
     if (j.contains("cash_order_qty"))   p.cash_order_qty   = j["cash_order_qty"].get<double>();
-    if (j.contains("validate"))         p.validate         = j["validate"].get<bool>();
     if (j.contains("sender_sub_id"))    p.sender_sub_id    = j["sender_sub_id"].get<std::string>();
     return p;
 }

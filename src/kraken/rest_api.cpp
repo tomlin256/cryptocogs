@@ -9,6 +9,7 @@
 
 #include "exchange/kraken/rest_api.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -587,36 +588,121 @@ QueryLedgersResultWrapper QueryLedgersResultWrapper::from_json(const json& j) {
 
 // ── TRADING (private) ─────────────────────────────────────────────────────────
 
-void apply_order_params_to_rest(std::map<std::string, std::string>& p,
-                                const exchange::kraken::OrderParams& op) {
-    p["ordertype"] = exchange::kraken::kraken_order_type_to_string(op.order_type);
-    p["type"]      = exchange::kraken::to_string(op.side);
-    p["volume"]    = std::to_string(op.order_qty);
-    p["pair"]      = op.symbol;
+RestPrice RestPrice::absolute(TickPrice v)              { return RestPrice{v, Offset::None, false}; }
+RestPrice RestPrice::plus(TickPrice v, bool percent)    { return RestPrice{v, Offset::Plus, percent}; }
+RestPrice RestPrice::minus(TickPrice v, bool percent)   { return RestPrice{v, Offset::Minus, percent}; }
+RestPrice RestPrice::either(TickPrice v, bool percent)  { return RestPrice{v, Offset::Either, percent}; }
 
-    if (op.limit_price)   p["price"]      = op.limit_price->str();
-    if (op.time_in_force) p["timeinforce"] = exchange::kraken::kraken_tif_to_string(*op.time_in_force);
-    if (op.margin && *op.margin) p["leverage"] = "5";
-    if (op.post_only && *op.post_only) p["oflags"] = "post";
-    if (op.expire_time)   p["expiretm"]   = *op.expire_time;
-    if (op.cl_ord_id)     p["cl_ord_id"]  = *op.cl_ord_id;
-    if (op.order_userref) p["userref"]    = std::to_string(*op.order_userref);
-    if (op.display_qty)   p["displayvol"] = std::to_string(*op.display_qty);
-    if (op.validate && *op.validate) p["validate"] = "true";
-    if (op.deadline)      p["deadline"]   = *op.deadline;
-
-    if (op.triggers) p["price"] = op.triggers->price.str();
-
-    if (op.conditional) {
-        if (op.conditional->order_type)    p["close[ordertype]"] = exchange::kraken::kraken_order_type_to_string(*op.conditional->order_type);
-        if (op.conditional->limit_price)   p["close[price]"]     = op.conditional->limit_price->str();
-        if (op.conditional->trigger_price) p["close[price2]"]    = op.conditional->trigger_price->str();
+std::string RestPrice::str() const {
+    if (offset != Offset::None && value.ticks < 0)
+        throw std::invalid_argument("RestPrice: an offset takes a non-negative value; the sign is the offset's");
+    std::string out;
+    switch (offset) {
+        case Offset::None:   break;
+        case Offset::Plus:   out = "+"; break;
+        case Offset::Minus:  out = "-"; break;
+        case Offset::Either: out = "#"; break;
     }
+    out += value.str();
+    if (percent) out += '%';
+    return out;
 }
+
+std::string to_string(OrderFlag f) {
+    switch (f) {
+        case OrderFlag::Post: return "post";
+        case OrderFlag::Fcib: return "fcib";
+        case OrderFlag::Fciq: return "fciq";
+        case OrderFlag::Viqc: return "viqc";
+    }
+    throw std::invalid_argument("Unknown OrderFlag");
+}
+
+namespace {
+
+void check_order(const RestOrder& o) {
+    if (o.userref && o.cl_ord_id)
+        throw std::invalid_argument("RestOrder: set userref or cl_ord_id, not both (the endpoint: mutually exclusive)");
+    if (std::ranges::contains(o.oflags, OrderFlag::Fcib) && std::ranges::contains(o.oflags, OrderFlag::Fciq))
+        throw std::invalid_argument("RestOrder: oflags fcib and fciq exclude each other");
+}
+
+std::string join_flags(const std::vector<OrderFlag>& flags) {
+    std::string out;
+    for (const auto f : flags) {
+        if (!out.empty()) out += ',';
+        out += to_string(f);
+    }
+    return out;
+}
+
+// The fields of one order, in the form of AddOrder.
+void put_order(std::map<std::string, std::string>& p, const RestOrder& o) {
+    check_order(o);
+    p["ordertype"] = kraken_order_type_to_string(o.ordertype);
+    p["type"]      = to_string(o.type);
+    p["volume"]    = o.volume.str();
+    if (o.displayvol)              p["displayvol"]  = o.displayvol->str();
+    if (o.price)                   p["price"]       = o.price->str();
+    if (o.price2)                  p["price2"]      = o.price2->str();
+    if (o.trigger)                 p["trigger"]     = to_string(*o.trigger);
+    if (o.leverage)                p["leverage"]    = *o.leverage;
+    if (o.reduce_only.has_value()) p["reduce_only"] = form_bool(*o.reduce_only);
+    if (o.stptype)                 p["stptype"]     = kraken_rest_stp_type_to_string(*o.stptype);
+    if (!o.oflags.empty())         p["oflags"]      = join_flags(o.oflags);
+    if (o.timeinforce)             p["timeinforce"] = kraken_rest_tif_to_string(*o.timeinforce);
+    if (o.starttm)                 p["starttm"]     = *o.starttm;
+    if (o.expiretm)                p["expiretm"]    = *o.expiretm;
+    if (o.userref)                 p["userref"]     = std::to_string(*o.userref);
+    if (o.cl_ord_id)               p["cl_ord_id"]   = *o.cl_ord_id;
+}
+
+// One order of AddOrderBatch, an object of the JSON body. Its timeinforce is GTC, IOC or GTD: the batch documents no FOK.
+json order_json(const RestOrder& o) {
+    check_order(o);
+    if (o.timeinforce == TimeInForce::FOK)
+        throw std::invalid_argument("AddOrderBatchRequest: an order's timeinforce is GTC, IOC or GTD (the batch has no FOK)");
+    json j;
+    j["ordertype"] = kraken_order_type_to_string(o.ordertype);
+    j["type"]      = to_string(o.type);
+    j["volume"]    = o.volume.str();
+    if (o.displayvol)              j["displayvol"]  = o.displayvol->str();
+    if (o.price)                   j["price"]       = o.price->str();
+    if (o.price2)                  j["price2"]      = o.price2->str();
+    if (o.trigger)                 j["trigger"]     = to_string(*o.trigger);
+    if (o.leverage)                j["leverage"]    = *o.leverage;
+    if (o.reduce_only.has_value()) j["reduce_only"] = *o.reduce_only;
+    if (o.stptype)                 j["stptype"]     = kraken_rest_stp_type_to_string(*o.stptype);
+    if (!o.oflags.empty())         j["oflags"]      = join_flags(o.oflags);
+    if (o.timeinforce)             j["timeinforce"] = kraken_rest_tif_to_string(*o.timeinforce);
+    if (o.starttm)                 j["starttm"]     = *o.starttm;
+    if (o.expiretm)                j["expiretm"]    = *o.expiretm;
+    if (o.userref)                 j["userref"]     = *o.userref;
+    if (o.cl_ord_id)               j["cl_ord_id"]   = *o.cl_ord_id;
+    return j;
+}
+
+// AmendOrder takes + and - and %, but not #.
+void check_amend_price(const std::optional<RestPrice>& price, const char* name) {
+    if (price && price->offset == RestPrice::Offset::Either)
+        throw std::invalid_argument(std::string("AmendOrderRequest: ") + name + " takes + or - (and %), not #");
+}
+
+} // namespace
 
 HttpRequest AddOrderRequest::build(const KrakenCredentials& creds) const {
     std::map<std::string, std::string> p;
-    apply_order_params_to_rest(p, params);
+    p["pair"] = pair;
+    put_order(p, order);
+    if (close) {
+        p["close[ordertype]"] = kraken_order_type_to_string(close->ordertype);
+        if (close->price)  p["close[price]"]  = close->price->str();
+        if (close->price2) p["close[price2]"] = close->price2->str();
+    }
+    if (asset_class)          p["asset_class"] = to_string(*asset_class);
+    if (deadline)             p["deadline"]    = *deadline;
+    if (validate.has_value()) p["validate"]    = form_bool(*validate);
+    if (broker)               p["broker"]      = *broker;
     return make_private_request("/0/private/AddOrder", p, creds);
 }
 
@@ -632,36 +718,16 @@ AddOrderResult AddOrderResult::from_json(const json& j) {
 }
 
 HttpRequest AddOrderBatchRequest::build(const KrakenCredentials& creds) const {
-    json body = json::array();
-    for (const auto& op : orders) {
-        json o;
-        o["ordertype"] = exchange::kraken::kraken_order_type_to_string(op.order_type);
-        o["type"]      = exchange::kraken::to_string(op.side);
-        o["volume"]    = std::to_string(op.order_qty);
-        if (op.limit_price)   o["price"]     = op.limit_price->str();
-        if (op.cl_ord_id)     o["cl_ord_id"] = *op.cl_ord_id;
-        if (op.order_userref) o["userref"]   = *op.order_userref;
-        body.push_back(o);
-    }
-    uint64_t n = make_nonce();
-    std::string nonce_str = std::to_string(n);
-
-    json req_body;
-    req_body["nonce"]  = nonce_str;
-    req_body["pair"]   = pair;
-    req_body["orders"] = body;
-    if (validate) req_body["validate"] = *validate;
-    if (deadline) req_body["deadline"] = *deadline;
-
-    std::string body_str = req_body.dump();
-
-    HttpRequest r;
-    r.method = HttpRequest::Method::POST;
-    r.path   = "/0/private/AddOrderBatch";
-    r.body   = body_str;
-    r.headers["Content-Type"] = "application/json";
-    KrakenAuth{creds}.sign(r);
-    return r;
+    json body;
+    body["pair"] = pair;
+    json list = json::array();
+    for (const auto& o : orders) list.push_back(order_json(o));
+    body["orders"] = std::move(list);
+    if (asset_class)          body["asset_class"] = to_string(*asset_class);
+    if (validate.has_value()) body["validate"]    = *validate;
+    if (deadline)             body["deadline"]    = *deadline;
+    if (broker)               body["broker"]      = *broker;
+    return make_private_json_request("/0/private/AddOrderBatch", std::move(body), creds);
 }
 
 AddOrderBatchResult AddOrderBatchResult::from_json(const json& j) {
@@ -670,10 +736,13 @@ AddOrderBatchResult AddOrderBatchResult::from_json(const json& j) {
         r.orders.reserve(j["orders"].size());
         for (const auto& o : j["orders"]) {
             BatchOrderResult br;
-            if (o.contains("descr")) br.descr_order = o["descr"].value("order", "");
-            if (o.contains("txid"))  br.txids        = o["txid"].get<std::vector<std::string>>();
-            if (o.contains("error")) br.error        = o["error"].get<std::string>();
-            r.orders.push_back(br);
+            if (o.contains("descr")) {
+                br.descr_order = o["descr"].value("order", "");
+                br.descr_close = get_nullable<std::string>(o["descr"], "close");
+            }
+            br.txid  = get_nullable<std::string>(o, "txid");
+            br.error = get_nullable<std::string>(o, "error");
+            r.orders.push_back(std::move(br));
         }
     }
     return r;
@@ -683,35 +752,50 @@ HttpRequest EditOrderRequest::build(const KrakenCredentials& creds) const {
     std::map<std::string, std::string> p;
     p["txid"] = txid;
     p["pair"] = pair;
-    if (volume)      p["volume"]     = std::to_string(*volume);
-    if (price)       p["price"]      = std::to_string(*price);
-    if (price2)      p["price2"]     = std::to_string(*price2);
-    if (display_vol) p["displayvol"] = std::to_string(*display_vol);
-    if (post_only && *post_only) p["oflags"] = "post";
-    if (deadline)    p["deadline"]   = *deadline;
-    if (userref)     p["userref"]    = std::to_string(*userref);
-    if (cl_ord_id)   p["cl_ord_id"]  = *cl_ord_id;
-    if (validate && *validate) p["validate"] = "true";
+    if (volume)                      p["volume"]          = volume->str();
+    if (display_vol)                 p["displayvol"]      = display_vol->str();
+    if (price)                       p["price"]           = price->str();
+    if (price2)                      p["price2"]          = price2->str();
+    if (post_only && *post_only)     p["oflags"]          = "post";
+    if (deadline)                    p["deadline"]        = *deadline;
+    if (userref)                     p["userref"]         = std::to_string(*userref);
+    if (validate.has_value())        p["validate"]        = form_bool(*validate);
+    if (cancel_response.has_value()) p["cancel_response"] = form_bool(*cancel_response);
+    if (asset_class)                 p["asset_class"]     = to_string(*asset_class);
     return make_private_request("/0/private/EditOrder", p, creds);
 }
 
 EditOrderResult EditOrderResult::from_json(const json& j) {
     EditOrderResult r;
     if (j.contains("descr")) r.descr_order = j["descr"].value("order", "");
-    if (j.contains("txid"))  r.txids        = j["txid"].get<std::vector<std::string>>();
-    if (j.contains("originaltxid")) r.orig_txid = j["originaltxid"].get<std::string>();
+    r.txid             = get_nullable<std::string>(j, "txid");
+    r.orig_txid        = get_nullable<std::string>(j, "originaltxid");
+    r.status           = get_nullable<std::string>(j, "status");
+    r.volume           = get_decimal(j, "volume");
+    r.price            = get_decimal(j, "price");
+    r.price2           = get_decimal(j, "price2");
+    r.orders_cancelled = get_nullable<int32_t>(j, "orders_cancelled");
+    r.error_message    = get_nullable<std::string>(j, "error_message");
+    r.newuserref       = get_nullable<std::string>(j, "newuserref");
+    r.olduserref       = get_nullable<std::string>(j, "olduserref");
     return r;
 }
 
 HttpRequest AmendOrderRequest::build(const KrakenCredentials& creds) const {
+    if (!txid && !cl_ord_id)
+        throw std::invalid_argument("AmendOrderRequest: set txid or cl_ord_id (the order to amend)");
+    check_amend_price(limit_price, "limit_price");
+    check_amend_price(trigger_price, "trigger_price");
     std::map<std::string, std::string> p;
-    if (txid)          p["txid"]          = *txid;
-    if (cl_ord_id)     p["cl_ord_id"]     = *cl_ord_id;
-    if (order_qty)     p["order_qty"]     = std::to_string(*order_qty);
-    if (display_qty)   p["display_qty"]   = std::to_string(*display_qty);
-    if (limit_price)   p["limit_price"]   = std::to_string(*limit_price);
-    if (trigger_price) p["trigger_price"] = std::to_string(*trigger_price);
-    if (deadline)      p["deadline"]      = *deadline;
+    if (txid)                  p["txid"]          = *txid;
+    if (cl_ord_id)             p["cl_ord_id"]     = *cl_ord_id;
+    if (order_qty)             p["order_qty"]     = order_qty->str();
+    if (display_qty)           p["display_qty"]   = display_qty->str();
+    if (limit_price)           p["limit_price"]   = limit_price->str();
+    if (trigger_price)         p["trigger_price"] = trigger_price->str();
+    if (pair)                  p["pair"]          = *pair;
+    if (post_only.has_value()) p["post_only"]     = form_bool(*post_only);
+    if (deadline)              p["deadline"]      = *deadline;
     return make_private_request("/0/private/AmendOrder", p, creds);
 }
 
@@ -720,7 +804,12 @@ AmendOrderResult AmendOrderResult::from_json(const json& j) {
 }
 
 HttpRequest CancelOrderRequest::build(const KrakenCredentials& creds) const {
-    return make_private_request("/0/private/CancelOrder", {{"txid", txid}}, creds);
+    if (txid.has_value() == cl_ord_id.has_value())
+        throw std::invalid_argument("CancelOrderRequest: set exactly one of txid and cl_ord_id");
+    std::map<std::string, std::string> p;
+    if (txid)      p["txid"]      = *txid;
+    if (cl_ord_id) p["cl_ord_id"] = *cl_ord_id;
+    return make_private_request("/0/private/CancelOrder", p, creds);
 }
 
 CancelOrderResult CancelOrderResult::from_json(const json& j) {
@@ -732,7 +821,7 @@ HttpRequest CancelAllOrdersRequest::build(const KrakenCredentials& creds) const 
 }
 
 CancelAllResult CancelAllResult::from_json(const json& j) {
-    return { j.value("count", 0) };
+    return { j.value("count", 0), j.value("pending", false) };
 }
 
 HttpRequest CancelAllOrdersAfterRequest::build(const KrakenCredentials& creds) const {
@@ -745,20 +834,16 @@ CancelAllAfterResult CancelAllAfterResult::from_json(const json& j) {
 }
 
 HttpRequest CancelOrderBatchRequest::build(const KrakenCredentials& creds) const {
-    uint64_t n = make_nonce();
-    std::string nonce_str = std::to_string(n);
-    json req;
-    req["nonce"]  = nonce_str;
-    req["orders"] = orders;
-    std::string body_str = req.dump();
-
-    HttpRequest r;
-    r.method = HttpRequest::Method::POST;
-    r.path   = "/0/private/CancelOrderBatch";
-    r.body   = body_str;
-    r.headers["Content-Type"] = "application/json";
-    KrakenAuth{creds}.sign(r);
-    return r;
+    json body;
+    json list = json::array();
+    for (const auto& txid : orders) list.push_back({{"txid", txid}});
+    body["orders"] = std::move(list);
+    if (cl_ord_ids) {
+        json ids = json::array();
+        for (const auto& id : *cl_ord_ids) ids.push_back({{"cl_ord_id", id}});
+        body["cl_ord_ids"] = std::move(ids);
+    }
+    return make_private_json_request("/0/private/CancelOrderBatch", std::move(body), creds);
 }
 
 CancelOrderBatchResult CancelOrderBatchResult::from_json(const json& j) {

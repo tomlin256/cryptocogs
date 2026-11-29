@@ -541,14 +541,72 @@ struct QueryLedgersResultWrapper {
 };
 
 // ── TRADING (private) ─────────────────────────────────────────────────────────
+//
+// The REST order has the AddOrder names and meanings (RestOrder), not those of the WebSocket order (OrderParams): the two
+// transports name and place the same fields differently (price and price2, oflags, leverage, the time-in-force spelling).
+// Sizes and prices are exact decimals (TickPrice), never a formatted double.
 
-// Helper: serialize an OrderParams into the REST param map.
-// Defined in src/kraken/rest_api.cpp.
-void apply_order_params_to_rest(std::map<std::string, std::string>& p,
-                                const exchange::kraken::OrderParams& op);
+// A REST price: an absolute price, or an offset from a reference price. Offset: "+" adds to it and "-" subtracts from it;
+// "#" adds or subtracts by the order's direction and type; percent makes the offset a percentage ("%"). A trailing stop must
+// use one. value is the magnitude: str() throws std::invalid_argument for a negative value with an offset.
+struct RestPrice {
+    enum class Offset : std::uint8_t { None, Plus, Minus, Either };
+
+    TickPrice value{};
+    Offset    offset{Offset::None};
+    bool      percent{false};
+
+    static RestPrice absolute(TickPrice v);
+    static RestPrice plus(TickPrice v, bool percent = false);
+    static RestPrice minus(TickPrice v, bool percent = false);
+    static RestPrice either(TickPrice v, bool percent = false);
+
+    std::string str() const;
+};
+
+// The order flags of oflags, sent as a comma list. fcib and fciq exclude each other; nompp is deprecated (accepted and
+// ignored) and not offered.
+enum class OrderFlag : std::uint8_t { Post, Fcib, Fciq, Viqc };
+
+std::string to_string(OrderFlag f);   // "post", "fcib", "fciq", "viqc"
+
+// One order of AddOrder or AddOrderBatch. price is the limit price of limit and iceberg orders and the trigger price of the
+// triggered types; price2 is the limit price of stop-loss-limit, take-profit-limit and trailing-stop-limit. userref and
+// cl_ord_id exclude each other. starttm and expiretm are "0", a unix time, or "+<seconds>" from now.
+struct RestOrder {
+    OrderType  ordertype{};
+    Side       type{};
+    TickPrice  volume{};
+    std::optional<TickPrice>        displayvol;    // iceberg: the quantity shown
+    std::optional<RestPrice>        price;
+    std::optional<RestPrice>        price2;
+    std::optional<TriggerReference> trigger;
+    std::optional<std::string>      leverage;
+    std::optional<bool>             reduce_only;
+    std::optional<StpType>          stptype;
+    std::vector<OrderFlag>          oflags;
+    std::optional<TimeInForce>      timeinforce;   // written GTC, IOC, GTD, FOK; a batch order has no FOK
+    std::optional<std::string>      starttm;
+    std::optional<std::string>      expiretm;
+    std::optional<int64_t>          userref;
+    std::optional<std::string>      cl_ord_id;
+};
+
+// The conditional close order (close[ordertype], close[price], close[price2]), placed when the primary order fills.
+struct RestClose {
+    OrderType ordertype{};
+    std::optional<RestPrice> price;
+    std::optional<RestPrice> price2;
+};
 
 struct AddOrderRequest : TypedPrivateRequest<AddOrderResult> {
-    exchange::kraken::OrderParams params;
+    std::string pair;
+    RestOrder   order;
+    std::optional<RestClose>   close;
+    std::optional<AssetClass>  asset_class;   // tokenized_asset for an xStock
+    std::optional<std::string> deadline;      // RFC 3339: now + 2 s to now + 60 s
+    std::optional<bool>        validate;
+    std::optional<std::string> broker;        // the partner's IIBAN
 
     HttpRequest build(const KrakenCredentials& creds) const override;
 };
@@ -561,18 +619,23 @@ struct AddOrderResult {
     static AddOrderResult from_json(const json& j);
 };
 
+// A JSON body: the orders are objects. Up to 15 orders, all of one pair.
 struct AddOrderBatchRequest : TypedPrivateRequest<AddOrderBatchResult> {
     std::string pair;
-    std::vector<exchange::kraken::OrderParams> orders;
-    std::optional<bool>   validate;
+    std::vector<RestOrder> orders;
+    std::optional<AssetClass>  asset_class;
+    std::optional<bool>        validate;
     std::optional<std::string> deadline;
+    std::optional<std::string> broker;
 
     HttpRequest build(const KrakenCredentials& creds) const override;
 };
 
+// One order's answer: its txid is a string here (AddOrder's is a list).
 struct BatchOrderResult {
-    std::string              descr_order;
-    std::vector<std::string> txids;
+    std::string                descr_order;
+    std::optional<std::string> descr_close;
+    std::optional<std::string> txid;
     std::optional<std::string> error;
 };
 
@@ -581,37 +644,52 @@ struct AddOrderBatchResult {
     static AddOrderBatchResult from_json(const json& j);
 };
 
+// txid is the order's txid or its userref. post_only is the one flag an edit can change (oflags=post).
 struct EditOrderRequest : TypedPrivateRequest<EditOrderResult> {
     std::string txid;
     std::string pair;
-    std::optional<double>      volume;
-    std::optional<double>      price;
-    std::optional<double>      price2;
-    std::optional<double>      display_vol;
+    std::optional<TickPrice>   volume;
+    std::optional<RestPrice>   price;
+    std::optional<RestPrice>   price2;
+    std::optional<TickPrice>   display_vol;
     std::optional<bool>        post_only;
     std::optional<std::string> deadline;
     std::optional<int64_t>     userref;
-    std::optional<std::string> cl_ord_id;
     std::optional<bool>        validate;
+    std::optional<bool>        cancel_response;
+    std::optional<AssetClass>  asset_class;
 
     HttpRequest build(const KrakenCredentials& creds) const override;
 };
 
+// The new order's txid is a string. status is "ok" or "err".
 struct EditOrderResult {
-    std::string              descr_order;
-    std::vector<std::string> txids;
+    std::string                descr_order;
+    std::optional<std::string> txid;
     std::optional<std::string> orig_txid;
+    std::optional<std::string> status;
+    std::optional<double>      volume;
+    std::optional<double>      price;
+    std::optional<double>      price2;
+    std::optional<int32_t>     orders_cancelled;
+    std::optional<std::string> error_message;
+    std::optional<std::string> newuserref;
+    std::optional<std::string> olduserref;
 
     static EditOrderResult from_json(const json& j);
 };
 
+// Names its order by txid or by cl_ord_id; build() throws std::invalid_argument when neither is set. The prices may be
+// relative with + and - and %, but not with # (the endpoint lists the first three).
 struct AmendOrderRequest : TypedPrivateRequest<AmendOrderResult> {
     std::optional<std::string> txid;
     std::optional<std::string> cl_ord_id;
-    std::optional<double>      order_qty;
-    std::optional<double>      display_qty;
-    std::optional<double>      limit_price;
-    std::optional<double>      trigger_price;
+    std::optional<TickPrice>   order_qty;
+    std::optional<TickPrice>   display_qty;
+    std::optional<RestPrice>   limit_price;
+    std::optional<RestPrice>   trigger_price;
+    std::optional<std::string> pair;          // required for non-crypto pairs (xStocks)
+    std::optional<bool>        post_only;
     std::optional<std::string> deadline;
 
     HttpRequest build(const KrakenCredentials& creds) const override;
@@ -622,8 +700,10 @@ struct AmendOrderResult {
     static AmendOrderResult from_json(const json& j);
 };
 
+// Cancels one order, by txid (a txid or a userref) or by cl_ord_id; build() throws std::invalid_argument for none or both.
 struct CancelOrderRequest : TypedPrivateRequest<CancelOrderResult> {
-    std::string txid;
+    std::optional<std::string> txid;
+    std::optional<std::string> cl_ord_id;
 
     HttpRequest build(const KrakenCredentials& creds) const override;
 };
@@ -640,6 +720,7 @@ struct CancelAllOrdersRequest : TypedPrivateRequest<CancelAllResult> {
 
 struct CancelAllResult {
     int32_t count{0};
+    bool    pending{false};
     static CancelAllResult from_json(const json& j);
 };
 
@@ -655,8 +736,10 @@ struct CancelAllAfterResult {
     static CancelAllAfterResult from_json(const json& j);
 };
 
+// A JSON body: orders is sent as a list of {"txid": ...} and cl_ord_ids as a list of {"cl_ord_id": ...}; 50 at most in all.
 struct CancelOrderBatchRequest : TypedPrivateRequest<CancelOrderBatchResult> {
-    std::vector<std::string> orders;
+    std::vector<std::string>                orders;       // txids or userrefs
+    std::optional<std::vector<std::string>> cl_ord_ids;
 
     HttpRequest build(const KrakenCredentials& creds) const override;
 };

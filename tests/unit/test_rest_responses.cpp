@@ -435,3 +435,71 @@ TEST(KrakenRestAccountResults, EveryDocumentedTradePositionAndLedgerField) {
     const auto e = exchange::kraken::LedgerEntry::from_json(json::parse(R"({"amount":"1","amount_token":"100000000"})"), "L1");
     EXPECT_EQ(e.amount_token, "100000000");
 }
+
+
+// ---------------------------------------------------------------------------
+// Trading — the response examples of the endpoints in the Spot REST OpenAPI document (read 2026-11-29).
+// ---------------------------------------------------------------------------
+
+// An order's txid is a string in a batch's answer (AddOrder's is a list), and the second example's first order has a close.
+TEST(KrakenRestTradingResults, AddOrderBatchDocExamples) {
+    auto r = exchange::kraken::parse_rest_response<AddOrderBatchResult>(json::parse(R"({"error":[],"result":{"orders":[{"txid":"65LRD3-AHGRA-YAH8E5","descr":{"order":"buy 1.02010000 XBTUSD @ limit 29000.0"}},{"txid":"OK8HFF-5J2PL-XLR17S","descr":{"order":"sell 0.14000000 XBTUSD @ limit 40000.0"}}]}})"));
+    ASSERT_TRUE(r.ok);
+    ASSERT_HAS_VALUE(r.result);
+    ASSERT_EQ(r.result->orders.size(), 2u);
+    EXPECT_EQ(r.result->orders[0].txid, "65LRD3-AHGRA-YAH8E5");
+    EXPECT_EQ(r.result->orders[0].descr_order, "buy 1.02010000 XBTUSD @ limit 29000.0");
+    EXPECT_FALSE(r.result->orders[0].error.has_value());
+
+    auto with_close = exchange::kraken::parse_rest_response<AddOrderBatchResult>(json::parse(R"({"error":[],"result":{"orders":[{"txid":"O5OR23-ADFAD-Y2G61C","descr":{"order":"buy 0.80300000 XBTUSD @ limit 28300.0","close":"close position @ stop loss 27000.0 -> limit 26000.0"}},{"txid":"9K6KFS-5H3PL-XBRC7A","descr":{"order":"sell 0.10500000 XBTUSD @ limit 36000.0"}}]}})"));
+    ASSERT_HAS_VALUE(with_close.result);
+    EXPECT_EQ(with_close.result->orders[0].descr_close, "close position @ stop loss 27000.0 -> limit 26000.0");
+    EXPECT_FALSE(with_close.result->orders[1].descr_close.has_value());
+}
+
+// The new order's txid is a string.
+TEST(KrakenRestTradingResults, EditOrderDocExamples) {
+    auto plain = exchange::kraken::parse_rest_response<EditOrderResult>(json::parse(R"({"error":[],"result":{"descr":{"order":"buy 1.25000000 XBTUSD @ limit 27500.0"},"txid":"OU22CG-KLAF2-FWUDD7"}})"));
+    ASSERT_HAS_VALUE(plain.result);
+    EXPECT_EQ(plain.result->txid, "OU22CG-KLAF2-FWUDD7");
+    EXPECT_EQ(plain.result->descr_order, "buy 1.25000000 XBTUSD @ limit 27500.0");
+
+    auto full = exchange::kraken::parse_rest_response<EditOrderResult>(json::parse(R"({"error":[],"result":{"status":"ok","txid":"OFVXHJ-KPQ3B-VS7ELA","originaltxid":"OHYO67-6LP66-HMQ437","volume":"0.00030000","price":"19500.0","price2":"32500.0","orders_cancelled":1,"descr":{"order":"buy 0.00030000 XXBTZGBP @ limit 19500.0"}}})"));
+    ASSERT_HAS_VALUE(full.result);
+    const auto& e = *full.result;
+    EXPECT_EQ(e.status, "ok");
+    EXPECT_EQ(e.txid, "OFVXHJ-KPQ3B-VS7ELA");
+    EXPECT_EQ(e.orig_txid, "OHYO67-6LP66-HMQ437");
+    EXPECT_EQ(e.volume, 0.0003);
+    EXPECT_EQ(e.price, 19500.0);
+    EXPECT_EQ(e.price2, 32500.0);
+    EXPECT_EQ(e.orders_cancelled, 1);
+    EXPECT_FALSE(e.error_message.has_value());
+
+    const auto users = EditOrderResult::from_json(json::parse(R"({"txid":"O2","status":"err","error_message":"no",
+        "newuserref":"2","olduserref":"1"})"));
+    EXPECT_EQ(users.error_message, "no");
+    EXPECT_EQ(users.newuserref, "2");
+    EXPECT_EQ(users.olduserref, "1");
+}
+
+TEST(KrakenRestTradingResults, AmendCancelAllAndBatchCancelDocExamples) {
+    auto amend = exchange::kraken::parse_rest_response<AmendOrderResult>(json::parse(R"({"error":[],"result":{"amend_id":"TEZA4R-DSDGT-IJBOJK"}})"));
+    ASSERT_HAS_VALUE(amend.result);
+    EXPECT_EQ(amend.result->amend_id, "TEZA4R-DSDGT-IJBOJK");
+
+    auto all = exchange::kraken::parse_rest_response<CancelAllResult>(json::parse(R"({"error":[],"result":{"count":1}})"));
+    ASSERT_HAS_VALUE(all.result);
+    EXPECT_EQ(all.result->count, 1);
+    EXPECT_FALSE(all.result->pending);
+    EXPECT_TRUE(CancelAllResult::from_json(json::parse(R"({"count":4,"pending":true})")).pending);
+
+    auto batch = exchange::kraken::parse_rest_response<CancelOrderBatchResult>(json::parse(R"({"error":[],"result":{"count":2}})"));
+    ASSERT_HAS_VALUE(batch.result);
+    EXPECT_EQ(batch.result->count, 2);
+
+    auto after = exchange::kraken::parse_rest_response<CancelAllAfterResult>(json::parse(R"({"error":[],"result":{"currentTime":"2023-03-24T17:41:56Z","triggerTime":"2023-03-24T17:42:56Z"}})"));
+    ASSERT_HAS_VALUE(after.result);
+    EXPECT_EQ(after.result->current_time, "2023-03-24T17:41:56Z");
+    EXPECT_EQ(after.result->trigger_time, "2023-03-24T17:42:56Z");
+}

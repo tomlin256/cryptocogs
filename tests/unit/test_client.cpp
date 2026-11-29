@@ -131,11 +131,11 @@ TEST(KrakenRestClient, PrivateExecute_AddOrder) {
     });
 
     AddOrderRequest req;
-    req.params.order_type  = exchange::OrderType::Limit;
-    req.params.side        = exchange::Side::Buy;
-    req.params.symbol      = "XBTUSD";
-    req.params.order_qty   = 0.001;
-    req.params.limit_price = exchange::kraken::TickPrice::from(30000.0, 4);
+    req.pair            = "XBTUSD";
+    req.order.ordertype = exchange::OrderType::Limit;
+    req.order.type      = exchange::Side::Buy;
+    req.order.volume    = exchange::kraken::TickPrice::from(0.001, 8);
+    req.order.price     = RestPrice::absolute(exchange::kraken::TickPrice::from(30000.0, 4));
 
     auto resp = client.execute(req, dummy_creds());
     ASSERT_TRUE(resp.ok);

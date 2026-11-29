@@ -107,6 +107,11 @@ OrderType        kraken_order_type_from_string(const std::string& s);
 std::string      kraken_tif_to_string(TimeInForce v);
 TimeInForce      kraken_tif_from_string(const std::string& s);
 
+// The REST request spellings: time in force in upper case ("GTC", "IOC", "GTD", "FOK"), and self-trade prevention with
+// hyphens ("cancel-newest", "cancel-oldest", "cancel-both"; the WebSocket ones have underscores).
+std::string      kraken_rest_tif_to_string(TimeInForce v);
+std::string      kraken_rest_stp_type_to_string(StpType v);
+
 // ── TickPrice — exact decimal price representation ───────────────────────────
 //
 // TickPrice is exchange-agnostic and now lives in exchange:: (see
@@ -140,15 +145,14 @@ struct Conditional {
 
 // ── Core order parameter block ────────────────────────────────────────────────
 //
-// One order of a WebSocket batch_add (to_json), and the order of the REST AddOrderRequest and AddOrderBatchRequest. A batch
-// order does not carry symbol, deadline or validate: they are BatchAddRequest's, at the top level of the batch.
+// One order of a WebSocket batch_add. The batch's symbol, deadline and validate are BatchAddRequest's, at the top level; the
+// REST order is rest::RestOrder.
 
 struct OrderParams {
     // Required
     OrderType   order_type{OrderType::Market};
     Side        side{Side::Buy};
     double      order_qty{0.0};
-    std::string symbol;
 
     // Optional pricing
     std::optional<TickPrice> limit_price;
@@ -167,14 +171,12 @@ struct OrderParams {
     std::optional<bool>          reduce_only;
     std::optional<std::string>   effective_time;
     std::optional<std::string>   expire_time;
-    std::optional<std::string>   deadline;
     std::optional<std::string>   cl_ord_id;
     std::optional<int64_t>       order_userref;
     std::optional<double>        display_qty;
     std::optional<FeePreference> fee_preference;
     std::optional<StpType>       stp_type;
     std::optional<double>        cash_order_qty;
-    std::optional<bool>          validate;
     std::optional<std::string>   sender_sub_id;
 
     json               to_json() const;
