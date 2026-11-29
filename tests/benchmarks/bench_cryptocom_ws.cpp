@@ -16,6 +16,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using json = nlohmann::json;
@@ -103,7 +104,7 @@ BENCHMARK(BM_BookEventFromJson)->Arg(10)->Arg(50)->Arg(100)->Arg(500)->Complexit
 // test_cryptocom_ws_client.cpp's Subscribe_Ack_Push_Cancel setup otherwise
 // (ticker_channel, make_ack, push_from — local copies below, same bodies).
 
-std::string push_from(const char* fixture) { return std::string(fixture); }
+std::string push_from(const std::string_view fixture) { return std::string(fixture); }
 
 std::string make_ack(int64_t id, const std::string& subscription, const std::string& channel) {
     return json{{"id", id}, {"method", "subscribe"}, {"code", 0},

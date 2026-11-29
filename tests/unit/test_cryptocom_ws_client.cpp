@@ -28,6 +28,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace exchange::cryptocom::ws;
@@ -40,7 +41,7 @@ int64_t sent_id(const std::string& raw) { return json::parse(raw).at("id").get<i
 
 // A push update frame (id -1) for a subscription, wrapping the captured payload's
 // result (so route_key + data come straight from the live fixture).
-std::string push_from(const char* fixture) { return std::string(fixture); }
+std::string push_from(const std::string_view fixture) { return std::string(fixture); }
 
 // A success ack echoing the client-assigned id, for a given channel/subscription.
 std::string make_ack(int64_t id, const std::string& subscription, const std::string& channel) {

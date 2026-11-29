@@ -74,7 +74,7 @@ TEST(CoinbaseWsClient, TickerFrameDispatchedToTypedCallback) {
     std::optional<CoinbaseTickerEvent> got;
     client->subscribe_ticker({"BTC-USD"}, [&](CoinbaseTickerEvent e) { got = std::move(e); });
     conn->fire_open();
-    conn->inject_message(wf::TICKER_JSON);
+    conn->inject_message(std::string(wf::TICKER_JSON));
 
     ASSERT_HAS_VALUE(got);
     EXPECT_EQ(got->product_id, "BTC-USD");
@@ -96,13 +96,13 @@ TEST(CoinbaseWsClient, Level2SnapshotAndUpdateRouteToTheirCallbacks) {
                              [&](CoinbaseL2Update u)   { upd  = std::move(u); });
     conn->fire_open();
 
-    conn->inject_message(wf::SNAPSHOT_JSON);
+    conn->inject_message(std::string(wf::SNAPSHOT_JSON));
     ASSERT_HAS_VALUE(snap);
     ASSERT_EQ(snap->bids.size(), 2u);
     EXPECT_DOUBLE_EQ(snap->bids[0].price, 63210.11);
     EXPECT_DOUBLE_EQ(snap->asks[1].size, 2.1);
 
-    conn->inject_message(wf::L2UPDATE_JSON);
+    conn->inject_message(std::string(wf::L2UPDATE_JSON));
     ASSERT_HAS_VALUE(upd);
     ASSERT_EQ(upd->changes.size(), 2u);
     EXPECT_EQ(upd->changes[0].side, "buy");
@@ -137,13 +137,13 @@ TEST(CoinbaseWsClient, Level2BatchSnapshotAndUpdateRouteToTheirCallbacks) {
                                    [&](CoinbaseL2Update u)   { upd  = std::move(u); });
     conn->fire_open();
 
-    conn->inject_message(wf::SNAPSHOT_JSON);
+    conn->inject_message(std::string(wf::SNAPSHOT_JSON));
     ASSERT_HAS_VALUE(snap);
     ASSERT_EQ(snap->bids.size(), 2u);
     EXPECT_DOUBLE_EQ(snap->bids[0].price, 63210.11);
     EXPECT_DOUBLE_EQ(snap->asks[1].size, 2.1);
 
-    conn->inject_message(wf::L2UPDATE_JSON);
+    conn->inject_message(std::string(wf::L2UPDATE_JSON));
     ASSERT_HAS_VALUE(upd);
     ASSERT_EQ(upd->changes.size(), 2u);
     EXPECT_EQ(upd->changes[0].side, "buy");
@@ -158,7 +158,7 @@ TEST(CoinbaseWsClient, MatchFrameDispatched) {
     std::optional<CoinbaseMatchEvent> got;
     client->subscribe_matches({"BTC-USD"}, [&](CoinbaseMatchEvent e) { got = std::move(e); });
     conn->fire_open();
-    conn->inject_message(wf::MATCH_JSON);
+    conn->inject_message(std::string(wf::MATCH_JSON));
 
     ASSERT_HAS_VALUE(got);
     EXPECT_EQ(got->trade_id, 1040406589);
@@ -174,7 +174,7 @@ TEST(CoinbaseWsClient, HeartbeatFrameDispatched) {
     std::optional<CoinbaseHeartbeatEvent> got;
     client->subscribe_heartbeat({"BTC-USD"}, [&](CoinbaseHeartbeatEvent e) { got = std::move(e); });
     conn->fire_open();
-    conn->inject_message(wf::HEARTBEAT_JSON);
+    conn->inject_message(std::string(wf::HEARTBEAT_JSON));
 
     ASSERT_HAS_VALUE(got);
     EXPECT_EQ(got->sequence, 7100000003);
@@ -191,7 +191,7 @@ TEST(CoinbaseWsClient, SubscriptionsConfirmationObserved) {
     std::optional<json> captured;
     client->set_on_subscriptions([&](const json& j) { captured = j; });
     conn->fire_open();
-    conn->inject_message(wf::SUBSCRIPTIONS_JSON);
+    conn->inject_message(std::string(wf::SUBSCRIPTIONS_JSON));
 
     ASSERT_HAS_VALUE(captured);
     EXPECT_EQ(captured->at("type"), "subscriptions");
@@ -205,7 +205,7 @@ TEST(CoinbaseWsClient, ErrorFrameRoutedToCallbackAndErrorHandler) {
     std::optional<CoinbaseErrorEvent> err;
     client->set_on_error([&](const CoinbaseErrorEvent& e) { err = e; });
     conn->fire_open();
-    conn->inject_message(wf::ERROR_JSON);
+    conn->inject_message(std::string(wf::ERROR_JSON));
 
     ASSERT_HAS_VALUE(err);
     EXPECT_EQ(err->message, "Failed to subscribe");
@@ -257,7 +257,7 @@ TEST(CoinbaseWsClient, UserLifecycleEventsDispatched) {
                            [&](CoinbaseLifecycleEvent e) { ev = std::move(e); });
     conn->fire_open();
 
-    conn->inject_message(wf::USER_RECEIVED_JSON);
+    conn->inject_message(std::string(wf::USER_RECEIVED_JSON));
     ASSERT_HAS_VALUE(ev);
     EXPECT_EQ(ev->type, "received");
     EXPECT_EQ(ev->order_id, "d0c5a4f3-0000-4000-8000-000000000010");
@@ -265,7 +265,7 @@ TEST(CoinbaseWsClient, UserLifecycleEventsDispatched) {
     ASSERT_HAS_VALUE(ev->price);
     EXPECT_DOUBLE_EQ(*ev->price, 30000.0);
 
-    conn->inject_message(wf::USER_DONE_JSON);
+    conn->inject_message(std::string(wf::USER_DONE_JSON));
     ASSERT_HAS_VALUE(ev);
     EXPECT_EQ(ev->type, "done");
     ASSERT_HAS_VALUE(ev->reason);
@@ -283,7 +283,7 @@ TEST(CoinbaseWsClient, CancelRemovesCallbackSendsUnsubscribeAndIsIdempotent) {
     int count = 0;
     auto h = client->subscribe_ticker({"BTC-USD"}, [&](const CoinbaseTickerEvent&) { ++count; });
     conn->fire_open();                       // flushes the subscribe (sent[0])
-    conn->inject_message(wf::TICKER_JSON);
+    conn->inject_message(std::string(wf::TICKER_JSON));
     EXPECT_EQ(count, 1);
 
     h.cancel();
@@ -293,7 +293,7 @@ TEST(CoinbaseWsClient, CancelRemovesCallbackSendsUnsubscribeAndIsIdempotent) {
     EXPECT_EQ(unsub.at("channels"), json::array({"ticker"}));
     EXPECT_FALSE(h.is_active());
 
-    conn->inject_message(wf::TICKER_JSON);   // callback removed
+    conn->inject_message(std::string(wf::TICKER_JSON));   // callback removed
     EXPECT_EQ(count, 1);
 
     h.cancel();                              // idempotent — no extra unsubscribe

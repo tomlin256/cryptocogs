@@ -68,7 +68,7 @@ TEST(BinanceClient, GetAccount_SignedRoundTrip) {
             EXPECT_EQ(http.query, payload + "&signature=" + sig);
             EXPECT_TRUE(http.body.empty());
             EXPECT_EQ(http.headers.at("X-MBX-APIKEY"), kApiKey);
-            return {200, fixtures::kAccountJson};
+            return {200, std::string(fixtures::kAccountJson)};
         });
 
     auto auth = make_fixed_auth();
@@ -99,7 +99,7 @@ TEST(BinanceClient, PostNewOrder_SignedRoundTrip) {
             EXPECT_EQ(http.headers.at("Content-Type"),
                       "application/x-www-form-urlencoded");
             EXPECT_EQ(http.headers.at("X-MBX-APIKEY"), kApiKey);
-            return {200, fixtures::kNewOrderFullJson};
+            return {200, std::string(fixtures::kNewOrderFullJson)};
         });
 
     BinanceNewOrderRequest req;
@@ -132,7 +132,7 @@ TEST(BinanceClient, DeleteCancelOrder_SignedRoundTrip) {
             EXPECT_EQ(http.path, "/api/v3/order");
             EXPECT_EQ(http.query, payload + "&signature=" + sig);
             EXPECT_TRUE(http.body.empty());
-            return {200, fixtures::kCancelOrderJson};
+            return {200, std::string(fixtures::kCancelOrderJson)};
         });
 
     BinanceCancelOrderRequest req;
@@ -155,7 +155,7 @@ TEST(BinanceClient, DeleteCancelOrder_SignedRoundTrip) {
 TEST(BinanceClient, ApiErrorEnvelope_SurfacesMsg) {
     auto client = make_binance_test_client(
         [](const HttpRequest&) -> HttpResponse {
-            return {400, fixtures::kErrorJson};
+            return {400, std::string(fixtures::kErrorJson)};
         });
 
     auto auth = make_fixed_auth();
