@@ -246,3 +246,19 @@ TEST(KrakenAuth, Sign_KnownAnswers) {
                          R"({"nonce":"1616492376594","orders":[],"pair":"XBTUSD"})"),
               "dzZMVrzboYrTwmL07EwOkWy24cLDsc6KcQn/Izkj7pITZe1S9ozik9KgMXFfIaPJ3mmD3Igj6LcBps22ZfXVsQ==");
 }
+
+// A request with a query (an account_id) is signed over the path and its query, as Kraken's Go SDK signs
+// URL.RequestURI(). The answer was computed with `openssl dgst` and the system `base64`, as above, over
+// "/0/private/Balance?account_id=AA00-TEST" and SHA256("1616492376594" + "nonce=1616492376594").
+TEST(KrakenAuth, Sign_PathWithQuery_KnownAnswer) {
+    HttpRequest req;
+    req.method = HttpRequest::Method::POST;
+    req.path   = "/0/private/Balance";
+    req.query  = "account_id=AA00-TEST";
+    req.body   = "nonce=1616492376594";
+    req.headers["Content-Type"] = "application/x-www-form-urlencoded";
+    KrakenAuth{make_creds()}.sign(req);
+    EXPECT_EQ(req.headers.at("API-Sign"),
+              "waKZYdAfKGFINuBEaZyS03FnwX1LZUXcuGs5ZRPye+/ovew5gLs9QngfqB9HHmAQatJKSu9JzCiY+j38aMNKDA==");
+    EXPECT_EQ(req.path, "/0/private/Balance");   // the path is unchanged; the transport joins it to the query
+}

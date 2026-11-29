@@ -167,8 +167,11 @@ void KrakenAuth::sign(exchange::rest::HttpRequest& req) const {
                 pos, end == std::string::npos ? std::string::npos : end - pos);
         }
     }
+    // The URI path that is signed is the path and its query, as Kraken's Go SDK signs URL.RequestURI(): an account_id goes in
+    // the query of a private POST.
+    const std::string uri_path = req.query.empty() ? req.path : req.path + "?" + req.query;
     req.headers["API-Key"]  = creds_.api_key;
-    req.headers["API-Sign"] = creds_.sign(req.path, nonce_str, req.body);
+    req.headers["API-Sign"] = creds_.sign(uri_path, nonce_str, req.body);
 }
 
 } // namespace exchange::kraken::rest
