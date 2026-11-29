@@ -1,7 +1,8 @@
 # The Kraken API as documented: every typed request, response and message held to Kraken's docs, released as v3.0.0
 
 **Status:** Approved as written (2026-11-29), so D1 to D8 stand at their defaults. **Done (2026-11-29).** The milestone's eight
-issues are closed, and so is the milestone; #83, #84, #85 and #86, which the work opened outside it, are open.
+issues are closed, and so is the milestone; #83, #84, #85 and #86, which the work opened outside it, are open. Released in
+[v3.0.0](https://github.com/tomlin256/cryptocogs/releases/tag/v3.0.0) (2026-11-29).
 
 Closes [#66](https://github.com/tomlin256/cryptocogs/issues/66), [#67](https://github.com/tomlin256/cryptocogs/issues/67), and
 [#77](https://github.com/tomlin256/cryptocogs/issues/77), [#78](https://github.com/tomlin256/cryptocogs/issues/78),
@@ -778,6 +779,43 @@ leaves a pending entry in the common client) and #86 (`const char*` for read-onl
 *What differed from the plan*, over all the steps: the defects found by testing against the documents' own examples (R7), which
 the appendix had not listed, are in the records of Steps 2, 4, 5 and 6, and each is fixed; Step 7 added `LEVEL3_WS_URL`, the one
 change to code in a step of prose.
+
+### Step 9 — Release v3.0.0 (D8)
+
+*Before the notes* (`docs/dev-recipes.md`).
+- `git log v2.2.1..HEAD`: every commit since the tag is this plan's, besides `1696513`, the docs commit that marked the plans of
+  v2.2.1 released. The tag is `4ce070b`; this plan measured at `1696513`, which has the same `include/` and `src/`.
+- `git diff v2.2.1 -- include` changes only the Kraken headers. The eight issues that the release fixes are closed; #57 and
+  #69, which the v2.2.1 notes list as open, are open still, and this release does not touch them.
+- The layout: a generated program printed `sizeof` and `alignof` of each struct of the Kraken headers at `v2.2.1` (`git archive`
+  into a scratch directory) and at the bump, with Apple clang (libc++, arm64). 78 of the 130 types that both versions have
+  change size, none changes alignment, 3 are gone and 17 are new; the notes list them.
+
+*The release.*
+- `decaf29` `chore: bump version to 3.0.0`: the `project(...)` line; the README's `GIT_TAG`, its two `find_package(cryptocogs 3)`
+  lines and a sentence on moving from 2.x; the sentence of `CLAUDE.md`.
+- The gate on `decaf29`, no warning anywhere: `debug-macos-arm64` with the clang-tidy gate and the benchmarks, **856 of 856**;
+  `release-macos-arm64`, **736 of 736**; in `ubuntu-dev`, `debug-linux-arm64` with the gate and the benchmarks, **856 of 856**
+  (the bump recompiles nothing), and the `release-`, `asan-` and `tsan-linux-arm64` trees built; with GCC 15.2, the three trees
+  and a debug tree with the benchmarks, built in full.
+- The annotated tag `v3.0.0` on `decaf29`, whose message starts `v3.0.0 - The Kraken API as documented`; `gh api` shows the tag
+  object pointing at the bump.
+- The [GitHub Release](https://github.com/tomlin256/cryptocogs/releases/tag/v3.0.0), marked Latest: the migration table,
+  what was sent or read wrongly, what is added, the layout, the issues that stay open, and the gate. Its text and the tag's
+  passed `check_public_leaks.py` (exit 0) first.
+- The notes say that an AddOrderBatch order carried six of its sixteen fields (`ordertype`, `type`, `volume`, `price`,
+  `cl_ord_id`, `userref`): the message of the Step 5 commit, `53e5e6d`, says four.
+
+### Step 10 — After the push
+
+- On `decaf29`, with the options of `CLAUDE.md`, no warning in either build:
+  - `asan-macos-arm64` (`ASAN_OPTIONS=detect_stack_use_after_return=1:strict_string_checks=1`,
+    `UBSAN_OPTIONS=print_stacktrace=1`): **739 of 739**;
+  - `tsan-macos-arm64` (`TSAN_OPTIONS=second_deadlock_stack=1`), configured here for the first time: **738 of 738**.
+- CI on `main`: both workflows green for each commit of Steps 1 to 7, and for the release commit `decaf29`. On `decaf29`,
+  `CMake on a single platform` is one job of 14 steps with no annotation, and `clang-tidy` is one job of 9 steps with no annotation. The docs commits start no
+  run, and the nightly `sanitizers.yml` covers the x86_64 sanitizer trees.
+- No finding, so no issue.
 
 ### Migration from v2.2.1
 
