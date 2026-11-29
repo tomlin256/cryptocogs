@@ -524,3 +524,141 @@ Committed as `ec21b65` and pushed; #78 is closed with its comment.
   example) are not read (D2). A fixture comment says which.
 - The status structs keep the venue's strings for their enumerations (phase, impact, the services), so that a value the venue adds
   does not make the status unreadable; R4 gives no precedent for new types.
+
+### Step 3 — WebSocket trading methods (#79)
+
+*Start from green.* `ec21b65`, the Step 2 checkpoint.
+
+*The change.*
+- `CancelAllOrdersAfterRequest` and `CancelAllOrdersAfterResponse` (D6) send and read `cancel_all_orders_after`, the answer's
+  `currentTime` and `triggerTime` into the existing `current_time` and `trigger_time` (R1); `MessageKind` and
+  `identify_message()` follow.
+- `BatchCancelRequest`: `orders` (a plain member, R2) and `cl_ord_ids` (wire `cl_ord_id`); `BatchCancelResponse`: `count`,
+  `warnings`. `BatchAddResponse` reads `result` as the list; `BatchAddResult` loses `success` and `error`.
+- `CancelOrderRequest`: one `order_id`, `cl_ord_id` or `order_userref` (D4), written as a list of one, and `to_json()` refuses
+  none or two; `CancelOrderResponse`: `order_id`, `cl_ord_id`, `warnings`; `CancelOrderResult` removed. `CancelAllResponse`:
+  `warnings`.
+- `EditOrderRequest`: `order_id` and `symbol` plain members, `reduce_only`, `fee_preference`, `order_userref`, `validate`;
+  `cl_ord_id` and `new_cl_ord_id` removed, and `EditOrderResponse::cl_ord_id`.
+- `AmendOrderRequest`: `trigger_price`, `trigger_price_type`, `symbol`; `triggers` removed; `to_json()` refuses a request that
+  names no order. `AmendOrderResponse::amend_id`.
+- `kraken_tif_to_string` writes `fok` and `kraken_tif_from_string` reads it; the comment that Kraken has no fill-or-kill is gone.
+- `OrderParams::to_json()` writes neither `symbol` nor `deadline` nor `validate` (F20).
+- `kraken_example`: the dead man's switch renamed, a one-order cancel; the frames file changed in those two lines.
+
+*Tests.* `test_kraken_ws_methods` (new, 21 tests): the request examples of the pages (add_order's three, amend_order's two,
+cancel_order's with one order, cancel_all, cancel_all_orders_after, batch_add, batch_cancel, edit_order, ping), `fok`, the
+classification of the `cancel_all_orders_after` answer by `identify_message()` and `kraken_frame_descriptor()`, and the three
+refusals. In `test_ws_responses.cpp` the synthetic method fixtures are replaced by the pages' response examples (and add_order's
+error example), and nine concepts hold the removed members gone. `test_order_type.cpp` holds the lower-case spelling both ways.
+
+*Checkpoint.*
+- `debug-macos-arm64` with the gate: no warning; **782 of 782**.
+- `ubuntu-dev`: `debug-linux-arm64` with the gate, 36 objects, no warning, **782 of 782** (54.7 s with `-j6`); `release-`,
+  `asan-` and `tsan-linux-arm64` built, 36 objects each, no warning.
+- GCC 15.2: the three trees built in full, 157, 159 and 158 objects, no warning.
+- The comparison scripts: every row of the methods table reads "—".
+
+Committed as `0d36e00` and pushed; #79 is closed with its comment. Nothing was run live: every method is private.
+
+*What differed from the plan.*
+- `OrderParams` keeps its `symbol`, `deadline` and `validate` members until Step 5: the REST AddOrder reads them, and Step 5
+  replaces it with `RestOrder`. Step 3 stops the batch from writing them, which is F20.
+- `AmendOrderRequest` refuses a request that names no order ("Either order_id or cl_ord_id is required"), a refusal the plan's R6
+  did not list.
+
+### Step 4 — REST account data (#67, #80)
+
+*Start from green.* `0d36e00`, the Step 3 checkpoint.
+
+*Measured first.* The known answer for the signature over a path and its query: `openssl dgst` and the system `base64` reproduce
+`Sign_KnownAnswers`' documented `/0/private/Balance` answer exactly, and give
+`waKZYdAfKGFINuBEaZyS03FnwX1LZUXcuGs5ZRPye+/ovew5gLs9QngfqB9HHmAQatJKSu9JzCiY+j38aMNKDA==` for
+`/0/private/Balance?account_id=AA00-TEST` with the same nonce and body.
+
+*The change.*
+- `PrivateRequest::make_private_request` takes an optional `account_id`, sent as `?account_id=<encoded>`; a new
+  `make_private_json_request` sends a JSON body (the nonce a top-level string), for a parameter that is a list of objects.
+  `KrakenAuth::sign` signs `path?query` when there is a query (F12).
+- The eleven requests: the parameters of their rows; `rebase_multiplier` as a new `RebaseMultiplier`, TradesHistory's `aclass` as a
+  new `AssetClass` (both in `types.hpp`); `start` and `end` as `TimeOrId`, a `std::variant<int64_t, std::string>` (F9); the
+  Ledgers list form as `assets_by_class` (`LedgerAssetFilter`), refused beside `assets`; `ofs`, the Ledgers `aclass` and the
+  QueryLedgers `trades` removed (D1). A set bool is sent as "true" or "false" (the `trades` that was sent only when true too).
+- The results: `OrderInfo` (eleven fields; `time_in_force` read in either case), `OrderDescription::aclass`, `TradeInfo` (nine),
+  `PositionInfo::posstatus` and `class_`, `LedgerEntry::amount_token`, `TradeBalance::mfo` and `uv`, a `PageCursor` on the four
+  paged results; `userref`, `refid`, `cl_ord_id`, `sender_sub_id`, `reason`, `ml` and `count` read `null` as unset (F8, R4), and
+  `LedgersResult::count` is optional.
+- The comment at the top of `rest_api.hpp` says what its types follow (R8), and the account-data section what its requests send.
+
+*Tests.* In `test_rest_requests.cpp`, 12 more: each request with every new parameter and with none, `account_id` in the query
+and encoded, `start` and `end` as a timestamp and as an id, the Ledgers form and its JSON list form, the refusal of both; concepts
+that hold `ofs`, the Ledgers `aclass` and the QueryLedgers `trades` gone. In `test_kraken_auth.cpp`, the known answer. In
+`test_rest_responses.cpp`, 14 more: the document's example of each of the eleven endpoints parsed whole, the nulls, the cursor,
+every order, trade, position and ledger field that no example carries. In `test_order_type.cpp`, the two enums.
+
+*Checkpoint.*
+- `debug-macos-arm64` with the gate: no warning; **810 of 810**.
+- `ubuntu-dev`: `debug-linux-arm64` with the gate, 39 objects, no warning, **810 of 810** (49.1 s with `-j6`); `release-`,
+  `asan-` and `tsan-linux-arm64` built, 39 objects each, no warning.
+- GCC 15.2: the three trees built in full, 157, 159 and 158 objects, no warning.
+- The comparison scripts: the eleven account-data rows of both REST tables read "—" (Ledgers' list form shows its per-item
+  `aclass`, which is not the deprecated parameter).
+
+Committed as `f3b5ae6` and pushed; #67 and #80 are closed with their comments. Nothing was run live: every request is private.
+
+*What differed from the plan.*
+- Two defects that the appendix did not list, found by testing against the document's examples (R7): the QueryOrders example
+  has `"reason":null`, which the schema does not mark nullable and the old parser threw on; and the BalanceEx example gives the
+  amounts as numbers where the schema says strings, which `std::stod` of a string could not read. Both are read now.
+- The existing string members `closetime` (ClosedOrders) and `type` (TradesHistory, Ledgers) stay strings (R1); R3's enums are
+  for new members.
+
+### Step 5 — REST trading (#81)
+
+*Start from green.* `f3b5ae6`, the Step 4 checkpoint.
+
+*The change.*
+- The trading section of `rest_api.hpp`: `RestPrice` (`absolute`, and `plus`, `minus` and `either` with a percent form; `str()`
+  refuses an offset of a negative value), `OrderFlag` with its `to_string`, `RestOrder` (AddOrder's sixteen order fields) and
+  `RestClose`. `AddOrderRequest` has a `pair`, a `RestOrder`, a `close`, `asset_class`, `deadline`, `validate` and `broker`;
+  `AddOrderBatchRequest` a `pair` and `RestOrder`s with the batch's four, in a JSON body. `apply_order_params_to_rest` is removed
+  (D3).
+- `EditOrderRequest` and `AmendOrderRequest` take `TickPrice` sizes and `RestPrice` prices (F1), with `asset_class` and
+  `cancel_response`, and `pair` and `post_only`; the edit's `cl_ord_id` is removed (F11). `CancelOrderRequest` has an optional
+  `txid` and a `cl_ord_id`, exactly one of which is sent; `CancelOrderBatchRequest` sends its objects (F6).
+- `OrderParams` loses `symbol`, `deadline` and `validate`: it is the WebSocket batch's order, and those are the batch's.
+  `kraken_rest_tif_to_string` (GTC, GTD, IOC, FOK) and `kraken_rest_stp_type_to_string` (with hyphens) are in `types.hpp` (F7, R5).
+- The results: `BatchOrderResult` (`descr_close`, a string `txid`), `EditOrderResult` (a string `txid` and the eight fields),
+  `CancelAllResult::pending`.
+- The README's REST order block and its snippet, the README sentence that said one `OrderParams` serves both transports, the REST
+  half of `kraken_example`, and `bench_kraken_rest.cpp`.
+
+*Tests.* In `test_rest_requests.cpp`, 14 more: `RestPrice::str()` in each form; the authentication guide's order; the two
+volumes; a stop-loss-limit and a trailing stop at `+1.5%`; every field of AddOrder (`oflags=post,fciq`, `starttm` as `%2B60` in
+the body, the `close[...]` keys); upper-case FOK; each refusal; the batch's JSON body; EditOrder, AmendOrder, CancelOrder and
+CancelOrderBatch with every field. `form_fields` decodes the keys too. In `test_rest_responses.cpp`, 3 more: the document's
+examples of AddOrderBatch (two), EditOrder (two), AmendOrder, CancelAll, CancelOrderBatch and CancelAllOrdersAfter.
+`test_kraken_ws_methods.cpp` holds `symbol`, `deadline` and `validate` gone from `OrderParams` with `requires`-expressions, and
+`test_client.cpp` executes the new order.
+
+*Checkpoint.*
+- `debug-macos-arm64`: no warning; **714 of 714**; with the gate and the benchmarks, **834 of 834**, and `kraken_benchmarks` runs.
+  The benchmarks were built locally for the first time in this plan: `clang-tidy.yml` builds them, and its runs for Steps 1
+  to 3 are green.
+- `ubuntu-dev`: `debug-linux-arm64` with the gate and the benchmarks, 63 objects, no warning, **834 of 834** (51.3 s); `release-`,
+  `asan-` and `tsan-linux-arm64` built, 36 objects each, no warning.
+- GCC 15.2: the three trees, and a debug tree with the benchmarks, built in full: 157, 159, 158 and 184 objects, no warning.
+- The comparison scripts, which now read the JSON builders and `put_order`: the seven trading rows have "—" in the first two
+  columns, and the four results read every field. The third column lists, for AddOrderBatch, the sixteen fields of each order
+  object and, for CancelOrderBatch, `txid` and `cl_ord_id`: the script compares them with the top-level parameters, and each is
+  documented under `orders[]` or `cl_ord_ids[]`.
+
+Committed as `53e5e6d` and pushed; #81 is closed with its comment. Nothing was run live: every request is private.
+
+*What differed from the plan.*
+- Two parse failures that the appendix did not list, found with the document's examples (R7): an AddOrderBatch order's `txid`
+  and EditOrder's `txid` are strings, which the parsers read as lists, so both documented answers threw. `txids` is `txid` in
+  both results.
+- `OrderParams` lost `symbol`, `deadline` and `validate`, which the plan did not name: with REST orders on `RestOrder`, nothing
+  sent them.
+- `test_client.cpp` and a Step 3 test in `test_kraken_ws_methods.cpp` used the removed members, and were found by the first build.
