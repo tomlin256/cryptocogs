@@ -1,6 +1,7 @@
 # The Kraken API as documented: every typed request, response and message held to Kraken's docs, released as v3.0.0
 
-**Status:** Approved as written (2026-11-29), so D1 to D8 stand at their defaults.
+**Status:** Approved as written (2026-11-29), so D1 to D8 stand at their defaults. **Done (2026-11-29).** The milestone's eight
+issues are closed, and so is the milestone; #83, #84, #85 and #86, which the work opened outside it, are open.
 
 Closes [#66](https://github.com/tomlin256/cryptocogs/issues/66), [#67](https://github.com/tomlin256/cryptocogs/issues/67), and
 [#77](https://github.com/tomlin256/cryptocogs/issues/77), [#78](https://github.com/tomlin256/cryptocogs/issues/78),
@@ -759,6 +760,24 @@ Committed as `8de843c` and pushed; #82 is closed with its comment.
 - `ubuntu-dev`: `debug-linux-arm64` with the gate and the benchmarks, no warning, **856 of 856** (52.0 s); `release-`, `asan-`
   and `tsan-linux-arm64` built, no warning.
 - GCC 15.2: the three trees and the debug tree with the benchmarks, built in full: 157, 159, 158 and 184 objects, no warning.
+
+### Step 8 — Record, and the milestone
+
+The commits, one for each step: Step 0 `3f84946` and `e1b631f`, Step 1 `9f08a7b`, Step 2 `ec21b65`, Step 3 `0d36e00`, Step 4
+`f3b5ae6`, Step 5 `53e5e6d`, Step 6 `8de843c`, Step 7 `7f1216c`; the records of Steps 1 to 6 are `f82381c`, `b806550` and
+`ccaf065`. Each step's checkpoint is in its record: green on Apple clang with the clang-tidy gate, on GCC 13.3 with the gate in
+`ubuntu-dev`, and in the three trees of the workflows (and, from Step 5, a debug tree with the benchmarks) on GCC 15.2, with no
+warning anywhere. `debug-macos-arm64` went from 602 tests to 736, and from 746 to 856 with the gate. CI on `main`: both
+workflows green for each of the six commits of Steps 1 to 6; Step 7's runs had not finished when this was written.
+
+The milestone's eight issues (#66, #67, #77 to #82) are closed, each after a comment that says what changed and how it was
+tested; the milestone is closed with them. Four issues that the work opened outside it are open: #83 (the common client resolves
+a request with its first answer, the reason for D4), #84 (the 46 operations of D7), #85 (a request whose `to_json()` throws
+leaves a pending entry in the common client) and #86 (`const char*` for read-only text, in code older than this plan).
+
+*What differed from the plan*, over all the steps: the defects found by testing against the documents' own examples (R7), which
+the appendix had not listed, are in the records of Steps 2, 4, 5 and 6, and each is fixed; Step 7 added `LEVEL3_WS_URL`, the one
+change to code in a step of prose.
 
 ### Migration from v2.2.1
 
