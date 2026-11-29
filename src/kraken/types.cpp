@@ -65,6 +65,14 @@ FeePreference fee_preference_from_string(const std::string& s) {
     throw std::invalid_argument("Unknown FeePreference: " + s);
 }
 
+std::string kraken_ws_execution_venue_to_string(ExecutionVenue v) {
+    switch (v) {
+        case ExecutionVenue::International:     return "international";
+        case ExecutionVenue::BitnomialExchange: return "bitnomial-exchange";
+    }
+    throw std::invalid_argument("Unknown ExecutionVenue");
+}
+
 // Kraken wire format uses different strings for OrderType than common/types.hpp.
 std::string kraken_order_type_to_string(OrderType v) {
     switch (v) {

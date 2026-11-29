@@ -30,6 +30,7 @@ static_assert(std::is_same_v<std::underlying_type_t<exchange::kraken::PriceType>
 static_assert(std::is_same_v<std::underlying_type_t<exchange::kraken::TriggerReference>,  std::uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<exchange::kraken::StpType>,           std::uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<exchange::kraken::FeePreference>,     std::uint8_t>);
+static_assert(std::is_same_v<std::underlying_type_t<exchange::kraken::ExecutionVenue>,    std::uint8_t>);
 
 namespace {
 

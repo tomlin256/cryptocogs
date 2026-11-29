@@ -491,6 +491,41 @@ TEST(Cancel, SendsUnsubscribeRequest) {
     EXPECT_EQ(unsub_j["params"]["channel"], "ticker");
 }
 
+// Kraken matches an unsubscribe to its subscription by depth, interval, event trigger, venue and tokenised assets, and
+// answers "Subscription ... not Found" to one that leaves out a parameter the subscription set (measured on the public
+// endpoint, 2026-11-29). cancel() sends what the subscription was made with. The requests are moved into subscribe_async
+// for GCC 15's false -Wmaybe-uninitialized under ThreadSanitizer (docs/dev-recipes.md).
+TEST(Cancel, UnsubscribeCarriesTheParametersOfTheSubscription) {
+    auto [client, conn] = make_test_client();
+
+    exchange::kraken::ws::BookSubscribeRequest book;
+    book.symbols = std::vector<std::string>{"BTC/USD"};
+    book.depth   = 25;
+    auto book_fut = client->subscribe_async(std::move(book), [](const exchange::kraken::ws::BookMessage&) {});
+    conn->inject_message(make_subscribe_ack(json::parse(conn->sent().back())["req_id"].get<int64_t>(), true, "book"));
+    auto [book_ack, book_handle] = book_fut.get();
+    ASSERT_TRUE(book_ack.ok);
+
+    exchange::kraken::ws::InstrumentSubscribeRequest instrument;
+    instrument.execution_venue          = exchange::kraken::ExecutionVenue::BitnomialExchange;
+    instrument.include_tokenized_assets = true;
+    auto instrument_fut =
+        client->subscribe_async(std::move(instrument), [](const exchange::kraken::ws::InstrumentMessage&) {});
+    conn->inject_message(
+        make_subscribe_ack(json::parse(conn->sent().back())["req_id"].get<int64_t>(), true, "instrument"));
+    auto [instrument_ack, instrument_handle] = instrument_fut.get();
+    ASSERT_TRUE(instrument_ack.ok);
+
+    book_handle.cancel();
+    EXPECT_EQ(json::parse(conn->sent().back()),
+              json::parse(R"({"method":"unsubscribe","params":{"channel":"book","symbol":["BTC/USD"],"depth":25}})"));
+
+    instrument_handle.cancel();
+    EXPECT_EQ(json::parse(conn->sent().back()),
+              json::parse(R"({"method":"unsubscribe","params":{"channel":"instrument","include_tokenized_assets":true,
+                              "execution_venue":"bitnomial-exchange"}})"));
+}
+
 TEST(Cancel, IsIdempotent) {
     auto [client, conn] = make_test_client();
 

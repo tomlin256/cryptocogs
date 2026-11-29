@@ -267,11 +267,12 @@ int main(int argc, char* argv[]) {
 
         // Private channels (token required)
         {
+            // Open orders and the last 50 fills in the snapshot (executions has snap_orders and snap_trades, not snapshot).
             ws::SubscribeRequest sub;
-            sub.channel         = ws::SubscribeChannel::Executions;
-            sub.snapshot        = true;
-            sub.snapshot_trades = true;
-            sub.token           = ws_creds.token;
+            sub.channel     = ws::SubscribeChannel::Executions;
+            sub.snap_orders = true;
+            sub.snap_trades = true;
+            sub.token       = ws_creds.token;
             ws_send(sub.to_json(), ws_creds);
         }
 

@@ -7,11 +7,9 @@
 // full license information.
 // =============================================================================
 //
-// What the Kraken WebSocket requests that hold an enum are before any field is set (plan clear-clang-tidy-findings, #46).
-// AddOrderRequest, SubscribeRequest and UnsubscribeRequest give each enum member a default initialiser, so a bare request
-// is defined (the first enumerator) and serialises to a definite frame. Those members used to have none, and a bare
-// request's to_json() read an indeterminate value. Also pins the underlying type of the two enums that ws_api.hpp declares
-// (plan clear-clang-tidy-findings D1).
+// What the Kraken WebSocket requests that hold an enum are before any field is set. AddOrderRequest, SubscribeRequest and
+// UnsubscribeRequest give each enum member a default initialiser, so a bare request is defined (the first enumerator) and
+// serialises to a definite frame. Also pins the underlying type of the enums that ws_api.hpp declares.
 
 #include "exchange/kraken/ws_api.hpp"
 
@@ -28,6 +26,8 @@ using exchange::Side;
 // order-entry structs (#38).
 static_assert(std::is_same_v<std::underlying_type_t<SubscribeChannel>, std::uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<MessageKind>, std::uint8_t>);
+static_assert(std::is_same_v<std::underlying_type_t<EventTrigger>, std::uint8_t>);
+static_assert(std::is_same_v<std::underlying_type_t<UserScope>, std::uint8_t>);
 
 // Each request below is declared const, which is the compile-time half of the check: a const object of class type cannot be
 // default-initialised unless every one of its members has an initialiser or a constructor of its own, so these tests stop
@@ -61,6 +61,9 @@ TEST(KrakenWsApiDefaults, BareSubscribeRequestIsDefined) {
     EXPECT_FALSE(req.symbols.has_value());
     EXPECT_FALSE(req.token.has_value());
     EXPECT_FALSE(req.depth.has_value());
+    EXPECT_FALSE(req.event_trigger.has_value());
+    EXPECT_FALSE(req.execution_venue.has_value());
+    EXPECT_FALSE(req.users.has_value());
 
     EXPECT_EQ(req.to_json(),
               json::parse(R"({"method":"subscribe","req_id":0,"params":{"channel":"ticker"}})"));
@@ -72,6 +75,8 @@ TEST(KrakenWsApiDefaults, BareUnsubscribeRequestIsDefined) {
     EXPECT_EQ(req.channel, SubscribeChannel::Ticker);
     EXPECT_FALSE(req.symbols.has_value());
     EXPECT_FALSE(req.token.has_value());
+    EXPECT_FALSE(req.event_trigger.has_value());
+    EXPECT_FALSE(req.execution_venue.has_value());
     EXPECT_FALSE(req.req_id.has_value());
 
     // No req_id in the frame: it is optional here, and unset.
