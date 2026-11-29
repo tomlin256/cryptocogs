@@ -69,9 +69,10 @@ void run_ticker(const std::string& product) {
     client->disconnect();
 }
 
+// The book through level2_batch, the public channel: Coinbase refuses an unsigned subscription to level2 itself.
 void run_level2(const std::string& product) {
     auto client = make_client();
-    auto handle = client->subscribe_level2(
+    auto handle = client->subscribe_level2_batch(
         {product},
         [](const CoinbaseL2Snapshot& s) {
             spdlog::info("[snapshot] {} bids={} asks={}", s.product_id,

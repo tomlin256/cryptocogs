@@ -17,8 +17,10 @@
 //
 // The canonical enums (Side, OrderType, TimeInForce, OrderStatus) live in
 // exchange/common/types.hpp and are re-exported here. Coinbase's wire formats
-// are lowercase ("buy", "limit", "GTC"), so — per the binance_*/kraken_*
-// precedent — Coinbase keeps its own converter pair per enum.
+// are its own (side and type lowercase, "buy" and "limit"; time in force
+// uppercase, "GTC"), so — per the binance_*/kraken_* precedent — Coinbase keeps
+// its own converters: a to/from pair for Side, OrderType and TimeInForce, and
+// from_string alone for OrderStatus, which a request never sends.
 //
 // Conversion policy (mirrors plan step-6-binance-rest-private decision 3 — "enum where the wire↔enum
 // mapping is total, raw string otherwise"):
