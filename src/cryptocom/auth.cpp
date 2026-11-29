@@ -16,6 +16,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // OpenSSL headers — required for HMAC-SHA256.
@@ -40,7 +41,7 @@ std::string hmac_sha256(const std::string& key, const std::string& data) {
 }
 
 std::string to_hex(const std::string& bytes) {
-    static const char* digits = "0123456789abcdef";
+    constexpr std::string_view digits = "0123456789abcdef";
     std::string out;
     out.reserve(bytes.size() * 2);
     for (unsigned char c : bytes) {

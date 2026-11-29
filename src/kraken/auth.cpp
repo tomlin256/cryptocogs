@@ -18,6 +18,7 @@
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 
 // OpenSSL headers — required for sign().
 #include <openssl/evp.h>
@@ -56,7 +57,7 @@ std::string base64_decode(const std::string& in) {
 }
 
 std::string base64_encode(const unsigned char* data, size_t len) {
-    static const char* chars =
+    constexpr std::string_view chars =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
     out.reserve(((len + 2) / 3) * 4);

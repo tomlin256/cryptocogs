@@ -10,6 +10,7 @@
 #include "exchange/coinbase/rest_api.hpp"
 
 #include <string>
+#include <string_view>
 
 namespace exchange::coinbase::rest {
 
@@ -22,7 +23,7 @@ void add_param(std::string& q, const std::string& key, const std::string& value)
 }
 
 // Parse a Coinbase string-encoded number ("1.5") with a default for absent keys.
-double num(const json& j, const char* key) {
+double num(const json& j, const std::string_view key) {
     return std::stod(j.value(key, std::string{"0"}));
 }
 

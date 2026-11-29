@@ -10,6 +10,7 @@
 #include "exchange/cryptocom/rest_api.hpp"
 
 #include <string>
+#include <string_view>
 
 namespace exchange::cryptocom::rest {
 
@@ -17,7 +18,7 @@ namespace {
 
 // Crypto.com sends monetary/size fields as JSON strings; tolerate a raw number
 // too. Absent/null → 0.
-double sd(const json& j, const char* key) {
+double sd(const json& j, const std::string_view key) {
     if (!j.contains(key) || j.at(key).is_null()) return 0.0;
     const auto& v = j.at(key);
     if (v.is_string()) return std::stod(v.get<std::string>());
@@ -25,23 +26,23 @@ double sd(const json& j, const char* key) {
     return 0.0;
 }
 
-int64_t num_i64(const json& j, const char* key) {
+int64_t num_i64(const json& j, const std::string_view key) {
     if (j.contains(key) && j.at(key).is_number()) return j.at(key).get<int64_t>();
     return 0;
 }
 
-int num_int(const json& j, const char* key) {
+int num_int(const json& j, const std::string_view key) {
     if (j.contains(key) && j.at(key).is_number()) return j.at(key).get<int>();
     return 0;
 }
 
-std::string str_field(const json& j, const char* key) {
+std::string str_field(const json& j, const std::string_view key) {
     if (j.contains(key) && j.at(key).is_string()) return j.at(key).get<std::string>();
     return {};
 }
 
-std::string endpoint(const char* method) {
-    return std::string(API_PREFIX) + method;
+std::string endpoint(const std::string_view method) {
+    return std::string(API_PREFIX).append(method);
 }
 
 } // namespace
