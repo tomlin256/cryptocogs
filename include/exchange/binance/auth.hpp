@@ -65,7 +65,7 @@ struct BinanceCredentials {
 //
 // BinanceAuth wraps BinanceCredentials and implements IRestAuth::sign().
 //
-// Signing differences from Kraken (Option 2 pattern — see Step 3 notes in the plan):
+// Signing differences from Kraken (plan multi-exchange-abstraction, Steps 3 and 4):
 //   Digest      : HMAC-SHA256  (Kraken uses HMAC-SHA512)
 //   Signed payload: query_string + body (already URL-encoded, raw concatenation)
 //   Output encoding: lowercase hex  (Kraken uses base64)
