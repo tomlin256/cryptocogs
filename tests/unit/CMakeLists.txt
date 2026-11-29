@@ -91,6 +91,11 @@ if(CRYPTOCOGS_BUILD_KRAKEN)
     target_link_libraries(test_kraken_ws_subscriptions kraken GTest::gtest_main)
     gtest_discover_tests(test_kraken_ws_subscriptions)
 
+    # The frame of each trading method, against the request examples of its page, and the requests the pages forbid
+    add_executable(test_kraken_ws_methods test_kraken_ws_methods.cpp)
+    target_link_libraries(test_kraken_ws_methods kraken GTest::gtest_main)
+    gtest_discover_tests(test_kraken_ws_methods)
+
     # OrderType to_string/from_string unit tests (generic vs. Kraken wire format)
     add_executable(test_order_type test_order_type.cpp)
     target_link_libraries(test_order_type kraken GTest::gtest_main)

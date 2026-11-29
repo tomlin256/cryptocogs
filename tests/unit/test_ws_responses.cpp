@@ -29,6 +29,13 @@ namespace {
 
 // Members whose wire name Kraken deprecates or does not document: the types do not offer them.
 template<typename T> concept HasTimestamp = requires(T v) { v.timestamp; };
+template<typename T> concept HasClOrdId = requires(T v) { v.cl_ord_id; };
+template<typename T> concept HasNewClOrdId = requires(T v) { v.new_cl_ord_id; };
+template<typename T> concept HasTriggers = requires(T v) { v.triggers; };
+template<typename T> concept HasOrderIds = requires(T v) { v.order_ids; };
+template<typename T> concept HasOrdersCancelled = requires(T v) { v.orders_cancelled; };
+template<typename T> concept HasSuccess = requires(T v) { v.success; };
+template<typename T> concept HasError = requires(T v) { v.error; };
 template<typename T> concept HasLeavesQty = requires(T v) { v.leaves_qty; };
 template<typename T> concept HasHoldTrade = requires(T v) { v.hold_trade; };
 
@@ -37,6 +44,15 @@ template<typename T> concept HasHoldTrade = requires(T v) { v.hold_trade; };
 static_assert(!HasTimestamp<exchange::kraken::ws::OHLCData>);       // deprecated: "use interval_begin"
 static_assert(!HasLeavesQty<exchange::kraken::ws::ExecutionData>);  // not on the executions page
 static_assert(!HasHoldTrade<exchange::kraken::ws::BalanceData>);    // not on the balances page
+static_assert(!HasClOrdId<exchange::kraken::ws::EditOrderRequest>);            // edit_order has no cl_ord_id
+static_assert(!HasNewClOrdId<exchange::kraken::ws::EditOrderRequest>);         // nor new_cl_ord_id
+static_assert(!HasClOrdId<exchange::kraken::ws::EditOrderResponse>);
+static_assert(!HasTriggers<exchange::kraken::ws::AmendOrderRequest>);          // amend_order: trigger_price, trigger_price_type
+static_assert(!HasOrderIds<exchange::kraken::ws::BatchCancelRequest>);         // batch_cancel: orders
+static_assert(!HasOrdersCancelled<exchange::kraken::ws::BatchCancelResponse>); // its answer: count
+static_assert(!HasOrdersCancelled<exchange::kraken::ws::CancelOrderResponse>); // one result per answer
+static_assert(!HasSuccess<exchange::kraken::ws::BatchAddResult>);   // not fields of a batch order's result
+static_assert(!HasError<exchange::kraken::ws::BatchAddResult>);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // identify_message — one test per MessageKind covered by the sample constants
@@ -122,9 +138,9 @@ TEST(IdentifyMessage, CancelAllResponse) {
               exchange::kraken::ws::MessageKind::CancelAllResponse);
 }
 
-TEST(IdentifyMessage, CancelOnDisconnectResponse) {
-    EXPECT_EQ(exchange::kraken::ws::identify_message(json::parse(kCancelOnDisconnectResponseJson)),
-              exchange::kraken::ws::MessageKind::CancelOnDisconnectResponse);
+TEST(IdentifyMessage, CancelAllOrdersAfterResponse) {
+    EXPECT_EQ(exchange::kraken::ws::identify_message(json::parse(kCancelAllOrdersAfterResponseJson)),
+              exchange::kraken::ws::MessageKind::CancelAllOrdersAfterResponse);
 }
 
 TEST(IdentifyMessage, BatchAddResponse) {
@@ -632,7 +648,7 @@ TEST(ParsePongMessage, FieldsFromSampleJson) {
     auto m = exchange::kraken::ws::PongMessage::from_json(json::parse(kPongJson));
     EXPECT_EQ(m.method, "pong");
     ASSERT_HAS_VALUE(m.req_id);
-    EXPECT_EQ(m.req_id.value(), 42);
+    EXPECT_EQ(m.req_id.value(), 101);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -643,14 +659,18 @@ TEST(ParseAddOrderResponse, FieldsFromSampleJson) {
     auto r = exchange::kraken::ws::AddOrderResponse::from_json(json::parse(kAddOrderResponseJson));
     EXPECT_EQ(r.method, "add_order");
     EXPECT_TRUE(r.success);
-    ASSERT_HAS_VALUE(r.req_id);
-    EXPECT_EQ(r.req_id.value(), 2);
-    ASSERT_HAS_VALUE(r.order_id);
-    EXPECT_EQ(r.order_id.value(), "ORDER-001");
-    ASSERT_HAS_VALUE(r.cl_ord_id);
-    EXPECT_EQ(r.cl_ord_id.value(), "my-order-1");
-    ASSERT_HAS_VALUE(r.order_userref);
-    EXPECT_EQ(r.order_userref.value(), 12345);
+    EXPECT_EQ(r.req_id, 123456789);
+    EXPECT_EQ(r.order_id, "AA5JGQ-SBMRC-SCJ7J7");
+    EXPECT_EQ(r.order_userref, 100054);
+    EXPECT_FALSE(r.cl_ord_id.has_value());
+    EXPECT_EQ(r.time_in, "2023-09-21T14:15:07.197274Z");
+}
+
+TEST(ParseAddOrderResponse, DocError) {
+    const auto r = exchange::kraken::ws::AddOrderResponse::from_json(json::parse(kAddOrderErrorResponseJson));
+    EXPECT_FALSE(r.success);
+    EXPECT_EQ(r.error, "EOrder:Insufficient funds");
+    EXPECT_FALSE(r.order_id.has_value());
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -661,12 +681,9 @@ TEST(ParseAmendOrderResponse, FieldsFromSampleJson) {
     auto r = exchange::kraken::ws::AmendOrderResponse::from_json(json::parse(kAmendOrderResponseJson));
     EXPECT_EQ(r.method, "amend_order");
     EXPECT_TRUE(r.success);
-    ASSERT_HAS_VALUE(r.req_id);
-    EXPECT_EQ(r.req_id.value(), 3);
-    ASSERT_HAS_VALUE(r.order_id);
-    EXPECT_EQ(r.order_id.value(), "ORDER-001");
-    ASSERT_HAS_VALUE(r.cl_ord_id);
-    EXPECT_EQ(r.cl_ord_id.value(), "my-order-1");
+    EXPECT_EQ(r.amend_id, "TTW6PD-RC36L-ZZSWNU");
+    EXPECT_EQ(r.cl_ord_id, "2c6be801-1f53-4f79-a0bb-4ea1c95dfae9");
+    EXPECT_FALSE(r.order_id.has_value());
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -677,12 +694,10 @@ TEST(ParseCancelOrderResponse, FieldsFromSampleJson) {
     auto r = exchange::kraken::ws::CancelOrderResponse::from_json(json::parse(kCancelOrderResponseJson));
     EXPECT_EQ(r.method, "cancel_order");
     EXPECT_TRUE(r.success);
-    ASSERT_HAS_VALUE(r.req_id);
-    EXPECT_EQ(r.req_id.value(), 4);
-    ASSERT_HAS_VALUE(r.orders_cancelled);
-    ASSERT_EQ(r.orders_cancelled->size(), 1u);
-    EXPECT_EQ((*r.orders_cancelled)[0].order_id, "ORDER-001");
-    EXPECT_TRUE((*r.orders_cancelled)[0].success);
+    EXPECT_EQ(r.req_id, 123456789);
+    EXPECT_EQ(r.order_id, "OLUMT4-UTEGU-ZYM7E9");
+    EXPECT_FALSE(r.cl_ord_id.has_value());
+    EXPECT_FALSE(r.warnings.has_value());
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -693,27 +708,21 @@ TEST(ParseCancelAllResponse, FieldsFromSampleJson) {
     auto r = exchange::kraken::ws::CancelAllResponse::from_json(json::parse(kCancelAllResponseJson));
     EXPECT_EQ(r.method, "cancel_all");
     EXPECT_TRUE(r.success);
-    ASSERT_HAS_VALUE(r.req_id);
-    EXPECT_EQ(r.req_id.value(), 5);
-    ASSERT_HAS_VALUE(r.count);
-    EXPECT_EQ(r.count.value(), 3);
+    EXPECT_EQ(r.req_id, 1234567890);
+    EXPECT_EQ(r.count, 1);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CancelOnDisconnectResponse
+// CancelAllOrdersAfterResponse
 // ─────────────────────────────────────────────────────────────────────────────
 
-TEST(ParseCancelOnDisconnectResponse, FieldsFromSampleJson) {
-    auto r = exchange::kraken::ws::CancelOnDisconnectResponse::from_json(
-        json::parse(kCancelOnDisconnectResponseJson));
-    EXPECT_EQ(r.method, "cancel_after");
+TEST(ParseCancelAllOrdersAfterResponse, FieldsFromSampleJson) {
+    auto r = exchange::kraken::ws::CancelAllOrdersAfterResponse::from_json(json::parse(kCancelAllOrdersAfterResponseJson));
+    EXPECT_EQ(r.method, "cancel_all_orders_after");
     EXPECT_TRUE(r.success);
-    ASSERT_HAS_VALUE(r.req_id);
-    EXPECT_EQ(r.req_id.value(), 6);
-    ASSERT_HAS_VALUE(r.current_time);
-    EXPECT_EQ(r.current_time.value(), "2026-03-15T12:00:00.000Z");
-    ASSERT_HAS_VALUE(r.trigger_time);
-    EXPECT_EQ(r.trigger_time.value(), "2026-03-15T12:01:00.000Z");
+    EXPECT_EQ(r.req_id, 1234567890);
+    EXPECT_EQ(r.current_time, "2023-09-21T15:49:29Z");
+    EXPECT_EQ(r.trigger_time, "2023-09-21T15:51:09Z");
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -724,17 +733,14 @@ TEST(ParseBatchAddResponse, FieldsFromSampleJson) {
     auto r = exchange::kraken::ws::BatchAddResponse::from_json(json::parse(kBatchAddResponseJson));
     EXPECT_EQ(r.method, "batch_add");
     EXPECT_TRUE(r.success);
-    ASSERT_HAS_VALUE(r.req_id);
-    EXPECT_EQ(r.req_id.value(), 7);
+    EXPECT_EQ(r.req_id, 1234567890);
     ASSERT_HAS_VALUE(r.orders);
     ASSERT_EQ(r.orders->size(), 2u);
-    const auto& first = (*r.orders)[0];
-    EXPECT_EQ(first.order_id, "ORDER-A");
-    EXPECT_TRUE(first.success);
-    ASSERT_HAS_VALUE(first.cl_ord_id);
-    EXPECT_EQ(first.cl_ord_id.value(), "batch-1");
-    EXPECT_EQ((*r.orders)[1].order_id, "ORDER-B");
-    EXPECT_TRUE((*r.orders)[1].success);
+    EXPECT_EQ((*r.orders)[0].order_id, "ORDERX-IDXXX-XXXXX1");
+    EXPECT_EQ((*r.orders)[0].order_userref, 1);
+    EXPECT_FALSE((*r.orders)[0].cl_ord_id.has_value());
+    EXPECT_EQ((*r.orders)[1].order_id, "ORDERX-IDXXX-XXXXX2");
+    EXPECT_EQ((*r.orders)[1].order_userref, 2);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -745,10 +751,8 @@ TEST(ParseBatchCancelResponse, FieldsFromSampleJson) {
     auto r = exchange::kraken::ws::BatchCancelResponse::from_json(json::parse(kBatchCancelResponseJson));
     EXPECT_EQ(r.method, "batch_cancel");
     EXPECT_TRUE(r.success);
-    ASSERT_HAS_VALUE(r.req_id);
-    EXPECT_EQ(r.req_id.value(), 8);
-    ASSERT_HAS_VALUE(r.orders_cancelled);
-    EXPECT_EQ(r.orders_cancelled.value(), 2);
+    EXPECT_EQ(r.req_id, 1234567890);
+    EXPECT_EQ(r.count, 3);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -759,12 +763,7 @@ TEST(ParseEditOrderResponse, FieldsFromSampleJson) {
     auto r = exchange::kraken::ws::EditOrderResponse::from_json(json::parse(kEditOrderResponseJson));
     EXPECT_EQ(r.method, "edit_order");
     EXPECT_TRUE(r.success);
-    ASSERT_HAS_VALUE(r.req_id);
-    EXPECT_EQ(r.req_id.value(), 9);
-    ASSERT_HAS_VALUE(r.order_id);
-    EXPECT_EQ(r.order_id.value(), "ORDER-002");
-    ASSERT_HAS_VALUE(r.original_order_id);
-    EXPECT_EQ(r.original_order_id.value(), "ORDER-001");
-    ASSERT_HAS_VALUE(r.cl_ord_id);
-    EXPECT_EQ(r.cl_ord_id.value(), "edit-1");
+    EXPECT_EQ(r.req_id, 1234567890);
+    EXPECT_EQ(r.order_id, "ORDERX-IDXXX-XXXXX2");
+    EXPECT_EQ(r.original_order_id, "ORDERX-IDXXX-XXXXX1");
 }

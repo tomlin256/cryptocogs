@@ -83,6 +83,7 @@ std::string      kraken_ws_execution_venue_to_string(ExecutionVenue v);
 std::string      kraken_order_type_to_string(OrderType v);
 OrderType        kraken_order_type_from_string(const std::string& s);
 
+// The lower-case spelling, which WebSocket requests and REST orders use: "gtc", "gtd", "ioc", "fok".
 std::string      kraken_tif_to_string(TimeInForce v);
 TimeInForce      kraken_tif_from_string(const std::string& s);
 
@@ -118,6 +119,9 @@ struct Conditional {
 };
 
 // ── Core order parameter block ────────────────────────────────────────────────
+//
+// One order of a WebSocket batch_add (to_json), and the order of the REST AddOrderRequest and AddOrderBatchRequest. A batch
+// order does not carry symbol, deadline or validate: they are BatchAddRequest's, at the top level of the batch.
 
 struct OrderParams {
     // Required

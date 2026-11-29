@@ -123,10 +123,7 @@ std::string kraken_tif_to_string(TimeInForce v) {
         case TimeInForce::GTC: return "gtc";
         case TimeInForce::GTD: return "gtd";
         case TimeInForce::IOC: return "ioc";
-        case TimeInForce::FOK:
-            // Canonical value with no Kraken wire format — Kraken's Spot API
-            // has no fill-or-kill time-in-force.
-            throw std::invalid_argument("Kraken does not support FOK time-in-force");
+        case TimeInForce::FOK: return "fok";   // add_order: "Available for limit orders only"
     }
     throw std::invalid_argument("Unknown TimeInForce");
 }
@@ -135,6 +132,7 @@ TimeInForce kraken_tif_from_string(const std::string& s) {
     if (s == "gtc") return TimeInForce::GTC;
     if (s == "gtd") return TimeInForce::GTD;
     if (s == "ioc") return TimeInForce::IOC;
+    if (s == "fok") return TimeInForce::FOK;
     throw std::invalid_argument("Unknown time_in_force: " + s);
 }
 
@@ -183,7 +181,6 @@ json OrderParams::to_json() const {
     j["order_type"] = kraken_order_type_to_string(order_type);
     j["side"]       = to_string(side);
     j["order_qty"]  = order_qty;
-    j["symbol"]     = symbol;
 
     if (limit_price)      j["limit_price"]      = limit_price->to_json();
     if (limit_price_type) j["limit_price_type"] = to_string(*limit_price_type);
@@ -195,14 +192,12 @@ json OrderParams::to_json() const {
     if (reduce_only)      j["reduce_only"]      = *reduce_only;
     if (effective_time)   j["effective_time"]   = *effective_time;
     if (expire_time)      j["expire_time"]      = *expire_time;
-    if (deadline)         j["deadline"]         = *deadline;
     if (cl_ord_id)        j["cl_ord_id"]        = *cl_ord_id;
     if (order_userref)    j["order_userref"]    = *order_userref;
     if (display_qty)      j["display_qty"]      = *display_qty;
     if (fee_preference)   j["fee_preference"]   = to_string(*fee_preference);
     if (stp_type)         j["stp_type"]         = to_string(*stp_type);
     if (cash_order_qty)   j["cash_order_qty"]   = *cash_order_qty;
-    if (validate)         j["validate"]         = *validate;
     if (sender_sub_id)    j["sender_sub_id"]    = *sender_sub_id;
     return j;
 }
