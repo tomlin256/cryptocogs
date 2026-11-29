@@ -55,9 +55,10 @@ Defaults stand if you approve the plan as written.
 - **D1. The two public constants keep `const char*` in this plan.** As `std::string_view` they break callers' source: the
   documented `req.exec_inst = {EXEC_INST_POST_ONLY}` no longer compiles (a `std::string` is not copy-initialised from a view) and
   becomes `{std::string{EXEC_INST_POST_ONLY}}`, longer than the literal the constant saves; `std::string s = API_PREFIX;` breaks
-  too. A source break is a major release. *Default:* Step 0 opens an issue for them with this measurement, for the next major;
-  until then the gate (D3) names them as its one exception, citing that issue. This plan then changes nothing a caller compiles
-  against, and needs no release. *Alternative:* both become `std::string_view` here, and the plan ends with v4.0.0.
+  too. A source break is a major release. *Default:* Step 0 opens an issue for them with this measurement, for the next major
+  ([#87](https://github.com/tomlin256/cryptocogs/issues/87)); until then the gate (D3) names them as its one exception, citing
+  that issue. This plan then changes nothing a caller compiles against, and needs no release. *Alternative:* both become
+  `std::string_view` here, and the plan ends with v4.0.0.
 - **D2. The digit tables are in.** #86 puts the three `static const char*` tables of `auth.cpp` with the C interfaces, but no C
   function takes them: they are indexed. *Default:* `constexpr std::string_view` in Step 1 (three lines, held by the base64 and hex
   tests), so that the gate needs no exception for them.
@@ -86,7 +87,8 @@ Defaults stand if you approve the plan as written.
 
 - Commit this plan as approved; comment on #86 with its path.
 - D1: open "Crypto.com: `API_PREFIX` and `EXEC_INST_POST_ONLY` are `const char*`, and a `std::string_view` breaks callers"
-  (`enhancement`, no milestone), with the measurement above; this plan links it.
+  (`enhancement`, no milestone), with the measurement above; this plan links it. It is
+  [#87](https://github.com/tomlin256/cryptocogs/issues/87).
 - **Done:** `test_plan_docs` passes; #86 names this plan; the new issue exists, and is linked from here.
 
 ### Step 1 — Library helpers
@@ -144,7 +146,7 @@ Defaults stand if you approve the plan as written.
 
 - `tests/cmake_checks/check_read_only_text.cmake` (`test_read_only_text`) reads every `.hpp`, `.inl` and `.cpp` under `include/`,
   `src/` and `tests/`, found by glob. A line that says `const char*` or `char const*`, in any spacing, fails it unless the line also
-  names the C function whose type that is (`getenv`, `curl_slist`) or, until D1's issue is done, `API_PREFIX` or
+  names the C function whose type that is (`getenv`, `curl_slist`) or, until #87 is done, `API_PREFIX` or
   `EXEC_INST_POST_ONLY`. The message names each file and line and what to write instead. Finding no source file is an error, so a
   wrong path cannot pass by checking nothing. The checkout is a parameter.
 - `check_read_only_text_fixtures.cmake` (`test_read_only_text_fixtures`) runs it over small checkouts. Accepted: a view parameter, a
@@ -174,8 +176,8 @@ Defaults stand if you approve the plan as written.
   them are not comparable after it.
 - **The gate is a text match.** A `const char*` in a comment trips it (its message says so), and a type split across two lines
   escapes it; an alias (`using text = const char*;`) trips it on its own line.
-- **D1's default leaves two `const char*` in a public header** until a major. The gate names them, with their issue, so that the
-  pattern cannot spread from them.
+- **D1's default leaves two `const char*` in a public header** until a major. The gate names them, with #87, so that the pattern
+  cannot spread from them.
 - **Another session's files** may be in the checkout: each commit is by path, after reading the diff of each file.
 
 ## Not here
@@ -188,3 +190,11 @@ Defaults stand if you approve the plan as written.
 ## Outcome
 
 Each step adds its record here when it is done.
+
+### Step 0
+
+`462ef64` `docs(plan): read-only-text-string-view approved as written`, pushed (documentation only, so no CI run). D1's issue is
+#87 (`enhancement`, no milestone, as none of the open ones fits), its body the measurement of D1 and the two designs a major
+could choose. #86 has a comment with this plan's URL and what it does and leaves. Both texts passed `check_public_leaks.py --tree`
+(exit 0) before they were posted; the label and milestone of #87 were read back with `gh issue view`. The repository has kind
+labels only, so #87 has no area.
