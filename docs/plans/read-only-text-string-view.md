@@ -1,6 +1,7 @@
 # Read-only text is `std::string_view`, not `const char*`
 
-**Status:** Approved as written (2026-11-29), so D1 to D3 stand at their defaults.
+**Status:** Approved as written (2026-11-29), so D1 to D3 stand at their defaults. **Done (2026-11-29).** #86 is closed;
+#87 holds the two public constants for the next major.
 
 Closes [#86](https://github.com/tomlin256/cryptocogs/issues/86).
 
@@ -198,3 +199,66 @@ Each step adds its record here when it is done.
 could choose. #86 has a comment with this plan's URL and what it does and leaves. Both texts passed `check_public_leaks.py --tree`
 (exit 0) before they were posted; the label and milestone of #87 were read back with `gh issue view`. The repository has kind
 labels only, so #87 has no area.
+
+### Step 1 — Library helpers
+
+`fbb353e`: the eight files of the table, fifteen helper lines and the three digit tables (D2). `grep -rn "const char\*" src`
+prints `credentials_file.cpp:49` alone. *Checkpoint:* `debug-macos-arm64` 736 of 736; `build/bench-macos-arm64` built, and the
+`clang_tidy_` tests of the eight units pass; `release-`, `asan-` and `tsan-linux-arm64` (GCC 13) recompiled the eight units with
+no warning, and pass 736, 739 and 738. CI on `fbb353e`: both workflows green.
+
+### Step 2 — Test fixtures
+
+`ea75590`: the 111 fixtures, the five helpers, the 13 `inject_message` and 4 `return` calls, and the two benchmarks. *Checkpoint:*
+the 10 unit tests and 4 benchmarks that include a fixture rebuilt; 736 of 736; 120 of 120 `clang_tidy_` tests; both benchmarks
+run; the Linux trees pass 736, 739 and 738 with no warning. CI on `ea75590`: both workflows green.
+
+*The two benchmarks, before and after* (left for later; measured after the push). `coinbase_benchmarks` and `kraken_benchmarks`
+built `RelWithDebInfo` from `git archive` copies of `fbb353e` (the frame built in the timed loop) and `ea75590` (built before it),
+`BM_OnRawMessage_TickerPush`, two rounds of ten repetitions:
+
+| Benchmark | `fbb353e`, mean of each round | `ea75590`, mean of each round | Change |
+|---|---|---|---|
+| Kraken | 2263, 2252 ns | 2221, 2202 ns | −46 ns (−2.0%) |
+| Coinbase | 2266, 2232 ns | 2273, 2277 ns | +26 ns, inside the 34 ns between its two rounds before |
+
+The Self-review expected both to report less. Kraken does, by about what a 2 µs dispatch's copy of its frame costs; for Coinbase
+the copy is below what two rounds resolve. The numbers that earlier plans recorded for these benchmarks (2.78 µs for Kraken's, in
+plan kraken-performance-profiling) are from another machine state and are not compared here.
+
+### Step 3 — Test strings and demos
+
+`3a4171e`: the 24 lines; 53 calls convert, and the loop of `GetsKeepSharingOneConnection` takes a `const std::string`, the 54th
+line that the measurement found. `performance-for-range-copy` does not report that loop variable. *Checkpoint:* 12 units rebuilt;
+736 of 736; the `--help` and `ticker --help` of both demos are byte for byte what they printed before; 120 of 120 `clang_tidy_`
+tests; the Linux trees pass 736, 739 and 738. `grep -rn "const char\*" src include tests` prints the seven C-interface lines and
+the two constants of #87. CI on `3a4171e`: both workflows green.
+
+### Step 4 — The gate
+
+`a734d0d`: `check_read_only_text.cmake` and its fixtures, registered at the top level in a section of their own in
+`tests/CMakeLists.txt`, and the rule in `CLAUDE.md`'s coding conventions (19918 → 20234 bytes). The rule says a little more than
+the line quoted in Step 4: the `const std::string_view` parameter, and `std::string(view)` where a `std::string` is wanted.
+
+- The checkout passes: 182 files read, 7 lines of a C interface, 2 of the constants; 0.09 s.
+- A copy of `a453ef4` is refused on 158 lines: the same file-and-line list that `grep` gives there, less the exceptions.
+- The fixtures have 14 checkouts, 5 accepted and 9 refused, five more than Step 4 lists (two kinds of file outside what it reads,
+  a comment, the line numbers, and an exception on another line). Ten hand-made changes to a copy of the check each fail at least
+  one case: no taking out of signed and unsigned char (`bytes_and_buffers`); no swap of the characters a list treats as its own
+  (`line_numbers`, `spelled_apart`); no `char const` (`return_in_include`, `spelled_apart`); no `.inl` (`in_an_inl`, `views`); no
+  failure on an empty tree (`no_source`); exceptions per file, not per line (`exception_on_another_line`); no `tests/`
+  (`c_interfaces`, `constant_in_tests`, `views`); line numbers off by one (eight cases); one spacing only (`return_in_include`,
+  `spelled_apart`); and no word boundary, which at first survived every case: `bytes_and_buffers` gained `uchar const*`, a type
+  whose name ends in char, and now catches it.
+- A scratch copy of the checkout with `num` of `src/coinbase/rest_api.cpp` put back to `const char*` is refused at
+  `src/coinbase/rest_api.cpp:26`.
+
+*Checkpoint:* `debug-macos-arm64` 738 of 738; the Linux trees pass 738, 741 and 740, the two new tests in each. No C++ changed, so
+no `clang_tidy_` test was run again; the bench tree was configured again and its checks pass. CI on `a734d0d`: both workflows
+green.
+
+### Step 5 — Outcome
+
+This record. #86 has a closing comment (what was done, what #87 holds, the benchmark numbers) and is closed; the comment passed
+`check_public_leaks.py --tree` (exit 0) first. No release (D1): nothing a caller compiles against changed. The working tree's
+untracked `.DS_Store` was there at the start and is left alone.
