@@ -26,6 +26,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace exchange::binance::ws;
@@ -54,7 +55,7 @@ std::string make_ack(int64_t id) {
 }
 
 // Wraps a bare payload in the combined-stream envelope dispatch delivers.
-std::string wrap(const std::string& stream, const char* bare_payload) {
+std::string wrap(const std::string& stream, const std::string_view bare_payload) {
     return json{{"stream", stream}, {"data", json::parse(bare_payload)}}.dump();
 }
 

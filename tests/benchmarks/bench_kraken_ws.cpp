@@ -131,8 +131,9 @@ void BM_OnRawMessage_TickerPush(benchmark::State& state) {
         return;
     }
 
+    const std::string pushed(kTickerSnapshotJson);
     for (auto _ : state) {
-        conn->inject_message(kTickerSnapshotJson);
+        conn->inject_message(pushed);
     }
     benchmark::DoNotOptimize(push_count);
 }

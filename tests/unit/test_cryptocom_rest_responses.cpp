@@ -20,13 +20,15 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <string_view>
+
 using namespace exchange::cryptocom;
 using namespace exchange::cryptocom::rest;
 using json = nlohmann::json;
 
 namespace {
 template<typename Result>
-Result parse(const char* fixture) {
+Result parse(const std::string_view fixture) {
     auto resp = parse_cryptocom_response<Result>(200, json::parse(fixture));
     EXPECT_TRUE(resp.ok);
     // A plain check, not ASSERT_HAS_VALUE: this helper returns a value, and a fatal assertion returns void.

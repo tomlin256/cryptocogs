@@ -16,6 +16,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using json = nlohmann::json;
@@ -98,7 +99,7 @@ std::string make_ack(int64_t id) {
     return json{{"result", nullptr}, {"id", id}}.dump();
 }
 
-std::string wrap(const std::string& stream, const char* bare_payload) {
+std::string wrap(const std::string& stream, const std::string_view bare_payload) {
     return json{{"stream", stream}, {"data", json::parse(bare_payload)}}.dump();
 }
 

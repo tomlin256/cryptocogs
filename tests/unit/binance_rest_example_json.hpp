@@ -15,35 +15,37 @@
 
 #pragma once
 
+#include <string_view>
+
 namespace exchange::binance::rest::test {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /api/v3/ping
 // ─────────────────────────────────────────────────────────────────────────────
 
-inline constexpr const char* kPingJson = R"({})";
+inline constexpr std::string_view kPingJson = R"({})";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /api/v3/time
 // ─────────────────────────────────────────────────────────────────────────────
 
-inline constexpr const char* kServerTimeJson = R"({"serverTime": 1499827319559})";
+inline constexpr std::string_view kServerTimeJson = R"({"serverTime": 1499827319559})";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /api/v3/ticker/price
 // ─────────────────────────────────────────────────────────────────────────────
 
-inline constexpr const char* kTickerPriceSingleJson = R"({"symbol":"LTCBTC","price":"4.00000200"})";
+inline constexpr std::string_view kTickerPriceSingleJson = R"({"symbol":"LTCBTC","price":"4.00000200"})";
 
 // Synthetic — array form returned for a `symbols=[...]` query (2 elements).
-inline constexpr const char* kTickerPriceArrayJson =
+inline constexpr std::string_view kTickerPriceArrayJson =
     R"([{"symbol":"LTCBTC","price":"4.00000200"},{"symbol":"ETHBTC","price":"0.07734100"}])";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /api/v3/depth
 // ─────────────────────────────────────────────────────────────────────────────
 
-inline constexpr const char* kDepthJson = R"({
+inline constexpr std::string_view kDepthJson = R"({
   "lastUpdateId": 1027024,
   "bids": [["4.00000000","431.00000000"]],
   "asks": [["4.00000200","12.00000000"]]
@@ -53,7 +55,7 @@ inline constexpr const char* kDepthJson = R"({
 // GET /api/v3/trades
 // ─────────────────────────────────────────────────────────────────────────────
 
-inline constexpr const char* kTradesJson = R"([
+inline constexpr std::string_view kTradesJson = R"([
   {"id":28457,"price":"4.00000100","qty":"12.00000000","quoteQty":"48.000012","time":1499865549590,"isBuyerMaker":true,"isBestMatch":true}
 ])";
 
@@ -61,7 +63,7 @@ inline constexpr const char* kTradesJson = R"([
 // GET /api/v3/klines
 // ─────────────────────────────────────────────────────────────────────────────
 
-inline constexpr const char* kKlinesJson = R"([
+inline constexpr std::string_view kKlinesJson = R"([
   [1499040000000,"0.01634790","0.80000000","0.01575800","0.01577100","148976.11427815",1499644799999,"2434.19055334",308,"1756.87402397","28.46694368","0"]
 ])";
 
@@ -72,7 +74,7 @@ inline constexpr const char* kKlinesJson = R"([
 // Abridged from the appendix: timezone, serverTime, and one symbols[] entry
 // with the 12 in-scope fields (filters/permissions/etc. omitted per the
 // "first cut" scope).
-inline constexpr const char* kExchangeInfoJson = R"({
+inline constexpr std::string_view kExchangeInfoJson = R"({
   "timezone": "UTC",
   "serverTime": 1565246363776,
   "symbols": [
@@ -97,7 +99,7 @@ inline constexpr const char* kExchangeInfoJson = R"({
 // GET /api/v3/ticker/24hr
 // ─────────────────────────────────────────────────────────────────────────────
 
-inline constexpr const char* kTicker24hrSingleJson = R"({
+inline constexpr std::string_view kTicker24hrSingleJson = R"({
   "symbol":"BNBBTC","priceChange":"-94.99999800","priceChangePercent":"-95.960",
   "weightedAvgPrice":"0.29628482","prevClosePrice":"0.10002000","lastPrice":"4.00000200",
   "lastQty":"200.00000000","bidPrice":"4.00000000","bidQty":"100.00000000",
@@ -109,7 +111,7 @@ inline constexpr const char* kTicker24hrSingleJson = R"({
 
 // Synthetic — array form returned for a `symbols=[...]` query (2 elements:
 // the appendix BNBBTC object plus a second symbol).
-inline constexpr const char* kTicker24hrArrayJson = R"([
+inline constexpr std::string_view kTicker24hrArrayJson = R"([
   {
     "symbol":"BNBBTC","priceChange":"-94.99999800","priceChangePercent":"-95.960",
     "weightedAvgPrice":"0.29628482","prevClosePrice":"0.10002000","lastPrice":"4.00000200",
@@ -134,6 +136,6 @@ inline constexpr const char* kTicker24hrArrayJson = R"([
 // Error envelope (any endpoint, non-2xx status)
 // ─────────────────────────────────────────────────────────────────────────────
 
-inline constexpr const char* kErrorJson = R"({"code":-1121,"msg":"Invalid symbol."})";
+inline constexpr std::string_view kErrorJson = R"({"code":-1121,"msg":"Invalid symbol."})";
 
 } // namespace exchange::binance::rest::test

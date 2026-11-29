@@ -100,8 +100,9 @@ void BM_OnRawMessage_TickerPush(benchmark::State& state) {
                               [&](const CoinbaseTickerEvent&) { ++push_count; });
     conn->fire_open();
 
+    const std::string pushed(wf::TICKER_JSON);
     for (auto _ : state) {
-        conn->inject_message(wf::TICKER_JSON);
+        conn->inject_message(pushed);
     }
     benchmark::DoNotOptimize(push_count);
 }
