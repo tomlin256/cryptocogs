@@ -326,3 +326,40 @@ only, so neither new issue has an area. Every text passed `check_public_leaks.py
 What differed from the plan: the draft of #76 said that the common `TypedPublicRequest`'s `build() const` could not be overridden by
 a private request; a private request derives from the private template, which has no `build`. The posted text gives the real cost of
 deriving instead: every request would have two polymorphic bases, a layout change.
+
+### Step 1 — #74 and #73
+
+*Start from green.* `debug-macos-arm64` (Apple clang 21.0.0, gate off) at `3c75379`: up to date (0 objects built), no warning;
+**600 of 600** (7.4 s with `-j8`).
+
+*The change.*
+- `CMakeLists.txt`: `CRYPTOCOGS_BUILD_BENCHMARKS` is "Build the performance benchmarks of each exchange adapter that is enabled". A
+  fresh scratch configure (offline, tests off) prints it under `cmake -LH`, and so does the reconfigured `debug-macos-arm64`: CMake
+  rewrites the help text of an entry that is already in a cache.
+- `common/rest.hpp`: the comment above the templates (now *Typed request templates*) says that no adapter derives from them and
+  cites #76; that each adapter declares a `PublicRequest` and a `PrivateRequest` with the `build()` its signing needs and `Typed*`
+  templates over them, on which its client's two `execute()` overloads select; and the two shapes of a private `build`, `build()`
+  (Binance, Coinbase: the client signs the result) and `build(const <Venue>Credentials&)` (Kraken, Crypto.com: the nonce or the
+  signature is in the body). The comment on `IRestAuth::sign` says who calls it and what it adds for Kraken, Binance and Coinbase,
+  each read from its `sign` and its client, and that Crypto.com implements no `IRestAuth`. The summary at the top calls the two
+  templates the shape of a request, not a base.
+- `binance/auth.hpp` and `kraken/auth.hpp` cite plan multi-exchange-abstraction (Steps 3 and 4; Step 3, Option 2) where they cited
+  "Step 3 notes in the plan" and "Option 2, Step 3". `src/CMakeLists.txt`: the comment at `exchange_common` says what it holds (the
+  generic WebSocket client and its reconnect machinery, `TickPrice`, the canonical enums, the credentials-file loader) and that
+  every adapter links it and none links another; `(Step 9)` and `(Step 4+)` are gone.
+
+*The greps.* Each old text (14 of them, from "Build Kraken performance benchmarks" to "Typed request bases") occurs nowhere in
+`include`, `src`, `tests`, `cmake` or the root `CMakeLists.txt`, and no `(Step N` or `Step N)` is left in `include` or `src`. One
+hit was not ours to change: `ws.hpp` calls `WsResponse<T>` a "uniform response envelope", a different envelope and not in this
+plan's audit.
+
+*Checkpoint.* `debug-macos-arm64`: 50 objects rebuilt (every unit that includes `rest.hpp` or the two auth headers), no warning;
+**600 of 600** (7.1 s with `-j8`).
+
+*What differed from the plan.*
+- Two more comments of `common/rest.hpp`, which D3 would have read in Step 3, were false and are corrected here, with the rest of
+  the file: the summary called `RestResponse<T>` the "uniform response envelope", and Kraken's client returns
+  `exchange::kraken::RestResponse<T>` (the other three return the common one); and `HttpRequest` put the parameters of a DELETE in the
+  body, where Binance's and Coinbase's DELETEs (the only ones) put them in the query, which the transport joins with a `?`.
+- The comment at `exchange_http` in `src/CMakeLists.txt` said "Both REST adapters link this" and what the per-adapter clients "used
+  to duplicate": it now says that every adapter links it for its REST client.

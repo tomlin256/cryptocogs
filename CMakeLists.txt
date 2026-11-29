@@ -57,7 +57,7 @@ option(CRYPTOCOGS_BUILD_BINANCE   "Build the Binance exchange adapter"   ON)
 option(CRYPTOCOGS_BUILD_COINBASE  "Build the Coinbase exchange adapter"  ON)
 option(CRYPTOCOGS_BUILD_CRYPTOCOM "Build the Crypto.com exchange adapter" ON)
 option(CRYPTOCOGS_BUILD_TESTS "Build tests" ON)
-option(CRYPTOCOGS_BUILD_BENCHMARKS "Build Kraken performance benchmarks (plan kraken-performance-profiling)" OFF)
+option(CRYPTOCOGS_BUILD_BENCHMARKS "Build the performance benchmarks of each exchange adapter that is enabled" OFF)
 
 # Dependency rules between the exchange/feature flags, checked at configure time.
 if(NOT CRYPTOCOGS_BUILD_KRAKEN AND NOT CRYPTOCOGS_BUILD_BINANCE AND

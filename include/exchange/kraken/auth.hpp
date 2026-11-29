@@ -73,11 +73,11 @@ struct KrakenCredentials {
 //
 // KrakenAuth wraps KrakenCredentials and implements IRestAuth::sign().
 //
-// Design note (Option 2, Step 3): PrivateRequest::build() constructs the
-// complete request body — including the nonce field — before calling sign().
-// sign() therefore extracts the nonce from the already-built body rather than
-// injecting it. This keeps build() shapes stable and confines all header
-// injection to a single chokepoint.
+// Design note (plan multi-exchange-abstraction, Step 3, Option 2):
+// PrivateRequest::build() constructs the complete request body — including the
+// nonce field — before calling sign(). sign() therefore extracts the nonce from
+// the already-built body rather than injecting it. This keeps build() shapes
+// stable and confines all header injection to a single chokepoint.
 //
 // Two body formats are supported:
 //   application/x-www-form-urlencoded — nonce= appears as the first key-value pair

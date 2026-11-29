@@ -7,13 +7,14 @@
 add_compile_options(${_cryptocogs_warning_options})
 
 #-------------------------------------------------------------------------------
-# Common scaffold — generic, exchange-agnostic ExchangeWsClient implementation.
+# Common scaffold — the exchange-agnostic code that every adapter shares: the
+# generic ExchangeWsClient and its reconnect machinery, TickPrice, the canonical
+# enums and the credentials-file loader.
 #
-# This is the one piece of non-template WS-client code shared across every
-# exchange adapter. It is a genuine extraction from cryptocogs (Step 9): both
-# exchange libraries link it PUBLIC, so a Binance-only build never references
-# the Kraken library. It needs nlohmann_json transitively, but NOT OpenSSL or
-# libcurl — the generic dispatch loop does no crypto or HTTP itself.
+# Every exchange adapter links it PUBLIC and no adapter links another, so a
+# build of one exchange references no other exchange's library. It needs
+# nlohmann_json transitively, but NOT OpenSSL or libcurl — none of it does
+# crypto or HTTP.
 #-------------------------------------------------------------------------------
 
 add_library(exchange_common STATIC
@@ -50,9 +51,7 @@ target_compile_features(exchange_common PUBLIC cxx_std_23)
 # Common HTTP transport — generic libcurl-backed CurlHttpClient (plan shared-curl-http-transport).
 #
 # Kept separate from exchange_common so the latter stays curl/ssl-free (the WS
-# engine needs no HTTP). Both REST adapters link this; a future exchange reuses
-# it. It owns the one piece of shared curl code the per-adapter rest_client.cpp
-# files used to duplicate.
+# engine needs no HTTP). Every exchange adapter links it for its REST client.
 #-------------------------------------------------------------------------------
 
 add_library(exchange_http STATIC
@@ -93,7 +92,7 @@ if(CRYPTOCOGS_BUILD_KRAKEN)
 endif()
 
 #-------------------------------------------------------------------------------
-# Binance exchange adapter (Step 4+)
+# Binance exchange adapter
 #-------------------------------------------------------------------------------
 
 if(CRYPTOCOGS_BUILD_BINANCE)
