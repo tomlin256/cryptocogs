@@ -2,8 +2,11 @@
 
 **Status:** Approved as written (2026-11-29), so D1 to D8 stand at their defaults.
 
-Closes [#66](https://github.com/tomlin256/cryptocogs/issues/66), [#67](https://github.com/tomlin256/cryptocogs/issues/67), and the
-six issues Step 0 opens in this milestone, one for each step that #66 and #67 do not cover.
+Closes [#66](https://github.com/tomlin256/cryptocogs/issues/66), [#67](https://github.com/tomlin256/cryptocogs/issues/67), and
+[#77](https://github.com/tomlin256/cryptocogs/issues/77), [#78](https://github.com/tomlin256/cryptocogs/issues/78),
+[#79](https://github.com/tomlin256/cryptocogs/issues/79), [#80](https://github.com/tomlin256/cryptocogs/issues/80),
+[#81](https://github.com/tomlin256/cryptocogs/issues/81) and [#82](https://github.com/tomlin256/cryptocogs/issues/82), which Step 0
+opened in this milestone, one for each step that #66 and #67 do not cover.
 
 **Milestone:** [Kraken API as documented (major release)](https://github.com/tomlin256/cryptocogs/milestone/6): "The typed Kraken
 requests and responses cover what the venue documents, and use its current parameter names where it has deprecated the old ones.
@@ -142,9 +145,9 @@ Defaults stand if you approve the plan as written.
 - **D4. A WebSocket `cancel_order` names one order.** *Default:* `CancelOrderRequest` takes exactly one of `order_id`, `cl_ord_id`
   and `order_userref`, one value (R6 refuses none or two), because the venue answers each order separately (F16) and the client
   resolves a request with one answer. Several orders go through `BatchCancelRequest`, whose one answer is a count, or one request
-  each. Step 0 opens an issue (no milestone) for the common client to deliver several answers to one `req_id`. *Alternative (a):*
-  keep the three lists and say in the header that the future resolves with the first order's answer; the venue still cancels
-  every order. *Alternative (b):* teach `ExchangeWsClient` to hold a request open for *n* answers: a change to `common/`, which no
+  each. Step 0 opened [#83](https://github.com/tomlin256/cryptocogs/issues/83) (no milestone) for the common client to deliver
+  several answers to one `req_id`. *Alternative (a):* keep the three lists and say in the header that the future resolves with the
+  first order's answer; the venue still cancels every order. *Alternative (b):* teach `ExchangeWsClient` to hold a request open for *n* answers: a change to `common/`, which no
   adapter edits, and to its API; a plan of its own.
 - **D5. `account_id` and `otp` are in.** *Default:* `account_id` on the 11 account-data requests, sent as `?account_id=` and signed
   over the path and its query (F12); `otp` a member of `PrivateRequest`, so every private request can send it, in a form body and
@@ -157,8 +160,8 @@ Defaults stand if you approve the plan as written.
   `cancel_all_orders_after`, and Kraken documents cancel-on-disconnect as a FIX feature (F13). *Alternative:* keep the names and
   fix the method only.
 - **D7. Endpoints the library lacks are not in this plan.** *Default:* the 46 operations of the appendix's last table (6 of them
-  deprecated, 15 a beta funding API) get one issue, `enhancement`, no milestone: a new request type changes no existing layout, so
-  each is a minor release. *Alternative:* a second plan in this milestone, released with this one.
+  deprecated, 15 a beta funding API) get one issue, [#84](https://github.com/tomlin256/cryptocogs/issues/84), `enhancement`, no
+  milestone: a new request type changes no existing layout, so each is a minor release. *Alternative:* a second plan in this milestone, released with this one.
 - **D8. The release.** *Default:* v3.0.0 after Step 8, its notes carrying a migration table: every member removed or renamed, and
   what replaces it. `find_package(cryptocogs 3)`. *Alternative:* no release until you ask for one.
 
@@ -183,19 +186,19 @@ naming this plan and quoting its rows of the appendix:
 
 | Issue | Labels | Milestone | Closed by |
 |---|---|---|---|
-| Kraken WS: subscriptions cannot send most documented parameters, cannot cancel a non-default depth, interval or trigger, and drop the acknowledgement's warnings | `bug`, `enhancement` | this one | Step 1, with #66 |
-| Kraken WS: channel messages do not read the documented fields, and level3 has no message type | `enhancement` | this one | Step 2 |
-| Kraken WS: trading methods do not have the documented shapes | `bug` | this one | Step 3 |
-| Kraken REST: account-data requests and results lack documented parameters and fields, and three nullable fields throw | `bug`, `enhancement` | this one | Step 4, with #67 |
-| Kraken REST: trading requests send sizes and prices with six decimals and drop order fields | `bug` | this one | Step 5 |
-| Kraken REST: market-data, funding, earn and subaccount requests and results lack documented parameters and fields; no request can send an OTP | `enhancement` | this one | Step 6 |
-| Common WS client: a second answer to one `req_id` is dropped (D4) | `enhancement` | none | — |
-| Kraken REST: 46 documented operations have no typed request (D7) | `enhancement` | none | — |
+| #77 Kraken WS: subscriptions cannot send most documented parameters, cannot cancel a non-default depth, interval or trigger, and drop the acknowledgement's warnings | `bug`, `enhancement` | this one | Step 1, with #66 |
+| #78 Kraken WS: channel messages do not read the documented fields, and level3 has no message type | `enhancement` | this one | Step 2 |
+| #79 Kraken WS: trading methods do not have the documented shapes | `bug` | this one | Step 3 |
+| #80 Kraken REST: account-data requests and results lack documented parameters and fields, and three nullable fields throw | `bug`, `enhancement` | this one | Step 4, with #67 |
+| #81 Kraken REST: trading requests send sizes and prices with six decimals and drop order fields | `bug` | this one | Step 5 |
+| #82 Kraken REST: market-data, funding, earn and subaccount requests and results lack documented parameters and fields; no request can send an OTP | `enhancement` | this one | Step 6 |
+| #83 Common WS client: a second answer to one `req_id` is dropped (D4) | `enhancement` | none | — |
+| #84 Kraken REST: 46 documented operations have no typed request (D7) | `enhancement` | none | — |
 
 The repository has kind labels only, so no issue has an area. *Done when:* the plan, the appendix and the ten issues link each
 other.
 
-### Step 1 — WebSocket subscriptions (#66 and its issue)
+### Step 1 — WebSocket subscriptions (#66, #77)
 
 *Covers:* the subscribe, acknowledgement and unsubscribe columns of the channel table; F21; F26.
 
@@ -219,9 +222,9 @@ the live ones (the `ohlc` and `instrument` warnings, the book at depth 25).
 `bbo` through `KrakenWsClient` over `IxWsConnection`, cancels each through its handle, and records each answer: every unsubscribe
 succeeds.
 
-*Done when:* the step's rows read "—", the three cancels succeed live, the checkpoint is green, and #66 and its issue are closed.
+*Done when:* the step's rows read "—", the three cancels succeed live, the checkpoint is green, and #66 and #77 are closed.
 
-### Step 2 — WebSocket channel messages
+### Step 2 — WebSocket channel messages (#78)
 
 *Covers:* the message columns of the channel table; F22, F23, F25.
 
@@ -243,7 +246,7 @@ a level3 frame reaches a `Level3SubscribeRequest`'s callback over `MockWsConnect
 
 *Done when:* the step's rows read "—", the checkpoint is green, and its issue is closed.
 
-### Step 3 — WebSocket trading methods
+### Step 3 — WebSocket trading methods (#79)
 
 *Covers:* the methods table; F13 to F20, F24.
 
@@ -267,7 +270,7 @@ read.
 *Done when:* the step's rows read "—", the checkpoint is green, and its issue is closed. Nothing is run live: every method is
 private.
 
-### Step 4 — REST account data (#67 and its issue)
+### Step 4 — REST account data (#67, #80)
 
 *Covers:* the eleven account-data rows of both REST tables; F8, F9, F12; `account_id` (D5).
 
@@ -286,10 +289,10 @@ unset; `account_id` is in the query, and in `test_kraken_auth.cpp` the signature
 with `openssl dgst`; `start` as an integer and as a transaction id; the Ledgers list form in a JSON body. In
 `test_rest_responses.cpp`: each result reads the documented example of its endpoint, and the three nullable fields read `null`.
 
-*Done when:* the step's rows read "—", the checkpoint is green, and #67 and its issue are closed. Nothing is run live: every request
+*Done when:* the step's rows read "—", the checkpoint is green, and #67 and #80 are closed. Nothing is run live: every request
 is private.
 
-### Step 5 — REST trading
+### Step 5 — REST trading (#81)
 
 *Covers:* the rows of `AddOrder`, `AddOrderBatch`, `EditOrder`, `AmendOrder`, `CancelOrder`, `CancelOrderBatch` and `CancelAll`;
 F1 to F7, F11.
@@ -311,7 +314,7 @@ documented examples of the edit and cancel-all results.
 
 *Done when:* the step's rows read "—", F1 to F7 and F11 are gone, the checkpoint is green, and its issue is closed.
 
-### Step 6 — REST market data, funding, earn, subaccounts, and `otp`
+### Step 6 — REST market data, funding, earn, subaccounts, and `otp` (#82)
 
 *Covers:* the remaining REST rows; F10; `otp` (D5).
 
@@ -335,8 +338,9 @@ closed.
 
 The README's Kraken sections (the sentence that one `OrderParams` serves both transports; the subscription parameters; the level3
 sentence; the dead man's switch), the comment at the top of each header that Steps 1 to 6 changed (R8), and
-`docs/agent-add-exchange.md` where it names a Kraken type that changed. The migration table for the release notes, written into this plan's
-*Outcome* from the diff of `include/` (`git diff 1696513 -- include`): every member removed or renamed, and what replaces it.
+`docs/agent-add-exchange.md` where it names a Kraken type that changed. The migration table for the release notes, written into
+this plan's *Outcome* from the diff of `include/` (`git diff 1696513 -- include`): every member removed or renamed, and what
+replaces it.
 *Done when:* every C++ block of the README is held (`test_readme_snippets`) and no README or header text names a member that is
 gone.
 
@@ -394,3 +398,13 @@ they have finished. A finding gets its own issue.
 ## Outcome
 
 Each step adds its record here when it is done.
+
+### Step 0
+
+`3f84946` `docs(plan): kraken-api-as-documented approved as written`: the plan and its appendix, pushed (documentation only, so no
+CI run). Issues opened, each body naming this plan and quoting its rows: #77 WS subscriptions (`bug`, `enhancement`), #78 WS
+channel messages (`enhancement`), #79 WS trading methods (`bug`), #80 REST account data (`bug`, `enhancement`), #81 REST trading
+(`bug`) and #82 REST market data, funding, earn and `otp` (`enhancement`), all in the milestone; #83 the common client's second
+answer and #84 the 46 operations (`enhancement`, no milestone). Comments with the plan's URL on #66 and #67. The repository has kind labels only, so no issue has
+an area. Every text passed `check_public_leaks.py --tree` (exit 0) before it was posted, and the labels and milestones were read
+back with `gh issue list`.
