@@ -86,6 +86,11 @@ if(CRYPTOCOGS_BUILD_KRAKEN)
     target_link_libraries(test_kraken_ws_api_defaults kraken GTest::gtest_main)
     gtest_discover_tests(test_kraken_ws_api_defaults)
 
+    # The subscribe, unsubscribe and acknowledgement frames of each channel, against the examples of its page
+    add_executable(test_kraken_ws_subscriptions test_kraken_ws_subscriptions.cpp)
+    target_link_libraries(test_kraken_ws_subscriptions kraken GTest::gtest_main)
+    gtest_discover_tests(test_kraken_ws_subscriptions)
+
     # OrderType to_string/from_string unit tests (generic vs. Kraken wire format)
     add_executable(test_order_type test_order_type.cpp)
     target_link_libraries(test_order_type kraken GTest::gtest_main)

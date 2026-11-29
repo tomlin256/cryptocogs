@@ -14,6 +14,11 @@
 // All member/function bodies are defined in src/kraken/ws_api.cpp (non-template)
 // and kraken/ws_api.inl (template).
 //
+// Each type follows the page of its method or channel under docs.kraken.com/exchange/api-reference/spot-websocket-v2/ (read
+// 2026-11-29): a member has the wire name of its field, an optional member is written only when it is set, and a field that
+// the page marks deprecated is not offered. Where the page and the venue disagree, the comment at the type says which one it
+// follows and what was measured.
+//
 // Namespace: exchange::kraken::ws
 
 #include "exchange/common/ws.hpp"
@@ -275,30 +280,77 @@ enum class SubscribeChannel : std::uint8_t {
 
 std::string to_string(SubscribeChannel ch);
 
+// What updates a ticker: a trade (`trades`, the venue's default) or a change to the best bid or offer (`bbo`).
+enum class EventTrigger : std::uint8_t { Trades, Bbo };
+
+std::string to_string(EventTrigger t);
+
+// `users: all` on a master account: the executions and balances streams carry its subaccounts' events too, with no snapshot.
+enum class UserScope : std::uint8_t { All };
+
+std::string to_string(UserScope u);
+
+// One subscribe request for every channel. Each member is documented for the channels named beside it, and the venue
+// refuses a parameter its channel does not take; SubscribeResponse carries the refusal.
+//
+// executions: the page deprecates `snapshot` ("Use snap_orders or snap_trades"), so to_json() throws std::invalid_argument
+// when it is set on that channel. The same page gives snap_trades "Default: false" while its Snapshot section says "By
+// default, the snapshot response contains all open orders and latest 50 trades": set snap_trades to get the snapshot you
+// want rather than rely on either.
 struct SubscribeRequest : WsRequestBase {
     SubscribeChannel channel{};
-    std::optional<std::vector<std::string>> symbols;
-    std::optional<std::string> token;
-    std::optional<int32_t>     depth;
-    std::optional<int32_t>     interval;
-    std::optional<bool>        snapshot;
-    std::optional<bool>        snapshot_trades;
+    std::optional<std::vector<std::string>> symbols;   // ticker, book, level3, ohlc, trade
+    std::optional<std::string> token;                  // level3, executions, balances
+    std::optional<int32_t>     depth;                  // book (10, 25, 100, 500, 1000), level3 (10, 100, 1000)
+    std::optional<int32_t>     interval;               // ohlc, in minutes
+    std::optional<bool>        snapshot;               // every channel but executions
+    std::optional<EventTrigger>   event_trigger;             // ticker
+    std::optional<bool>           include_tokenized_assets;  // instrument
+    std::optional<ExecutionVenue> execution_venue;           // instrument
+    std::optional<bool>           snap_orders;               // executions: open orders in the snapshot
+    std::optional<bool>           snap_trades;               // executions: the last 50 fills in the snapshot
+    std::optional<bool>           order_status;              // executions: every status transition, not only open and close
+    std::optional<bool>           ratecounter;               // executions: the rate-limit counter in the stream
+    std::optional<bool>           rebased;                   // executions, balances: xStocks in underlying equity terms
+    std::optional<UserScope>      users;                     // executions, balances: master accounts only
 
     json to_json() const;
 };
 
+// The unsubscribe that SubscriptionHandle::cancel() sends; TypedSubscribeRequest::unsubscribe_json builds it from the
+// subscription. Kraken matches an unsubscribe to a subscription by every parameter that made it. Measured on the public
+// endpoint, 2026-11-29: without the book's depth (25), the OHLC interval (5), the ticker's event_trigger (bbo), the
+// instrument's execution_venue or its include_tokenized_assets, the unsubscribe was answered "Subscription ... not Found";
+// with them it succeeded. The instrument page does not list its two on the unsubscribe; they are sent because the venue
+// needs them.
 struct UnsubscribeRequest {
     SubscribeChannel channel{};
     std::optional<std::vector<std::string>> symbols;
     std::optional<std::string> token;
+    std::optional<int32_t>        depth;
+    std::optional<int32_t>        interval;
+    std::optional<EventTrigger>   event_trigger;
+    std::optional<bool>           include_tokenized_assets;
+    std::optional<ExecutionVenue> execution_venue;
     std::optional<int64_t> req_id;
 
     json to_json() const;
 };
 
+// The answer to a subscribe or an unsubscribe; Kraken sends one for each symbol. A member is set when the venue sent the
+// field. `warnings` names fields of the channel that the venue has deprecated: the ohlc and instrument acknowledgements
+// carried one each on 2026-11-29.
 struct SubscribeResponse : BaseResponse {
     std::optional<std::string> channel;
     std::optional<std::string> symbol;
+    std::optional<bool>        snapshot;
+    std::optional<int32_t>     depth;
+    std::optional<int32_t>     interval;
+    std::optional<std::string> event_trigger;
+    std::optional<bool>        snap_orders;
+    std::optional<bool>        snap_trades;
+    std::optional<int32_t>     maxratecount;
+    std::optional<std::vector<std::string>> warnings;
 
     static SubscribeResponse from_json(const json& j);
 };

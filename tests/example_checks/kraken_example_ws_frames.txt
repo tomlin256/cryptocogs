@@ -6,6 +6,6 @@
 {"method":"subscribe","params":{"channel":"ticker","symbol":["BTC/USD","ETH/USD"]},"req_id":0}
 {"method":"subscribe","params":{"channel":"book","depth":10,"symbol":["BTC/USD"]},"req_id":0}
 {"method":"subscribe","params":{"channel":"ohlc","interval":60,"symbol":["BTC/USD"]},"req_id":0}
-{"method":"subscribe","params":{"channel":"executions","snapshot":true,"snapshot_trades":true,"token":"my_ws_token"},"req_id":0}
+{"method":"subscribe","params":{"channel":"executions","snap_orders":true,"snap_trades":true,"token":"my_ws_token"},"req_id":0}
 {"method":"subscribe","params":{"channel":"balances","token":"my_ws_token"},"req_id":0}
 {"method":"ping","req_id":42}

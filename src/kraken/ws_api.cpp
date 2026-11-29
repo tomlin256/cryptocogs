@@ -316,15 +316,42 @@ std::string to_string(SubscribeChannel ch) {
     throw std::invalid_argument("Unknown channel");
 }
 
+std::string to_string(EventTrigger t) {
+    switch (t) {
+        case EventTrigger::Trades: return "trades";
+        case EventTrigger::Bbo:    return "bbo";
+    }
+    throw std::invalid_argument("Unknown EventTrigger");
+}
+
+std::string to_string(UserScope u) {
+    switch (u) {
+        case UserScope::All: return "all";
+    }
+    throw std::invalid_argument("Unknown UserScope");
+}
+
 json SubscribeRequest::to_json() const {
+    if (channel == SubscribeChannel::Executions && snapshot.has_value())
+        throw std::invalid_argument(
+            "SubscribeRequest: the executions channel deprecates snapshot; set snap_orders and snap_trades instead");
+
     json params;
     params["channel"] = to_string(channel);
     if (symbols && !symbols->empty()) params["symbol"] = *symbols;
     if (token)           params["token"]           = *token;
     if (depth)           params["depth"]           = *depth;
     if (interval)        params["interval"]        = *interval;
-    if (snapshot.has_value())        params["snapshot"]        = *snapshot;
-    if (snapshot_trades.has_value()) params["snapshot_trades"] = *snapshot_trades;
+    if (snapshot.has_value())                 params["snapshot"]                 = *snapshot;
+    if (event_trigger)                        params["event_trigger"]            = to_string(*event_trigger);
+    if (include_tokenized_assets.has_value()) params["include_tokenized_assets"] = *include_tokenized_assets;
+    if (execution_venue) params["execution_venue"] = kraken_ws_execution_venue_to_string(*execution_venue);
+    if (snap_orders.has_value())              params["snap_orders"]              = *snap_orders;
+    if (snap_trades.has_value())              params["snap_trades"]              = *snap_trades;
+    if (order_status.has_value())             params["order_status"]             = *order_status;
+    if (ratecounter.has_value())              params["ratecounter"]              = *ratecounter;
+    if (rebased.has_value())                  params["rebased"]                  = *rebased;
+    if (users)                                params["users"]                    = to_string(*users);
 
     json msg;
     msg["method"] = "subscribe";
@@ -337,7 +364,12 @@ json UnsubscribeRequest::to_json() const {
     json params;
     params["channel"] = to_string(channel);
     if (symbols && !symbols->empty()) params["symbol"] = *symbols;
-    if (token) params["token"] = *token;
+    if (token)    params["token"]    = *token;
+    if (depth)    params["depth"]    = *depth;
+    if (interval) params["interval"] = *interval;
+    if (event_trigger)                        params["event_trigger"]            = to_string(*event_trigger);
+    if (include_tokenized_assets.has_value()) params["include_tokenized_assets"] = *include_tokenized_assets;
+    if (execution_venue) params["execution_venue"] = kraken_ws_execution_venue_to_string(*execution_venue);
 
     json msg;
     msg["method"] = "unsubscribe";
@@ -351,8 +383,16 @@ SubscribeResponse SubscribeResponse::from_json(const json& j) {
     parse_base(j, r);
     if (j.contains("result")) {
         const auto& res = j["result"];
-        if (res.contains("channel")) r.channel = res["channel"].get<std::string>();
-        if (res.contains("symbol"))  r.symbol  = res["symbol"].get<std::string>();
+        if (res.contains("channel"))       r.channel       = res["channel"].get<std::string>();
+        if (res.contains("symbol"))        r.symbol        = res["symbol"].get<std::string>();
+        if (res.contains("snapshot"))      r.snapshot      = res["snapshot"].get<bool>();
+        if (res.contains("depth"))         r.depth         = res["depth"].get<int32_t>();
+        if (res.contains("interval"))      r.interval      = res["interval"].get<int32_t>();
+        if (res.contains("event_trigger")) r.event_trigger = res["event_trigger"].get<std::string>();
+        if (res.contains("snap_orders"))   r.snap_orders   = res["snap_orders"].get<bool>();
+        if (res.contains("snap_trades"))   r.snap_trades   = res["snap_trades"].get<bool>();
+        if (res.contains("maxratecount"))  r.maxratecount  = res["maxratecount"].get<int32_t>();
+        if (res.contains("warnings"))      r.warnings      = res["warnings"].get<std::vector<std::string>>();
     }
     return r;
 }

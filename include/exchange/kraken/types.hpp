@@ -57,6 +57,11 @@ enum class StpType : std::uint8_t { CancelNewest, CancelOldest, CancelBoth };
 
 enum class FeePreference : std::uint8_t { Base, Quote };
 
+// Where a pair trades. Kraken spells the second value `bitnomial-exchange` on WebSocket (the instrument channel's page, and
+// on 2026-11-29 the public endpoint refused `bitnomial_exchange`) and `bitnomial_exchange` in REST (AssetPairs), so each
+// transport has its own converter.
+enum class ExecutionVenue : std::uint8_t { International, BitnomialExchange };
+
 // ── to_string / from_string for Kraken-specific enums (src/kraken/types.cpp) ──
 
 std::string      to_string(PriceType v);
@@ -70,6 +75,9 @@ StpType          stp_type_from_string(const std::string& s);
 
 std::string      to_string(FeePreference v);
 FeePreference    fee_preference_from_string(const std::string& s);
+
+// The WebSocket spelling: "international", "bitnomial-exchange".
+std::string      kraken_ws_execution_venue_to_string(ExecutionVenue v);
 
 // Kraken wire format uses different strings for OrderType than common/types.hpp.
 std::string      kraken_order_type_to_string(OrderType v);
