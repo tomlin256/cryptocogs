@@ -14,6 +14,7 @@
 
 #include "assert_has_value.hpp"
 #include "exchange/kraken/ws_api.hpp"
+#include "exchange/kraken/ws_client.hpp"
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -365,4 +366,12 @@ TEST(KrakenWsSubscribeResponse, ReadsTheLiveRefusal) {
     EXPECT_EQ(r.error, "Subscription with depth 10 not Found BTC/USD");
     EXPECT_EQ(r.req_id, 2);
     EXPECT_FALSE(r.channel.has_value());
+}
+
+// The endpoint that each page names: ws.kraken.com for the public channels and ping, ws-auth.kraken.com for the private
+// channels and the trading methods, and ws-l3.kraken.com for level3.
+TEST(KrakenWsEndpoints, EachPagesEndpoint) {
+    EXPECT_EQ(exchange::kraken::ws::PUBLIC_WS_URL, "wss://ws.kraken.com/v2");
+    EXPECT_EQ(exchange::kraken::ws::PRIVATE_WS_URL, "wss://ws-auth.kraken.com/v2");
+    EXPECT_EQ(exchange::kraken::ws::LEVEL3_WS_URL, "wss://ws-l3.kraken.com/v2");
 }

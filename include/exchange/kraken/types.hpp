@@ -10,8 +10,11 @@
 #pragma once
 
 // exchange/kraken/types.hpp
-// Kraken-specific types: enumerations, order parameter structures, and
-// order/trade/ledger info structs shared between the REST and WebSocket layers.
+// Kraken-specific types: the enumerations, with a converter for each spelling where REST and WebSocket spell a value
+// differently (time in force, self-trade prevention, the execution venue); the order of a WebSocket batch (OrderParams);
+// the order, trade and ledger structs of the REST account-data results; and the maintenance and incident structs that the
+// REST SystemStatus answer and the WebSocket status channel share. Each follows its page as rest_api.hpp and ws_api.hpp
+// say.
 //
 // The canonical exchange-agnostic enums (Side, OrderType, TimeInForce,
 // OrderStatus) live in exchange/common/types.hpp and are pulled in here with

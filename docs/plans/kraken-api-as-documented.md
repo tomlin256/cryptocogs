@@ -728,3 +728,94 @@ Committed as `8de843c` and pushed; #82 is closed with its comment.
   no xStock pair is found; the comment at `GetAssetPairsRequest` says so.
 - `execution_venue` is the member `execution_venues` (R1).
 - The `std::string_view` change to the plan's helpers was not planned.
+
+### Step 7 — The prose
+
+*Start from green.* `8de843c`, the Step 6 checkpoint, and `ccaf065`, its record.
+
+*The change.*
+- The README's Kraken sections:
+  - the channel table has `Level3` (`Level3SubscribeRequest`, `Level3Message`), where a sentence said that level3 has no typed
+    request or message; which endpoint each private channel is on;
+  - the subscription parameters, under the pages' names; the refusal of `snapshot` on `executions`; the unsubscribe that
+    `cancel()` sends;
+  - a table of the WebSocket trading methods, with the one-order `CancelOrderRequest` (#83) and the dead man's switch;
+  - what the REST requests send (the document's names, `otp`, `account_id`, the xStock parameters), and the rows that the REST
+    tables lacked (`QueryOrdersRequest`, `QueryTradesRequest`, `QueryLedgersRequest`, `CreateSubaccountRequest`).
+  Step 5 rewrote the sentence that one `OrderParams` serves both transports.
+- The comment at the top of `types.hpp`, which said that its order structs are shared between REST and WebSocket (R8). The other
+  headers' comments were rewritten by the steps that changed them: `ws_api.hpp` in Steps 1 and 2, `rest_api.hpp` and the
+  signature in `auth.hpp` in Step 4.
+- `ws_client.hpp` has `LEVEL3_WS_URL`, `wss://ws-l3.kraken.com/v2`. The level3 page names an endpoint of its own, and the
+  comment that Step 2 wrote said "the authenticated endpoint"; the comment is corrected, and the README names the constant.
+- `docs/agent-add-exchange.md` names no Kraken type that changed, and is unchanged.
+
+*Tests.* In `test_kraken_ws_subscriptions.cpp`, 1 more: the three endpoints, as the pages name them.
+
+*Checkpoint.*
+- `debug-macos-arm64`: no warning; **736 of 736**; with the gate and the benchmarks, **856 of 856**. `test_readme_snippets`
+  holds every C++ block of the README, and no README or header text names a member that is gone (a `grep` for each name of the
+  migration table below; the hits are REST members of the same name that remain, `hold_trade` and `orders_cancelled`).
+- `ubuntu-dev`: `debug-linux-arm64` with the gate and the benchmarks, no warning, **856 of 856** (52.0 s); `release-`, `asan-`
+  and `tsan-linux-arm64` built, no warning.
+- GCC 15.2: the three trees and the debug tree with the benchmarks, built in full: 157, 159, 158 and 184 objects, no warning.
+
+### Migration from v2.2.1
+
+From `git diff 1696513 -- include`, compared member by member: every public member that is removed, renamed or retyped, and
+what replaces it. New members, types and converters are not listed; the header comments say what each sends and reads.
+
+**REST** (`exchange::kraken::rest`)
+
+| v2.2.1 | v3.0.0 |
+|---|---|
+| `AddOrderRequest::params` (`OrderParams`) | `pair` and `order`, a `RestOrder` with AddOrder's names (`ordertype`, `type`, `volume`, `price`, `price2`, `trigger`, `oflags`, `timeinforce`, ...) |
+| `AddOrderBatchRequest::orders` (`std::vector<OrderParams>`) | `std::vector<RestOrder>` |
+| `apply_order_params_to_rest` | gone: `build()` writes the order |
+| `EditOrderRequest::volume`, `display_vol` (`double`) | `TickPrice` |
+| `EditOrderRequest::price`, `price2`; `AmendOrderRequest::limit_price`, `trigger_price` (`double`) | `RestPrice`: absolute, or relative with `+`, `-` or `#`, in the quote currency or in percent |
+| `AmendOrderRequest::order_qty`, `display_qty` (`double`) | `TickPrice` |
+| `EditOrderRequest::cl_ord_id` | gone: EditOrder does not document it |
+| `EditOrderResult::txids`, `BatchOrderResult::txids` (`std::vector<std::string>`) | `txid` (`std::optional<std::string>`): the answers carry a string |
+| `CancelOrderRequest::txid` (`std::string`) | `std::optional<std::string>`, beside `cl_ord_id`: set exactly one |
+| `start`, `end` of `GetClosedOrdersRequest`, `GetTradesHistoryRequest` and `GetLedgersRequest` (`double`) | `TimeOrId`: a unix timestamp or an id |
+| `ofs` of the same three | gone (deprecated): `with_cursor`, `cursor`, and the result's `cursor` |
+| `GetLedgersRequest::aclass` | gone (deprecated): `assets_by_class`, a list of `{asset, aclass}` |
+| `QueryLedgersRequest::trades` | gone (deprecated) |
+| `LedgersResult::count` (`int32_t`) | `std::optional<int32_t>`: null reads as unset |
+| `AssetPairInfo::fees`, `fees_maker` | gone (deprecated: always empty) |
+| `DepositMethod::limit` (`std::string`) | `std::optional<std::string>`: unset for `false`, the document's "no limit" |
+
+**Shared** (`exchange::kraken`)
+
+| v2.2.1 | v3.0.0 |
+|---|---|
+| `OrderParams::symbol`, `deadline`, `validate` | gone: `OrderParams` is an order of a WebSocket `BatchAddRequest`, which has the three |
+
+**WebSocket** (`exchange::kraken::ws`)
+
+| v2.2.1 | v3.0.0 |
+|---|---|
+| `CancelOnDisconnectRequest`, `CancelOnDisconnectResponse`, `MessageKind::CancelOnDisconnectResponse` | `CancelAllOrdersAfterRequest`, `CancelAllOrdersAfterResponse`, `MessageKind::CancelAllOrdersAfterResponse` (the method `cancel_all_orders_after`) |
+| `CancelOrderRequest::order_ids`, `cl_ord_ids` | `order_id`, `cl_ord_id` or `order_userref`: one order per request (#83); several go in a `BatchCancelRequest` |
+| `CancelOrderResponse::orders_cancelled`, `CancelOrderResult` | `order_id`, `cl_ord_id` and `warnings` of the one order |
+| `BatchCancelRequest::order_ids` | `orders` (required), beside `cl_ord_ids` |
+| `BatchCancelResponse::orders_cancelled` | `count` |
+| `BatchAddResult::success`, `error` | gone: they are the response's; an order has `order_id`, `cl_ord_id`, `order_userref`, `warnings` |
+| `AmendOrderRequest::triggers` | `trigger_price` and `trigger_price_type` |
+| `EditOrderRequest::order_id` (optional) | `std::string` (required), with `symbol` |
+| `EditOrderRequest::cl_ord_id`, `new_cl_ord_id`; `EditOrderResponse::cl_ord_id` | gone: edit_order does not document them |
+| `SubscribeRequest::snapshot_trades` | `snap_trades`, beside `snap_orders`; `snapshot` on `executions` is refused (deprecated) |
+| `ExecutionData::leaves_qty` | gone: the executions page does not document it |
+| `BalanceData::hold_trade` | gone: the balances page does not document it (`wallets` has the balance of each wallet) |
+| `InstrumentInfo::margin_initial` (`int32_t`) | `std::optional<double>`: every value measured is a fraction |
+| `OHLCData::timestamp` | gone (deprecated): `interval_begin` |
+
+**What is sent and read differently, with the same members**
+- REST sizes and prices are exact decimals: `std::to_string` sent `0.12345678` as `0.123457` and `0.00000001` as `0.000000`.
+- A REST order's `leverage` is what is set: a set `margin` sent `leverage=5`. A set REST bool is sent when false too.
+- REST time in force is upper case, with FOK; WebSocket writes `fok`.
+- The REST signature covers the query, for `account_id`.
+- An unsubscribe carries the subscription's parameters (depth, interval, event trigger, venue), without which Kraken answered
+  "Subscription ... not Found".
+- `KrakenWsClient` resolves a request with its first answer, as before: hence one order per `CancelOrderRequest` (#83).

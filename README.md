@@ -819,6 +819,7 @@ auto [ack, handle] = sub_fut.get();
 |---|---|---|---|
 | `Ticker` | `TickerSubscribeRequest` | `TickerMessage` | No |
 | `Book` | `BookSubscribeRequest` | `BookMessage` | No |
+| `Level3` | `Level3SubscribeRequest` | `Level3Message` | Yes |
 | `Trade` | `TradeSubscribeRequest` | `TradeMessage` | No |
 | `OHLC` | `OHLCSubscribeRequest` | `OHLCMessage` | No |
 | `Instrument` | `InstrumentSubscribeRequest` | `InstrumentMessage` | No |
@@ -826,13 +827,44 @@ auto [ack, handle] = sub_fut.get();
 | `Balances` | `BalancesSubscribeRequest` | `BalancesMessage` | Yes |
 
 Private channels need a token obtained via `GetWebSocketsTokenRequest` over REST. Pass it in the subscribe request's `token` field.
+`Executions` and `Balances` are on `PRIVATE_WS_URL`, and `Level3` is on an endpoint of its own, `LEVEL3_WS_URL`.
 
-The `level3` channel has no typed request or message: a `SubscribeRequest` whose `channel` is `SubscribeChannel::Level3`
-subscribes to it, and `identify_message()` returns `MessageKind::Level3` for its frames, which the caller parses itself.
+A request has the parameters of its channel's page, under the page's names: `depth` (book, level3), `interval` (ohlc),
+`event_trigger` (ticker), `include_tokenized_assets` and `execution_venue` (instrument), `snap_orders`, `snap_trades`,
+`order_status` and `ratecounter` (executions), `rebased` and `users` (executions, balances). The executions page deprecates
+`snapshot` on that channel, so a request that sets it there is refused ([#66](https://github.com/tomlin256/cryptocogs/issues/66)).
+`handle.cancel()` sends the unsubscribe with the subscription's parameters, which the venue needs to find the subscription.
+
+### WebSocket — trading methods
+
+Each goes through `execute()` on `PRIVATE_WS_URL`, with the token in the request's `token` field.
+
+| Method | Request type | Response |
+|---|---|---|
+| `add_order` | `AddOrderRequest` | `AddOrderResponse` |
+| `amend_order` | `AmendOrderRequest` | `AmendOrderResponse` |
+| `edit_order` | `EditOrderRequest` | `EditOrderResponse` |
+| `cancel_order` | `CancelOrderRequest` | `CancelOrderResponse` |
+| `cancel_all` | `CancelAllRequest` | `CancelAllResponse` |
+| `cancel_all_orders_after` | `CancelAllOrdersAfterRequest` | `CancelAllOrdersAfterResponse` |
+| `batch_add` | `BatchAddRequest` | `BatchAddResponse` |
+| `batch_cancel` | `BatchCancelRequest` | `BatchCancelResponse` |
+
+A `CancelOrderRequest` names one order. Kraken answers each order of a cancel separately, and the client resolves a request with its
+first answer ([#83](https://github.com/tomlin256/cryptocogs/issues/83)), so several orders go in a `BatchCancelRequest`.
+`CancelAllOrdersAfterRequest` is the dead man's switch: every order is cancelled when `timeout` seconds pass without another such
+request, and a `timeout` of 0 turns it off.
 
 ---
 
 ## REST endpoint reference
+
+Each request has the parameters of its endpoint in Kraken's Spot REST OpenAPI document, under the document's names, and each result
+reads the fields that the document gives it; what the document deprecates is not offered. Every private request has `otp`, the
+one-time password of a key with two-factor authentication. The account-data requests have `account_id`, for a wallet account other
+than the default one, which is sent in the query. For xStocks, Ticker, OHLC, Depth and Trades need `asset_class` set to
+`tokenized_asset`, and AssetPairs `aclass_base`; `rebase_multiplier` says whether their amounts are in terms of the equity or of the
+tokens.
 
 ### Public
 
@@ -856,9 +888,12 @@ subscribes to it, and `identify_message()` returns `MessageKind::Level3` for its
 | `GetTradeBalanceRequest` | `TradeBalance` |
 | `GetOpenOrdersRequest` | `OpenOrdersResult` |
 | `GetClosedOrdersRequest` | `ClosedOrdersResult` |
+| `QueryOrdersRequest` | `QueryOrdersResultWrapper` |
 | `GetTradesHistoryRequest` | `TradesHistoryResult` |
+| `QueryTradesRequest` | `QueryTradesResultWrapper` |
 | `GetOpenPositionsRequest` | `OpenPositionsResult` |
 | `GetLedgersRequest` | `LedgersResult` |
+| `QueryLedgersRequest` | `QueryLedgersResultWrapper` |
 
 ### Private — trading
 
@@ -882,6 +917,7 @@ subscribes to it, and `identify_message()` returns `MessageKind::Level3` for its
 | `GetDepositAddressesRequest` | `DepositAddressesResult` |
 | `WithdrawRequest` | `WithdrawResult` |
 | `CancelWithdrawalRequest` | `CancelWithdrawalResult` |
+| `CreateSubaccountRequest` | `CreateSubaccountResult` |
 | `AllocateEarnRequest` | `EarnBoolResult` |
 | `DeallocateEarnRequest` | `EarnBoolResult` |
 
