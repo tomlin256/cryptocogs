@@ -127,30 +127,27 @@ int main(int argc, char* argv[]) {
         // REST: Trading – place, amend, cancel
         // ============================================================
         {
-            // Build shared OrderParams once; use for BOTH REST and WebSocket.
-            OrderParams op;
-            op.order_type  = OrderType::Limit;
-            op.side        = Side::Buy;
-            op.symbol      = "XBTUSD";     // REST pair name
-            op.order_qty   = 1.2;
-            op.limit_price = TickPrice::from(26500.0, 1);
-            op.order_userref = 100054;
-
+            // The same limit order on both transports. Each has its own order type: REST's has AddOrder's names (pair,
+            // volume, price), WebSocket's add_order's (symbol, order_qty, limit_price); the enums are shared.
             // --- REST ---
             rest::AddOrderRequest rest_req;
-            rest_req.params = op;
+            rest_req.pair            = "XBTUSD";     // REST pair name
+            rest_req.order.ordertype = OrderType::Limit;
+            rest_req.order.type      = Side::Buy;
+            rest_req.order.volume    = TickPrice::from(1.2, 8);
+            rest_req.order.price     = rest::RestPrice::absolute(TickPrice::from(26500.0, 1));
+            rest_req.order.userref   = 100054;
             auto http = rest_req.build(creds);
             std::cout << "POST " << http.path << " body=" << http.body.substr(0,60) << "...\n";
 
-            // --- WebSocket: the same order. The pair is in WS format (BTC/USD) and the frame carries the token. ---
-            op.symbol = "BTC/USD";
+            // --- WebSocket: the pair is in WS format (BTC/USD), and the frame carries the token. ---
             ws::AddOrderRequest ws_req;
-            ws_req.order_type    = op.order_type;
-            ws_req.side          = op.side;
-            ws_req.order_qty     = op.order_qty;
-            ws_req.symbol        = op.symbol;
-            ws_req.limit_price   = op.limit_price;
-            ws_req.order_userref = op.order_userref;
+            ws_req.order_type    = OrderType::Limit;
+            ws_req.side          = Side::Buy;
+            ws_req.order_qty     = 1.2;
+            ws_req.symbol        = "BTC/USD";
+            ws_req.limit_price   = TickPrice::from(26500.0, 1);
+            ws_req.order_userref = 100054;
             ws_req.token         = ws_creds.token;
             ws_req.req_id        = 123456;
             ws_send(ws_req.to_json(), ws_creds);
@@ -163,11 +160,11 @@ int main(int argc, char* argv[]) {
         }
 
         {
-            // AmendOrder – same structure in both REST and WS
+            // AmendOrder – REST and WS
             // REST:
             rest::AmendOrderRequest rest_amend;
             rest_amend.txid        = "OA5JGQ-SBMRC-SCJ7J7";
-            rest_amend.limit_price = 27000.0;
+            rest_amend.limit_price = rest::RestPrice::absolute(TickPrice::from(27000.0, 1));
             auto http = rest_amend.build(creds);
             std::cout << "POST " << http.path << "\n";
 
@@ -206,9 +203,17 @@ int main(int argc, char* argv[]) {
         }
 
         {
-            // BatchAdd – build shared OrderParams vector, use for both REST and WS
+            // BatchAdd – two limit buys, as a REST batch and as a WS batch
             // (Built by assignment: a designated-initialiser list that leaves members out draws
             // -Wmissing-field-initializers from GCC, and -Wmissing-designated-field-initializers from clang 23.)
+            auto rest_limit_buy = [](double price) {
+                rest::RestOrder o;
+                o.ordertype = OrderType::Limit;
+                o.type      = Side::Buy;
+                o.volume    = TickPrice::from(0.5, 8);
+                o.price     = rest::RestPrice::absolute(TickPrice::from(price, 1));
+                return o;
+            };
             auto limit_buy = [](double price) {
                 OrderParams p;
                 p.order_type  = OrderType::Limit;
@@ -223,8 +228,9 @@ int main(int argc, char* argv[]) {
 
             // REST
             rest::AddOrderBatchRequest rest_batch;
-            rest_batch.pair   = "XBTUSD";
-            rest_batch.orders = ops;
+            rest_batch.pair = "XBTUSD";
+            rest_batch.orders.push_back(rest_limit_buy(26000.0));
+            rest_batch.orders.push_back(rest_limit_buy(25500.0));
             auto http = rest_batch.build(creds);
             std::cout << "POST " << http.path << "\n";
 

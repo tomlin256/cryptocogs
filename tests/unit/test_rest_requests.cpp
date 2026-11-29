@@ -18,6 +18,8 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 using namespace exchange::kraken::rest;
@@ -151,11 +153,11 @@ TEST(PrivateRequests, GetClosedOrders_Path) {
 
 TEST(PrivateRequests, AddOrder_Path) {
     AddOrderRequest req;
-    req.params.order_type = exchange::OrderType::Limit;
-    req.params.side       = exchange::Side::Buy;
-    req.params.symbol     = "XBTUSD";
-    req.params.order_qty  = 0.001;
-    req.params.limit_price = exchange::kraken::TickPrice::from(30000.0, 4);
+    req.pair            = "XBTUSD";
+    req.order.ordertype = exchange::OrderType::Limit;
+    req.order.type      = exchange::Side::Buy;
+    req.order.volume    = exchange::kraken::TickPrice::from(0.001, 8);
+    req.order.price     = RestPrice::absolute(exchange::kraken::TickPrice::from(30000.0, 4));
     auto http = req.build(make_dummy_creds());
     EXPECT_EQ(http.path, "/0/private/AddOrder");
     EXPECT_EQ(http.method, HttpRequest::Method::POST);
@@ -218,6 +220,19 @@ TEST(TypeSystem, PrivateRequestIsBaseOf) {
 
 namespace {
 
+std::string url_decode(const std::string& raw) {
+    std::string out;
+    for (std::size_t i = 0; i < raw.size(); ++i) {
+        if (raw[i] == '%' && i + 2 < raw.size()) {
+            out += static_cast<char>(std::stoi(raw.substr(i + 1, 2), nullptr, 16));
+            i += 2;
+        } else {
+            out += raw[i];
+        }
+    }
+    return out;
+}
+
 // The fields of a form body, decoded, less the nonce.
 std::map<std::string, std::string> form_fields(const std::string& body) {
     std::map<std::string, std::string> fields;
@@ -226,17 +241,7 @@ std::map<std::string, std::string> form_fields(const std::string& body) {
         const std::size_t amp = body.find('&', pos);
         const std::string pair = body.substr(pos, amp == std::string::npos ? std::string::npos : amp - pos);
         const std::size_t eq = pair.find('=');
-        std::string value;
-        const std::string raw = pair.substr(eq + 1);
-        for (std::size_t i = 0; i < raw.size(); ++i) {
-            if (raw[i] == '%' && i + 2 < raw.size()) {
-                value += static_cast<char>(std::stoi(raw.substr(i + 1, 2), nullptr, 16));
-                i += 2;
-            } else {
-                value += raw[i];
-            }
-        }
-        fields[pair.substr(0, eq)] = value;
+        fields[url_decode(pair.substr(0, eq))] = url_decode(pair.substr(eq + 1));
         if (amp == std::string::npos) break;
         pos = amp + 1;
     }
@@ -244,9 +249,19 @@ std::map<std::string, std::string> form_fields(const std::string& body) {
     return fields;
 }
 
+// A JSON body less its nonce, which must be a string.
+json json_body(const HttpRequest& http) {
+    EXPECT_EQ(http.headers.at("Content-Type"), "application/json");
+    json body = json::parse(http.body);
+    EXPECT_TRUE(body.contains("nonce") && body["nonce"].is_string());
+    body.erase("nonce");
+    return body;
+}
+
 using Fields = std::map<std::string, std::string>;
 
 template<typename T> concept HasOfs    = requires(T r) { r.ofs; };
+template<typename T> concept HasClOrdId = requires(T r) { r.cl_ord_id; };
 template<typename T> concept HasAclass = requires(T r) { r.aclass; };
 template<typename T> concept HasTrades = requires(T r) { r.trades; };
 
@@ -434,4 +449,245 @@ TEST(KrakenRestAccountData, QueryLedgers) {
     req.rebase_multiplier = exchange::kraken::RebaseMultiplier::Base;
     EXPECT_EQ(form_fields(req.build(make_dummy_creds()).body),
               (Fields{{"id", "L4UESK-KG3EQ-UFO4T5,LMKZCZ-Z3GVL-CXKK4H"}, {"rebase_multiplier", "base"}}));
+}
+
+// ---------------------------------------------------------------------------
+// Trading — the REST order with AddOrder's names, and exact decimals.
+// ---------------------------------------------------------------------------
+
+using exchange::kraken::TickPrice;
+using exchange::kraken::OrderType;
+using exchange::kraken::Side;
+
+// EditOrder documents no cl_ord_id.
+static_assert(!HasClOrdId<EditOrderRequest>);
+
+// The enums that rest_api.hpp declares.
+static_assert(std::is_same_v<std::underlying_type_t<OrderFlag>, std::uint8_t>);
+static_assert(std::is_same_v<std::underlying_type_t<RestPrice::Offset>, std::uint8_t>);
+
+TEST(KrakenRestPrice, EachForm) {
+    EXPECT_EQ(RestPrice::absolute(TickPrice::from(30000.5, 1)).str(), "30000.5");
+    EXPECT_EQ(RestPrice::plus(TickPrice::from(1.5, 1)).str(), "+1.5");
+    EXPECT_EQ(RestPrice::minus(TickPrice::from(2, 0)).str(), "-2");
+    EXPECT_EQ(RestPrice::either(TickPrice::from(3, 0)).str(), "#3");
+    EXPECT_EQ(RestPrice::plus(TickPrice::from(1.5, 1), true).str(), "+1.5%");
+    EXPECT_EQ(RestPrice::minus(TickPrice::from(2, 0), true).str(), "-2%");
+    EXPECT_THROW(std::ignore = RestPrice::plus(TickPrice::from(-1, 0)).str(), std::invalid_argument);
+}
+
+// The order of the authentication guide's example: its payload, less the nonce.
+TEST(KrakenRestAddOrder, TheAuthenticationGuidesOrder) {
+    AddOrderRequest req;
+    req.pair            = "XBTUSD";
+    req.order.ordertype = OrderType::Limit;
+    req.order.type      = Side::Buy;
+    req.order.volume    = TickPrice::from(1.25, 2);
+    req.order.price     = RestPrice::absolute(TickPrice::from(37500, 0));
+    EXPECT_EQ(form_fields(req.build(make_dummy_creds()).body),
+              (Fields{{"ordertype", "limit"}, {"pair", "XBTUSD"}, {"price", "37500"}, {"type", "buy"}, {"volume", "1.25"}}));
+}
+
+// A volume is sent as the exact decimal it is: std::to_string printed 0.12345678 as 0.123457 and 0.00000001 as 0.000000.
+TEST(KrakenRestAddOrder, VolumesAreExactDecimals) {
+    for (const auto& [volume, wire] : {std::pair{0.12345678, "0.12345678"}, std::pair{0.00000001, "0.00000001"}}) {
+        AddOrderRequest req;
+        req.pair         = "XBTUSD";
+        req.order.volume = TickPrice::from(volume, 8);
+        EXPECT_EQ(form_fields(req.build(make_dummy_creds()).body).at("volume"), wire);
+    }
+}
+
+// A stop-loss-limit's price is its trigger and price2 its limit; a trailing stop's price is relative.
+TEST(KrakenRestAddOrder, TriggeredOrdersUsePriceAndPrice2) {
+    AddOrderRequest stop;
+    stop.pair            = "XBTUSD";
+    stop.order.ordertype = OrderType::StopLossLimit;
+    stop.order.type      = Side::Sell;
+    stop.order.volume    = TickPrice::from(1, 0);
+    stop.order.price     = RestPrice::absolute(TickPrice::from(25000, 0));
+    stop.order.price2    = RestPrice::absolute(TickPrice::from(24900, 0));
+    stop.order.trigger   = exchange::kraken::TriggerReference::Index;
+    const Fields f = form_fields(stop.build(make_dummy_creds()).body);
+    EXPECT_EQ(f.at("ordertype"), "stop-loss-limit");
+    EXPECT_EQ(f.at("price"), "25000");
+    EXPECT_EQ(f.at("price2"), "24900");
+    EXPECT_EQ(f.at("trigger"), "index");
+
+    AddOrderRequest trailing;
+    trailing.pair            = "XBTUSD";
+    trailing.order.ordertype = OrderType::TrailingStop;
+    trailing.order.volume    = TickPrice::from(1, 0);
+    trailing.order.price     = RestPrice::plus(TickPrice::from(1.5, 1), true);
+    EXPECT_EQ(form_fields(trailing.build(make_dummy_creds()).body).at("price"), "+1.5%");
+}
+
+TEST(KrakenRestAddOrder, EveryDocumentedField) {
+    AddOrderRequest req;
+    req.pair              = "TSLAxUSD";
+    req.order.ordertype   = OrderType::Iceberg;
+    req.order.type        = Side::Buy;
+    req.order.volume      = TickPrice::from(10, 0);
+    req.order.displayvol  = TickPrice::from(1, 0);
+    req.order.price       = RestPrice::absolute(TickPrice::from(200.25, 2));
+    req.order.leverage    = "2";
+    req.order.reduce_only = true;
+    req.order.stptype     = exchange::kraken::StpType::CancelBoth;
+    req.order.oflags      = {OrderFlag::Post, OrderFlag::Fciq};
+    req.order.timeinforce = exchange::TimeInForce::GTD;
+    req.order.starttm     = "+60";
+    req.order.expiretm    = "+3600";
+    req.order.cl_ord_id   = "arb-20240509-00010";
+    req.close             = RestClose{OrderType::StopLossLimit, RestPrice::absolute(TickPrice::from(190, 0)),
+                                      RestPrice::absolute(TickPrice::from(189, 0))};
+    req.asset_class       = exchange::kraken::AssetClass::TokenizedAsset;
+    req.deadline          = "2026-11-29T12:00:00Z";
+    req.validate          = true;
+    req.broker            = "AA00 BROKER";
+    const auto http = req.build(make_dummy_creds());
+    EXPECT_EQ(form_fields(http.body),
+              (Fields{{"pair", "TSLAxUSD"}, {"ordertype", "iceberg"}, {"type", "buy"}, {"volume", "10"},
+                      {"displayvol", "1"}, {"price", "200.25"}, {"leverage", "2"}, {"reduce_only", "true"},
+                      {"stptype", "cancel-both"}, {"oflags", "post,fciq"}, {"timeinforce", "GTD"}, {"starttm", "+60"},
+                      {"expiretm", "+3600"}, {"cl_ord_id", "arb-20240509-00010"}, {"close[ordertype]", "stop-loss-limit"},
+                      {"close[price]", "190"}, {"close[price2]", "189"}, {"asset_class", "tokenized_asset"},
+                      {"deadline", "2026-11-29T12:00:00Z"}, {"validate", "true"}, {"broker", "AA00 BROKER"}}));
+    // The page: "URL encoding of the + character changes it to a space, so please use %2b": the body has it encoded.
+    EXPECT_NE(http.body.find("starttm=%2B60"), std::string::npos) << http.body;
+}
+
+TEST(KrakenRestAddOrder, TimeInForceIsUpperCaseWithFok) {
+    AddOrderRequest req;
+    req.pair              = "XBTUSD";
+    req.order.timeinforce = exchange::TimeInForce::FOK;
+    EXPECT_EQ(form_fields(req.build(make_dummy_creds()).body).at("timeinforce"), "FOK");
+}
+
+TEST(KrakenRestAddOrder, RefusesWhatTheEndpointForbids) {
+    AddOrderRequest both_ids;
+    both_ids.pair            = "XBTUSD";
+    both_ids.order.userref   = 1;
+    both_ids.order.cl_ord_id = "c-1";
+    EXPECT_THROW(std::ignore = both_ids.build(make_dummy_creds()), std::invalid_argument);
+
+    AddOrderRequest both_fee_flags;
+    both_fee_flags.pair         = "XBTUSD";
+    both_fee_flags.order.oflags = {OrderFlag::Fcib, OrderFlag::Fciq};
+    EXPECT_THROW(std::ignore = both_fee_flags.build(make_dummy_creds()), std::invalid_argument);
+}
+
+// A JSON body: each order an object, its values typed as the endpoint documents them.
+TEST(KrakenRestAddOrderBatch, OrdersAreObjectsOfAJsonBody) {
+    RestOrder first;
+    first.ordertype = OrderType::Limit;
+    first.type      = Side::Buy;
+    first.volume    = TickPrice::from(1.2, 1);
+    first.price     = RestPrice::absolute(TickPrice::from(40000, 0));
+    first.userref   = 7;
+    first.oflags    = {OrderFlag::Post};
+    RestOrder second;
+    second.ordertype   = OrderType::StopLossLimit;
+    second.type        = Side::Sell;
+    second.volume      = TickPrice::from(0.00000001, 8);
+    second.price       = RestPrice::absolute(TickPrice::from(37000, 0));
+    second.price2      = RestPrice::absolute(TickPrice::from(36000, 0));
+    second.reduce_only = false;
+    second.timeinforce = exchange::TimeInForce::IOC;
+    second.cl_ord_id   = "6d1b345e-2821-40e2-ad83-4ecb18a06876";
+
+    AddOrderBatchRequest req;
+    req.pair        = "XBTUSD";
+    req.orders      = {first, second};
+    req.deadline    = "2026-11-29T12:00:00Z";
+    req.validate    = false;
+    req.asset_class = exchange::kraken::AssetClass::Currency;
+    req.broker      = "B1";
+    const auto http = req.build(make_dummy_creds());
+    EXPECT_EQ(http.path, "/0/private/AddOrderBatch");
+    EXPECT_EQ(json_body(http), json::parse(R"({"pair":"XBTUSD","deadline":"2026-11-29T12:00:00Z","validate":false,
+        "asset_class":"currency","broker":"B1","orders":[
+        {"ordertype":"limit","type":"buy","volume":"1.2","price":"40000","userref":7,"oflags":"post"},
+        {"ordertype":"stop-loss-limit","type":"sell","volume":"0.00000001","price":"37000","price2":"36000",
+         "reduce_only":false,"timeinforce":"IOC","cl_ord_id":"6d1b345e-2821-40e2-ad83-4ecb18a06876"}]})"));
+}
+
+// The batch documents GTC, IOC and GTD for an order, not FOK.
+TEST(KrakenRestAddOrderBatch, FokIsRefused) {
+    RestOrder order;
+    order.timeinforce = exchange::TimeInForce::FOK;
+    AddOrderBatchRequest req;
+    req.pair   = "XBTUSD";
+    req.orders = {order};
+    EXPECT_THROW(std::ignore = req.build(make_dummy_creds()), std::invalid_argument);
+}
+
+TEST(KrakenRestEditOrder, EveryDocumentedField) {
+    EditOrderRequest req;
+    req.txid            = "OHYO67-6LP66-HMQ437";
+    req.pair            = "XXBTZGBP";
+    req.volume          = TickPrice::from(0.0003, 8);
+    req.display_vol     = TickPrice::from(0.0001, 8);
+    req.price           = RestPrice::either(TickPrice::from(2, 0), true);
+    req.price2          = RestPrice::absolute(TickPrice::from(32500, 0));
+    req.post_only       = true;
+    req.deadline        = "2026-11-29T12:00:00Z";
+    req.userref         = 9;
+    req.validate        = false;
+    req.cancel_response = true;
+    req.asset_class     = exchange::kraken::AssetClass::TokenizedAsset;
+    EXPECT_EQ(form_fields(req.build(make_dummy_creds()).body),
+              (Fields{{"txid", "OHYO67-6LP66-HMQ437"}, {"pair", "XXBTZGBP"}, {"volume", "0.00030000"},
+                      {"displayvol", "0.00010000"}, {"price", "#2%"}, {"price2", "32500"}, {"oflags", "post"},
+                      {"deadline", "2026-11-29T12:00:00Z"}, {"userref", "9"}, {"validate", "false"},
+                      {"cancel_response", "true"}, {"asset_class", "tokenized_asset"}}));
+}
+
+TEST(KrakenRestAmendOrder, EveryDocumentedField) {
+    AmendOrderRequest req;
+    req.cl_ord_id     = "c-1";
+    req.order_qty     = TickPrice::from(0.12345678, 8);
+    req.display_qty   = TickPrice::from(0.01, 2);
+    req.limit_price   = RestPrice::plus(TickPrice::from(5, 0), true);
+    req.trigger_price = RestPrice::minus(TickPrice::from(10, 0));
+    req.pair          = "TSLAx/USD";
+    req.post_only     = false;
+    req.deadline      = "2026-11-29T12:00:00Z";
+    EXPECT_EQ(form_fields(req.build(make_dummy_creds()).body),
+              (Fields{{"cl_ord_id", "c-1"}, {"order_qty", "0.12345678"}, {"display_qty", "0.01"}, {"limit_price", "+5%"},
+                      {"trigger_price", "-10"}, {"pair", "TSLAx/USD"}, {"post_only", "false"},
+                      {"deadline", "2026-11-29T12:00:00Z"}}));
+}
+
+// "Either txid or cl_ord_id is required"; the prices take + and - (and %), not #.
+TEST(KrakenRestAmendOrder, RefusesWhatTheEndpointForbids) {
+    AmendOrderRequest no_order;
+    no_order.limit_price = RestPrice::absolute(TickPrice::from(100, 0));
+    EXPECT_THROW(std::ignore = no_order.build(make_dummy_creds()), std::invalid_argument);
+
+    AmendOrderRequest hash;
+    hash.txid        = "O1";
+    hash.limit_price = RestPrice::either(TickPrice::from(1, 0));
+    EXPECT_THROW(std::ignore = hash.build(make_dummy_creds()), std::invalid_argument);
+}
+
+TEST(KrakenRestCancelOrder, ByTxidOrClientIdButNotBoth) {
+    CancelOrderRequest by_cl;
+    by_cl.cl_ord_id = "c-1";
+    EXPECT_EQ(form_fields(by_cl.build(make_dummy_creds()).body), (Fields{{"cl_ord_id", "c-1"}}));
+
+    EXPECT_THROW(std::ignore = CancelOrderRequest{}.build(make_dummy_creds()), std::invalid_argument);
+    CancelOrderRequest both;
+    both.txid      = "O1";
+    both.cl_ord_id = "c-1";
+    EXPECT_THROW(std::ignore = both.build(make_dummy_creds()), std::invalid_argument);
+}
+
+// The orders and the client ids are lists of objects.
+TEST(KrakenRestCancelOrderBatch, OrdersAndClientIdsAreObjects) {
+    CancelOrderBatchRequest req;
+    req.orders     = {"OG5V2Y-RYKVL-DT3V3B", "OP5V2Y-RYKVL-ET3V3B"};
+    req.cl_ord_ids = std::vector<std::string>{"6d1b345e-2821-40e2-ad83-4ecb18a06876"};
+    EXPECT_EQ(json_body(req.build(make_dummy_creds())),
+              json::parse(R"({"orders":[{"txid":"OG5V2Y-RYKVL-DT3V3B"},{"txid":"OP5V2Y-RYKVL-ET3V3B"}],
+                              "cl_ord_ids":[{"cl_ord_id":"6d1b345e-2821-40e2-ad83-4ecb18a06876"}]})"));
 }
