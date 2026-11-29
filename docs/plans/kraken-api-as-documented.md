@@ -662,3 +662,69 @@ Committed as `53e5e6d` and pushed; #81 is closed with its comment. Nothing was r
 - `OrderParams` lost `symbol`, `deadline` and `validate`, which the plan did not name: with REST orders on `RestOrder`, nothing
   sent them.
 - `test_client.cpp` and a Step 3 test in `test_kraken_ws_methods.cpp` used the removed members, and were found by the first build.
+
+### Step 6 — REST market data, funding, earn, subaccounts, and `otp` (#82)
+
+*Start from green.* `53e5e6d`, the Step 5 checkpoint, and `b806550`, its record.
+
+*Measured first.* The public parameters against `api.kraken.com` with curl, 2026-11-29. `execution_venue=bitnomial-exchange` (the
+WebSocket spelling) is answered "EGeneral:Invalid arguments", and `bitnomial_exchange` with the venue's pairs. Assets' `margin_rate`
+is a string (`"0.01"` for XXBT, `"0.02"` for TSLAx) where the document gives a number. The TSLAx asset also carries
+`max_collateral_balance_usd_value` and `token_multiplier`, which the document does not list and nothing reads. A `country_code` of
+`ZZ` is "EGeneral:Invalid arguments".
+
+*The change.*
+- `PrivateRequest::otp`, sent by `make_private_request` and `make_private_json_request` when it is set (D5).
+- The public requests: `assetVersion` (an `int32_t`; the document supports only 1) on Assets, AssetPairs, Ticker, OHLC, Depth and
+  Trades; AssetPairs' `aclass_base` (`AssetClass`), `country_code` (encoded) and `execution_venues` (R1: a list beside `pairs`), sent
+  as `execution_venue`, a comma list in the spelling of a new `kraken_rest_execution_venue_to_string` (R5); `asset_class`
+  (`AssetClass`) on Ticker, OHLC, Depth and Trades. One helper, `append_query`, builds the queries.
+- The results: `SystemStatus` (`upcoming_maintenance` and `emergency`, in the structs of Step 2), `TickerInfo` (five volumes),
+  `PublicTrade::trade_id`, `AssetInfo` (three), `AssetPairInfo` (fourteen; `fees` and `fees_maker` removed, F10, D1).
+- Funding: `aclass` on the three requests, `rebase_multiplier` on DepositMethods and Withdraw, `amount` (`TickPrice`) on
+  DepositAddresses, and a set `new` sent as "true" or "false"; `DepositMethod` (three, each read as a string or as the JSON text
+  of a number), `DepositAddress::tag` and `memo`.
+- The JSON key helpers that this plan added (`get_nullable`, `get_decimal`, `get_optional`, the level3 `read_orders`,
+  `check_amend_price`, and the tests' `parse_ok`) take `std::string_view`, not `const char*`. The same pattern in code older
+  than the plan is #86.
+
+*Tests.* In `test_rest_requests.cpp`, 9 more: each public query with each new parameter and with none, the comma list in the REST
+spelling, `country_code` encoded, an empty venue list not sent; the three funding bodies; `otp` in two form bodies and in each JSON
+body (the two batches and the Ledgers list form), and absent when unset. In `test_rest_responses.cpp`, 10 more: the document's
+examples of SystemStatus (three), Assets, AssetPairs, Ticker, Trades, DepositMethods and DepositAddresses, and the live answers of
+SystemStatus, Assets (XXBT and TSLAx), AssetPairs (a pair on each venue, and TSLAxUSD with `aclass_base`), Ticker and Trades
+(TSLAxUSD with `asset_class`); `requires`-expressions that hold `fees` and `fees_maker` gone. In `test_order_type.cpp`, 2 more:
+the venue's two spellings, and REST's spellings of time in force and self-trade prevention, which Step 5 tested only through
+AddOrder's body.
+
+*Live, once.* Each public request with each new parameter, through the library, from a scratch program against `api.kraken.com`
+(2026-11-29). Every one answered ok:
+- `assetVersion=1` gave the keys `BTC` and `BTC/USD` on Assets, AssetPairs (base `BTC`, quote `USD`, `fee_volume_currency` `USD`),
+  Ticker, OHLC, Depth and Trades.
+- `asset_class=tokenized_asset` answered for TSLAxUSD on Ticker, OHLC (475 daily candles), Depth and Trades (with a `trade_id`);
+  Ticker's `asset_class=forex` with no pair answered 1466 tickers.
+- AssetPairs' `execution_venue=bitnomial_exchange` answered 29 pairs, all on that venue, and `international,bitnomial_exchange`
+  one pair of each. `country_code` answered 1295 pairs for `US` and 1429 for `GB`, of 1437 with none (with curl, the xStock
+  pairs, `aclass_base=tokenized_asset`, are 356 for each of `US`, `GB` and `FR`).
+- `pair=TSLAxUSD` is found only with `aclass_base=tokenized_asset`: without it, "EQuery:Unknown asset pair".
+
+*Checkpoint.*
+- `debug-macos-arm64`: no warning; **735 of 735**; with the gate and the benchmarks, **855 of 855**.
+- `ubuntu-dev`: `debug-linux-arm64` with the gate and the benchmarks, 38 objects, no warning, **855 of 855** (52.4 s); `release-`,
+  `asan-` and `tsan-linux-arm64` built, 36 objects each, no warning.
+- GCC 15.2: the three trees and the debug tree with the benchmarks, built in full: 157, 159, 158 and 184 objects, no warning.
+- The comparison scripts, taught `append_query` and `read_cursor`: no documented request parameter that a type cannot send, and
+  every documented field read except AssetPairs' deprecated `lot`, `fees` and `fees_maker`. The cells that are not "—" are those
+  that Steps 4 and 5 explain: the per-item fields of the Ledgers list form and of the two batches.
+
+Committed as `8de843c` and pushed; #82 is closed with its comment.
+
+*What differed from the plan.*
+- The DepositMethods example has `"limit":false`, which the appendix did not name: the old parser read `limit` as a string and threw
+  on the document's own example. `limit` is optional, and false reads as unset.
+- The DepositAddresses example has an address with `memo`, where the schema has `tag` ("tags for XRP deposit addresses and memos
+  for STX"): both are read, and the comment at the type says why.
+- A first probe reported that `country_code=US` left out TSLAxUSD. The request had no `aclass_base=tokenized_asset`, without which
+  no xStock pair is found; the comment at `GetAssetPairsRequest` says so.
+- `execution_venue` is the member `execution_venues` (R1).
+- The `std::string_view` change to the plan's helpers was not planned.
