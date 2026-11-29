@@ -39,8 +39,10 @@ using KrakenWsClient = exchange::ws::ExchangeWsClient;
 
 // ── Endpoint URL constants ────────────────────────────────────────────────────
 
+// The public channels and ping; the private channels and the trading methods; the level3 channel. Each is its pages'.
 inline constexpr std::string_view PUBLIC_WS_URL  = "wss://ws.kraken.com/v2";
 inline constexpr std::string_view PRIVATE_WS_URL = "wss://ws-auth.kraken.com/v2";
+inline constexpr std::string_view LEVEL3_WS_URL  = "wss://ws-l3.kraken.com/v2";
 
 // ── Connection-based factory ──────────────────────────────────────────────────
 //

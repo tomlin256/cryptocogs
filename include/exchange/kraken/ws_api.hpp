@@ -236,7 +236,7 @@ struct BatchAddResponse : BaseResponse {
 
 // ── 7. BATCH CANCEL ───────────────────────────────────────────────────────────
 
-// orders holds Kraken order_ids or order_userrefs, as strings, and is required; cl_ord_ids holds client identifiers.
+// orders holds Kraken order IDs or order_userref values, as strings, and is required; cl_ord_ids holds client identifiers.
 struct BatchCancelRequest : TypedWsRequest<BatchCancelResponse> {
     std::string token;
     std::vector<std::string>                orders;       // wire: orders
@@ -438,8 +438,8 @@ struct BookMessage {
 
 // ── 12. MARKET DATA - Level3 (individual orders) ─────────────────────────────
 //
-// The level3 channel needs a token and the authenticated endpoint. A snapshot lists the orders in the book; an update lists
-// order events, each with its `event`.
+// The level3 channel needs a token, and is on an endpoint of its own (LEVEL3_WS_URL, wss://ws-l3.kraken.com/v2, from its
+// page). A snapshot lists the orders in the book; an update lists order events, each with its `event`.
 
 struct Level3Order {
     std::optional<std::string> event;   // updates only: add, modify, delete
