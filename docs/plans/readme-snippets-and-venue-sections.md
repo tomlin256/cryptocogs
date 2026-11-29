@@ -1,0 +1,314 @@
+# Docs and headers are accurate, part 2: README code the build compiles, the Coinbase and Crypto.com sections, two comments
+
+**Status:** Approved as written (2026-11-29), so D1 to D6 stand at their defaults.
+
+Closes [#71](https://github.com/tomlin256/cryptocogs/issues/71), [#73](https://github.com/tomlin256/cryptocogs/issues/73),
+[#74](https://github.com/tomlin256/cryptocogs/issues/74), and the issue that Step 0 opens for the README code that does not compile
+(D1).
+
+**Milestone:** [Docs and headers are accurate](https://github.com/tomlin256/cryptocogs/milestone/1): "README, the add-an-exchange
+playbook, example comments, plan-doc links and public headers say what the code and the build do today." These are its last three
+issues, and Step 4 closes it.
+
+**Follows:** [plan docs-and-headers-accurate](docs-and-headers-accurate.md), which opened all three.
+**Not here:** the unused includes of public headers ([#72](https://github.com/tomlin256/cryptocogs/issues/72), no milestone); the
+code blocks of the playbook (audited claim by claim by the plan above; they quote declarations, they do not make calls); Quick
+start lines for the two venues; what becomes of the two common request templates that nothing derives from (D5); a release (D4).
+
+## Problem
+
+Measured at `d145e6c`.
+
+| Issue | It says | Today |
+|---|---|---|
+| #74 | The description of `CRYPTOCOGS_BUILD_BENCHMARKS` says Kraken only, and names a plan | Holds: `tests/benchmarks/CMakeLists.txt` makes one executable per enabled adapter, four in all |
+| #73 | The comment above `TypedPublicRequest` in `common/rest.hpp` gives every private request `build(const Auth&)` | Holds, and the comment is false in one more way: no request derives from either template (below) |
+| #71 | The README has no section for Coinbase or Crypto.com | Holds: one sentence, under *REST — timeouts*, names their two REST clients |
+
+The README is also false in places that no issue names: six of its C++ blocks do not compile, and one command line exits with an
+error (below). That is the milestone's goal too, so this plan takes it (D1), and holds the README's code to code that the build
+compiles, so that the next rename turns something red (D2).
+
+### What I checked (2026-11-29, `d145e6c`)
+
+**#74.** `CMakeLists.txt:60` declares `option(CRYPTOCOGS_BUILD_BENCHMARKS "Build Kraken performance benchmarks (plan
+kraken-performance-profiling)" OFF)`. `tests/benchmarks/CMakeLists.txt` makes `kraken_benchmarks`, `binance_benchmarks`,
+`coinbase_benchmarks` and `cryptocom_benchmarks`, each behind its adapter's flag, and the comment above the root's benchmark block
+says so. No check reads an option's description.
+
+**#73.** `git grep 'rest::Typed'` over `include`, `src` and `tests` finds nothing: no adapter derives from
+`exchange::rest::TypedPublicRequest` or `exchange::rest::TypedPrivateRequest`. Each adapter declares its own `PublicRequest` and
+`PrivateRequest`, with the `build` its signing needs as a pure virtual, and its own `TypedPublicRequest<R>` and
+`TypedPrivateRequest<R>` over them; its client's two `execute` overloads select on those bases
+(`std::is_base_of_v<PublicRequest, Req>`). A private request's `build` is `build(const KrakenCredentials&)` and
+`build(const CryptoComCredentials&)`, which put the nonce or the signature in the body (Kraken's calls `KrakenAuth::sign` itself), and
+`build()` for Binance and Coinbase, whose clients sign the result (`BinanceAuth::sign`, `CoinbaseAuth::sign`). The playbook (§2)
+already says that the adapters mirror the templates.
+
+In the same header the comment on `IRestAuth::sign` names Kraken and "Binance (Step 4)", a step of a plan it does not name; Coinbase
+implements `IRestAuth` too, and Crypto.com does not (its `sig` is in the body). Four more comments cite a step of a plan they do not
+name, which is plan multi-exchange-abstraction: `binance/auth.hpp:68` ("see Step 3 notes in the plan"), `kraken/auth.hpp:76`
+("Option 2, Step 3"), and `src/CMakeLists.txt:13` and `:96` (`(Step 9)`, `(Step 4+)`). The first of the two in `src/CMakeLists.txt`
+also says that "both exchange libraries link it PUBLIC, so a Binance-only build never references the Kraken library": four link it.
+
+**#71.** Both adapters are built by default and installed as `cryptocogs::coinbase` and `cryptocogs::cryptocom`.
+
+| | Coinbase (`exchange::coinbase::rest`, `::ws`) | Crypto.com (`exchange::cryptocom::rest`, `::ws`) |
+|---|---|---|
+| REST, public | 8 requests: time, products, product, book, ticker, trades, candles, stats | 5: instruments, tickers, book, candlestick, trades |
+| REST, private | 8: accounts, account, place, get and list orders, cancel one and all, fills | 8: user balance, create, cancel one and all, order detail, open orders, order history, trades |
+| WebSocket | `CoinbaseStreamClient`, pub/sub, not an `ExchangeWsClient`: ticker, level2 (and batch), matches, heartbeat, full, user (signed), raw | `ExchangeWsClient` behind a `HeartbeatResponder`: ticker, trade, book, candlestick on the market endpoint; user order and balance on the user endpoint, after `CryptoComAuthRequest` |
+| Credentials | `CoinbaseCredentials{api_key, api_secret (base64), passphrase}`; `from_file(name)` reads TOML from `~/.coinbase/<name>` | `CryptoComCredentials{api_key, api_secret}`; `from_file(name)` reads TOML from `~/.cryptocom/<name>` |
+| Examples (`--help`) | `coinbase_rest_client_example` (8 subcommands), `coinbase_ws_client_example` (5) | `cryptocom_rest_client_example` (5), `cryptocom_ws_client_example` (5) |
+
+Orders go over REST on both. Public endpoints answer from this host (`GET https://api.exchange.coinbase.com/time` and
+`https://api.crypto.com/exchange/v1/public/get-instruments`: 200), so the examples can be run.
+
+**The README's code, compiled.** Each of the 18 ```` ```cpp ```` blocks was put in a function and compiled with `-fsyntax-only`
+against `include/` and the fetched dependencies of `debug-macos-arm64` (Apple clang 21), with a declaration for each name that a
+fragment takes from the text around it (`client`, `creds`, `webSocket`, `msg`, `j`, `sub`, `callback`). 12 compile. 6 do not:
+
+| Line | Block | Error |
+|---|---|---|
+| 147 | `private_rest` | `exchange::kraken::rest::Credentials` does not exist (`KrakenCredentials`) |
+| 240 | `private_ws` | a `case` label outside a `switch`; it also reads `resp.result->token` without a check |
+| 435 | *Credentials* | `Credentials`, twice |
+| 445 | *REST — public endpoint* | `GetTickerRequest` has no `pair` (it has `pairs`, an optional vector) |
+| 479 | *REST — placing an order* | `limit_price` is a `std::optional<TickPrice>` and takes no `double`; `OrderParams` has no `qty` (`order_qty`) |
+| 575 | *WebSocket — async variants* | `subscribe_async` returns one future of an (ack, handle) pair, not a future and a handle |
+
+Compiled with only the includes they show, 5 of the 8 blocks that show includes fail, because they use `spdlog` and do not include
+it (lines 67, 117, 147, 174, 208). And four statements next to the code do not hold:
+- line 436, "line 1: api key, line 2: base64 secret": the file is TOML, `api_key = "..."` and `api_secret = "..."`;
+- lines 289 and 300: Binance has the "same `execute(req)` / `execute(req, creds)` pattern as Kraken", with the call
+  `client.execute(BinanceAccountRequest{}, BinanceCredentials{key, secret})`. The private `execute` takes a `BinanceAuth`, whose
+  constructor is `explicit`, so that call does not compile;
+- line 592: the `Level3` row of the channel table names `Level3SubscribeRequest` and `Level3Message`, which do not exist
+  (`SubscribeChannel::Level3` and `MessageKind::Level3` do);
+- lines 320 to 324: "the full Binance type/endpoint/channel reference … is in the comment block at the top of each header". Those
+  four blocks are 5 to 10 lines and say what each header holds; the signing of `order.place` is described above its declaration in
+  `ws_api.hpp`, and `BinanceAuth`'s above its own.
+
+One command line does not hold either: line 202, `./build/bin/public_ws BTC/EUR`, exits 106 with "A subcommand is required". The
+program takes a channel first (`public_ws ticker BTC/EUR`).
+
+What holds: every name in backticks (140 distinct) is found in the tree, but for the two of the `Level3` row; each of the 31 rows of
+the *REST endpoint reference* names a request whose declared response type is the row's; each of the 27 command lines names a
+program that the build makes and flags that its `--help` lists, and the other 26 a subcommand it has. The 25 public lines were run
+once against the live venues (2026-11-29, `debug-macos-arm64`, each under a 25 s watchdog): the other 24 exit 0, with market data
+in their output (the REST ones in 1 to 14 lines, the WebSocket ones in 6 to 2023).
+
+The code came from at least six changes, each of which left the README behind: the rename of `Credentials`, the TOML credentials
+file, `TickPrice` prices, the field of `GetTickerRequest`, the result of `subscribe_async`, and `BinanceAuth`. Nothing compiles the
+README, so nothing turned red. The command line came from one change, `public_ws` gaining its subcommands.
+
+**Counts that D2 would make false.** `.github/workflows/clang-tidy.yml:11` (a comment) and
+`tests/ci_checks/check_clang_tidy_workflow.cmake` (a comment and a message) say that the gate is 88 tests, 95 with the benchmarks,
+and the message says "the seven benchmark files". True today; a new unit makes them false.
+
+**The header comments the README points to.** The README sends a reader to the comment block at the top of Binance's `auth.hpp`,
+`rest_api.hpp`, `ws_streams.hpp` and `ws_api.hpp`, and the new sections will send one to Coinbase's five headers and Crypto.com's six:
+245 comment lines in those 15 and `common/rest.hpp`. None was audited claim by claim; the plan above audited the playbook only.
+
+**Environment.** Docker Desktop is not running (`open -a Docker`, then `docker start ubuntu-dev`). `CLAUDE.md` is 19717 bytes of
+21000. 41 GB of disk are free.
+
+## Decisions to confirm
+
+Defaults stand if you approve the plan as written.
+
+- **D1. The README's code outside the three issues.** *Default:* fixed here (Step 2): the six blocks, the five missing includes,
+  the four statements and the command line. Step 0 opens an issue for them in this milestone (`documentation`), with the table
+  above, and Step 2 closes it. *Alternative:* the issue only, and the milestone stays open for it.
+- **D2. Hold the README's code to code that the build compiles.** *Default:* yes. Each C++ block of the README is a copy of a file
+  of a new directory, `tests/readme_snippets/`, which the build compiles and never runs; `test_readme_snippets`, a `cmake -P` check,
+  holds the copies equal. The rules:
+  1. Every fenced C++ block of `README.md` (info string `cpp`, `c++` or `cxx`; fence ```` ``` ```` or `~~~`) starts at column 0 and
+     is directly preceded by a line `<!-- snippet: tests/readme_snippets/<file>.cpp -->`, which GitHub does not show.
+  2. The block is the file's shown text: the lines between each `// README: begin` and the next `// README: end`, each run dedented by
+     its own common indentation, the runs joined by one blank line. What is not shown is the function around a block, whose
+     parameters are the names a fragment takes from the text around it (`client`, `creds`), and a fragment's includes.
+  3. A block that shows an include shows every include of its file, so a block either shows all that it needs or nothing (a
+     fragment).
+  4. Every file of the directory is named by exactly one marker, is called `<venue>_<what>.cpp` for one of the four venues, and has
+     at least one well-formed region.
+  5. A checkout with no C++ block, or with an empty directory, is refused (a check must not pass by checking nothing). Every
+     problem is listed in one run.
+
+  `tests/CMakeLists.txt` makes `readme_snippets_<venue>` OBJECT libraries of the `<venue>_*.cpp` files behind each venue's flag, so
+  the files compile with the project's flags (`-Werror`) on every compiler CI uses, and the clang-tidy gate takes each one as a unit
+  as it takes every other source. *Cost*, sized on `test_readme_dependencies` (203 lines and 220 of fixtures): about 180 lines and
+  220 of fixtures; 24 snippet files of about 30 lines with the banner (18 blocks today, 6 new in Step 3); 2 registrations and 4
+  targets; one marker line per block in the README; a clause of about 170 bytes in `CLAUDE.md` (19717 of 21000); 24 more units
+  in the build and in the gate (time measured in Step 2); the three gate counts above, which state no count after. *Alternative:*
+  fix the blocks and compile them once in a scratch directory, with no check.
+- **D3. Audit the header comments that the README points to.** *Default:* the comment block at the top of the 15 headers and the
+  comments of `common/rest.hpp`, claim by claim as the playbook was (each claim a symbol, path or behaviour checked against the
+  tree, and recorded); a false claim is corrected in the step, and a claim that the code fails gets an issue. *Alternative:* the 11
+  of Coinbase and Crypto.com only.
+- **D4. No release.** Nothing that a build of a downstream project sees changes: comments, an option's description, the README and
+  targets that are built only with the tests. *Default:* it ships with the next release. *Alternative:* v2.2.1.
+- **D5. The two common templates that nothing derives from.** *Default:* Step 0 opens an issue (`enhancement`, no milestone: none
+  is about the API's shape): removing them changes a public header (a major), and deriving the adapters from them changes four
+  adapters. The comment of #73 says what they are until then. *Alternative:* no issue.
+- **D6. A check for the README's command lines.** *Default:* no. One line of 27 is wrong, from one change, and Steps 2 and 3 run
+  every public line once. *Alternative:* `test_readme_command_lines`: for each `./build/bin/` line of a venue that the tree builds
+  (the venue read from the program's prefix), the first argument is a subcommand that the program's `--help` lists, if it has any,
+  and every `--flag` is in the subcommand's `--help`; no network, since only `--help` runs. About 90 lines and 120 of fixtures, which
+  need small stand-in programs that print a help text.
+
+## Steps
+
+Commits go straight to `main` and are pushed after each checkpoint (they start CI runs, which are read in passing and not waited
+for). No commit message carries a closing keyword: each issue is closed by hand after its closing comment, and every text posted
+is audited with `check_public_leaks.py --tree` first. A checkout can hold another session's files (`.DS_Store` is untracked now):
+commits are made by explicit path.
+
+### Step 0 — Approval
+
+You approve or edit. Then: commit this plan (`docs(plan): readme-snippets-and-venue-sections approved as written`, status line
+changed), push (documentation only: no CI run), comment on #71, #73 and #74 with the plan's URL, and open the issues of D1 and D5
+(their bodies name this plan). *Done when:* the five issues and the plan link each other.
+
+### Step 1 — #74 and #73: an option's description, and the comments that name a venue or a step
+
+*Start from green:* `debug-macos-arm64`, full build and ctest; the count is recorded, and anything red stops the plan there.
+
+*Change.*
+- `CMakeLists.txt`: the description says what the option builds, the benchmarks of each exchange adapter that is enabled, and names
+  no plan.
+- `common/rest.hpp`: the comment above the templates says that no adapter derives from them, that each declares bases of the same
+  shape whose `build` its signing needs, and the two shapes of a private `build` with the venues of each; the comment on
+  `IRestAuth::sign` names the three venues that implement it, what each injects, and that Crypto.com signs in `build`.
+- The four other bare step references name plan multi-exchange-abstraction (the two headers) or go (`src/CMakeLists.txt`, where the
+  sentence about two libraries says four adapters).
+
+*Tests.* None is new: a description and comments change no behaviour. `cmake -LH` of a fresh scratch configure prints the new
+description; each old text is grepped for and gone.
+
+*Checkpoint.* `debug-macos-arm64` full build (every unit that includes `rest.hpp` is rebuilt) and ctest, no warning. Commit, fetch,
+push, close #73 and #74 with their comments. *Done when:* the description and the comments are as above, and the build and the
+ctest are as green as at the start.
+
+### Step 2 — The README's code, compiled (D1, D2)
+
+*Start from green* as in Step 1, with the clang-tidy gate on (`-DCRYPTOCOGS_CLANG_TIDY=clang-tidy`, off again after the step).
+
+*The gap, shown,* in two halves, neither committed:
+- The check and its fixtures are written first and run over the unedited README: red, 18 blocks with no marker.
+- The 18 blocks go into snippet files as they stand (a function per block, whose parameters are the names the block takes from the
+  text around it; the includes the block shows and no others) and the markers into the README: the check is green, and the build of
+  the four `readme_snippets_*` targets is red with the six failures of the table and the five missing `spdlog` includes.
+
+*Change.*
+- `tests/doc_checks/check_readme_snippets.cmake` and `check_readme_snippets_fixtures.cmake`, registered in `tests/CMakeLists.txt`
+  as `test_readme_snippets` and `test_readme_snippets_fixtures` (top level only, as `test_readme_dependencies` is).
+- `tests/readme_snippets/`: 18 files whose code compiles, and the four targets.
+- The README: the 18 blocks are the files' shown text; the five blocks show `#include <spdlog/spdlog.h>`; the TOML file is
+  described as `KrakenCredentials::from_file` reads it; the Binance paragraph says `execute(req, auth)` and constructs the
+  `BinanceAuth`; the `Level3` row goes, and a sentence says what the adapter does with that channel (read in this step); the Binance
+  pointer says that the reference is in the comments of each header; line 202 names a channel, and is run once against Kraken.
+- The three gate counts state no count: what they say is that the benchmark units are held, which is true at any count.
+- `CLAUDE.md`: one clause under *Tests*: a C++ block of the README is a copy of a file of `tests/readme_snippets/`, which the build
+  compiles: edit the file, then the block.
+
+*Tests.*
+- `test_readme_snippets` over the tree, and `test_readme_snippets_fixtures` over small checkouts made at run time. Accepted: blocks
+  that agree with their files (one with includes, one fragment, regions with blank lines and mixed indentation, a `~~~` fence).
+  Refused, each by a message that names the line or the file at fault: a block with no marker; a marker that names no file, or a
+  file outside the directory; a marker before a block that is not C++; a block that differs by one line; a file named twice; a file
+  that no marker names; a file with no venue prefix; a region with no end, an end with no begin, nested regions, a file with no
+  region; a block that shows an include whose file has another outside its regions; an indented C++ fence; a README with no C++
+  block; an empty directory; one run that names four problems.
+- Hand-made changes, each in a scratch copy of the repository (`rsync -a --exclude 'build*' --exclude .git`; each old text asserted
+  to occur once; the copy diffed against the tree), each of which must turn something red: a line of a README block edited; a line
+  of a shown region edited; a marker deleted; a snippet file added that no marker names; a file renamed without its venue prefix;
+  and `GetTickerRequest::pairs` renamed in `kraken/rest_api.hpp`, which must turn the build of `readme_snippets_kraken` red (the
+  compile half bites). And a change to a scratch copy of the check script for each rule, each of which must turn a fixture red.
+- The gate: the 18 new units pass clang-tidy, findings fixed in the snippets (a README block that reads an optional unchecked is
+  bad advice), and its run time is recorded.
+
+*Checkpoint.* New compiled code, so every compiler CI uses: `debug-macos-arm64` with the gate on, full build and ctest; in
+`ubuntu-dev` (GCC 13.3, `clang-tidy-23`) `debug-linux-arm64` with the gate on, full build and ctest, and `release-`, `asan-` and
+`tsan-linux-arm64` built; GCC 15.2 in the throwaway container of `docs/dev-recipes.md`, `release-`, `asan-` and `tsan-linux-arm64`
+built. Commit, fetch, push, close the D1 issue with its comment. *Done when:* both halves of the gap were red as measured, the six
+hand-made changes red, every build above without a warning, every run green, and every C++ block of the README held.
+
+### Step 3 — #71: the Coinbase and Crypto.com sections (D3)
+
+*Start from green* as in Step 1.
+
+*Measured first.* The command line of each subcommand of the four new examples is run once against the live venue, before it is
+written into the README: its exit status and first line of output are recorded (the 25 public lines of today were run for *What I
+checked*). A line that fails is read before anything is written: a README that is wrong is put right, and a venue that refuses this
+host is recorded as such. Nothing private is run (no credentials here).
+
+*Change.*
+- `## Coinbase` and `## Crypto.com`, after `## Binance` and shaped like it, as #71 lists: the namespace and the library; what the
+  adapter covers and what it does not (orders over REST only; Coinbase's pub/sub client and why it is not an `ExchangeWsClient`; the
+  Crypto.com WebSocket behind its heartbeat responder, and the `Host` header it needs); a command line for each subcommand group; a
+  public REST block, a private REST block and a WebSocket block, each a snippet file; a pointer to the header comments.
+- *Usage patterns, Credentials*: a table of the four venues, each with its credentials type, file and keys, as `from_file` reads them.
+- D3: the audit, and each correction in the header it is in.
+- The playbook: item 12 of §3, *README section*, with its snippet files, and a line in §5's done criteria. A venue added by the
+  playbook today gets no README section, which is how #71 came about.
+
+*Tests.* The 6 new snippet files are compiled and held by `test_readme_snippets`. Once, not as a test (tests have no network): a
+scratch consumer project, configured with `find_package(cryptocogs 2)` against a scratch install of `release-macos-arm64`, compiles
+all 24 snippet files against the installed headers (#71's bar) and runs every public snippet once against the live venue (each
+snippet is a function with external linkage; a scratch `main` calls them). The private blocks are compiled and not run.
+
+*Checkpoint.* As in Step 2: new compiled code. Commit, fetch, push, close #71 with its comment. *Done when:* every new command line
+and every public snippet ran against its venue or is recorded as refused; the new blocks compile against the installed headers;
+every claim of D3 is recorded with what it was found to be; every build and run green.
+
+### Step 4 — Record, and the milestone
+
+This plan's *Outcome*: commits, the figures measured above and again at each checkpoint, the audit's claims, and what differed from
+the plan. Status line to Done. Full ctest (`test_plan_docs` reads the plans). Commit, fetch, push. Then the milestone is closed
+(`gh api -X PATCH repos/tomlin256/cryptocogs/milestones/1 -f state=closed`) if no issue of it is open, and read back. *Done when:*
+pushed, the *Outcome* holds measured figures only, and the milestone is closed or the issue that keeps it open is named.
+
+### Step 5 — After the push
+
+Not blocking. `asan-macos-arm64` and `tsan-macos-arm64`, full suites, with the options of `CLAUDE.md`. The push's CI runs are read
+once they have finished, and not waited for. A finding gets its own issue. *Done when* the results are in the *Outcome*.
+
+## Designs I rejected
+
+- **Compile the README itself.** A generator turns each block into a translation unit in the build tree, with `#line` pointing at
+  the README. One copy instead of two, but a fragment's context would need a language of its own in the markdown, an editor gives no
+  completion inside a fence, and the clang-tidy gate selects every C++ source under the root that is not in `_deps`, so the
+  generated units in `build/` would become units whose names carry the tree's.
+- **One snippet file per venue, a named region per block.** 4 units instead of 24, but the file's includes are shared by its blocks,
+  so rule 3 cannot hold: a block could show two includes and need four.
+- **Compile the blocks in a test.** A `cmake -P` script cannot compile; it would need the compiler, the flags and the include path
+  of each venue passed in through generator expressions, which is the build's work done twice.
+- **Hold the playbook's code blocks too.** They quote declarations at namespace scope from headers that the playbook names; rule 2
+  wraps a block in a function. The plan above audited them.
+
+## Self-review — risks and assumptions
+
+- **A README edit starts CI**, two runs per push; they are read, not waited for.
+- **The markers are invisible on GitHub** (an HTML comment), so a reader sees no change; a renderer that shows HTML comments would
+  show one line per block.
+- **The wiring is not held by the check.** The check sees files, not targets: a `tests/CMakeLists.txt` that stopped making the four
+  targets would leave the copies equal and nothing compiled. The venue prefix (rule 4) and the glob make a new file compiled
+  without a CMake edit; removing the targets is a change to the build that a reader sees, as removing an example is. A check that
+  read the targets would need a tree's `compile_commands.json`, which an Xcode or Visual Studio tree does not write.
+- **24 more units** lengthen every build with the tests on, and the gate. The time is measured in Step 2; if it is large, one file per
+  section (rejected above) is the way back, at the cost of rule 3.
+- **Snippets are compiled, not run, by the tests.** Step 3 runs the public ones once against the live venues; a venue's later change
+  to its wire format is what the examples, not the README, would show first.
+- **A live venue can refuse this host** (a region rule, a rate limit). It is recorded, not worked around.
+- **Docker Desktop is not running.** Steps 2 and 3 need it; if it will not start, the Linux and GCC 15.2 builds are skipped, the
+  *Outcome* says so, and CI's two push workflows are the GCC 15.2 evidence.
+- **The gate's count texts** are rewritten to state no count; `test_ci_clang_tidy` reads the workflow's code and not its comments, so
+  the comment's rewrite cannot break it, and its message is text only.
+- **This plan names no plan path that does not exist**, because `test_plan_docs` reads every file for `docs/plans/<x>`.
+- **Hash and date assumptions:** every figure is at `d145e6c`, 2026-11-29, Apple clang 21 and LLVM 23; each is measured again in its
+  step, and the *Outcome* records the new figure.
+
+## Outcome
+
+Not started.
