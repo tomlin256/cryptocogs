@@ -7,9 +7,9 @@
 #
 # What it runs. Nothing is built: clang-tidy reads <tree>/compile_commands.json, so the job configures a tree with
 # CRYPTOCOGS_CLANG_TIDY set and runs the tests whose names begin clang_tidy_: one per translation unit, and the six that prove
-# the gate bites (the version, the checks, the units, three canaries). CRYPTOCOGS_BUILD_BENCHMARKS is ON so that the seven
-# benchmark units are held too: 95 tests, where a plain tree has 88. The tree is the Debug one, the kind the gate was proven on
-# (the Mac, the ubuntu-dev container) and the one the editor reads (.clangd).
+# the gate bites (the version, the checks, the units, three canaries). CRYPTOCOGS_BUILD_BENCHMARKS is ON so that the benchmark
+# units are held too: a tree without it does not compile them, so it has no test for them. The tree is the Debug one, the kind the
+# gate was proven on (the Mac, the ubuntu-dev container) and the one the editor reads (.clangd).
 #
 # A workflow of its own, like sanitizers.yml, so that a red lint run cannot mask whether the normal gate is green. It has no
 # caches on purpose (plan clang-tidy-ci-job, D1): a hit of the main workflow's would save about 23 s of a job of 3 to 4.5 minutes

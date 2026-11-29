@@ -107,6 +107,7 @@ Our own targets compile with `-Wall -Wextra -Wpedantic -Werror=deprecated-declar
 - No allocating object at namespace scope (`bugprone-throwing-static-initialization`): use a `constexpr` / `std::string_view` or a function-local static; benchmarks wrap their `BENCHMARK(...)` lines in `NOLINTBEGIN` / `NOLINTEND` for the same check.
 - An example's `main()` catches `std::exception` and `...`, writes to `std::cerr` (not spdlog: its error path allocates) and returns `EXIT_FAILURE` (`bugprone-exception-escape`). The private Kraken demos read `~/.kraken/default`; every demo takes `--help`.
 - `test_kraken_example` holds the frames `kraken_example` prints to `tests/example_checks/kraken_example_ws_frames.txt`; a deliberate change to the demo regenerates that file (the command is in the script's header) and the diff is read.
+- A C++ block of `README.md` is a copy of a file of `tests/readme_snippets/`, which the build compiles and never runs (`test_readme_snippets`; its header has the rules): edit the file, then the block.
 
 ## Coding conventions
 

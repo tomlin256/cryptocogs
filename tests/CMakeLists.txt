@@ -153,6 +153,26 @@ if(CRYPTOCOGS_BUILD_CRYPTOCOM)
 endif()
 
 #-------------------------------------------------------------------------------
+# The README's C++ (plan readme-snippets-and-venue-sections)
+#
+# Each C++ block of README.md is a copy of a file of readme_snippets/, and test_readme_snippets holds the copies equal. The files
+# are compiled here, with this directory's warning flags, and never run: they would talk to the venues. One OBJECT library per
+# venue, behind that venue's flag, of the files named <venue>_*.cpp, which is the name test_readme_snippets requires, so a new file
+# is compiled without an edit here.
+#-------------------------------------------------------------------------------
+
+foreach(_readme_venue IN ITEMS kraken binance coinbase cryptocom)
+    string(TOUPPER "${_readme_venue}" _readme_flag)
+    if(CRYPTOCOGS_BUILD_${_readme_flag})
+        file(GLOB _readme_snippets CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/readme_snippets/${_readme_venue}_*.cpp")
+        if(_readme_snippets)
+            add_library(readme_snippets_${_readme_venue} OBJECT ${_readme_snippets})
+            target_link_libraries(readme_snippets_${_readme_venue} PRIVATE ${_readme_venue} ixwebsocket spdlog::spdlog)
+        endif()
+    endif()
+endforeach()
+
+#-------------------------------------------------------------------------------
 # Unit tests
 #-------------------------------------------------------------------------------
 
@@ -352,6 +372,29 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
              COMMAND ${CMAKE_COMMAND}
                      -DSCRATCH_ROOT=${CMAKE_CURRENT_BINARY_DIR}/doc_checks
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/doc_checks/check_readme_dependencies_fixtures.cmake)
+endif()
+
+#-------------------------------------------------------------------------------
+# The README's C++ blocks are copies of files that the build compiles (plan readme-snippets-and-venue-sections): plain cmake -P
+# scripts
+#-------------------------------------------------------------------------------
+
+# Each C++ block of README.md is a copy of a file of readme_snippets/, which the readme_snippets_<venue> targets above compile. This
+# holds the copies equal, so that a header that renames what a block uses turns the build red, and the fix to the file turns this
+# test red until the block says the same. A plain script, so it runs in every tree, whichever venues it builds. Top level only,
+# where the checkout it reads is this project's own.
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    add_test(NAME test_readme_snippets
+             COMMAND ${CMAKE_COMMAND}
+                     -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/doc_checks/check_readme_snippets.cmake)
+
+    # The check itself: small checkouts whose blocks agree with their files, and ones where they do not, are made at run time and
+    # the check is run over each. A check that accepted everything would pass the test above.
+    add_test(NAME test_readme_snippets_fixtures
+             COMMAND ${CMAKE_COMMAND}
+                     -DSCRATCH_ROOT=${CMAKE_CURRENT_BINARY_DIR}/doc_checks
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/doc_checks/check_readme_snippets_fixtures.cmake)
 endif()
 
 #-------------------------------------------------------------------------------
