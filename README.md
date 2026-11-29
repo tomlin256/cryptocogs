@@ -358,6 +358,178 @@ above a type or a function says how it is used. The captured wire formats are in
 
 ---
 
+## Coinbase
+
+The Coinbase adapter (`exchange::coinbase::*`, library `cryptocogs::coinbase`) covers the Coinbase Exchange API
+(once Coinbase Pro): **REST** public market data (8 requests) and private accounts, orders and fills (8), and the
+**WebSocket feed**. Orders are placed over REST only; FIX order entry is not implemented. The feed is pub/sub with no
+per-request id, so it has a client of its own, `CoinbaseStreamClient`, over the same `IWsConnection` transport as the
+other adapters, instead of an `ExchangeWsClient`: a subscription takes effect when it is sent, and the feed's `error` and
+`subscriptions` frames go to callbacks of their own. Two example programs (public, no credentials):
+
+```bash
+# Every public REST endpoint: time, products, product, book, ticker, trades, candles, stats
+./build/bin/coinbase_rest_client_example ticker BTC-USD
+./build/bin/coinbase_rest_client_example book BTC-USD --level 2
+
+# The feed: ticker, level2, matches, heartbeat, or ticker + matches on one socket
+./build/bin/coinbase_ws_client_example ticker BTC-USD
+./build/bin/coinbase_ws_client_example multi BTC-USD
+```
+
+Coinbase refuses an unsigned subscription to the `level2` channel, so the example's `level2` uses `level2_batch`, the
+public channel with the same frames (`subscribe_level2_batch`).
+
+**REST** — `execute(req)` for a public request:
+
+<!-- snippet: tests/readme_snippets/coinbase_rest.cpp -->
+```cpp
+#include "exchange/coinbase/rest_client.hpp"
+#include <spdlog/spdlog.h>
+using namespace exchange::coinbase::rest;
+
+curl_global_init(CURL_GLOBAL_ALL);                 // once, before the first client
+CoinbaseRestClient client;                         // https://api.exchange.coinbase.com
+
+CoinbaseTickerRequest req;
+req.product_id = "BTC-USD";
+auto resp = client.execute(req);                   // RestResponse<CoinbaseTicker>
+if (resp.ok && resp.result)
+    spdlog::info("price={} bid={} ask={}", resp.result->price, resp.result->bid, resp.result->ask);
+```
+
+and `execute(req, creds)` for a private one, which the client signs (the four `CB-ACCESS-*` headers) before it sends it:
+
+<!-- snippet: tests/readme_snippets/coinbase_rest_private.cpp -->
+```cpp
+auto creds    = CoinbaseCredentials::from_file("default");         // ~/.coinbase/default
+auto accounts = client.execute(CoinbaseAccountsRequest{}, creds);  // RestResponse<CoinbaseAccountsResult>
+```
+
+**WebSocket feed** — `CoinbaseStreamClient` over the real transport:
+
+<!-- snippet: tests/readme_snippets/coinbase_ws.cpp -->
+```cpp
+#include "exchange/coinbase/ws_streams.hpp"
+#include "exchange/common/ix_ws_connection.hpp"
+#include <spdlog/spdlog.h>
+#include <chrono>
+#include <memory>
+#include <string>
+#include <thread>
+using namespace exchange::coinbase::ws;
+
+auto client = make_coinbase_stream_client(
+    std::make_shared<exchange::ws::IxWsConnection>(std::string(STREAM_URL)));
+client->set_on_error([](const CoinbaseErrorEvent& e) { spdlog::error("{}", e.message); });
+
+auto handle = client->subscribe_ticker({"BTC-USD"}, [](const CoinbaseTickerEvent& e) {
+    spdlog::info("{} price={} bid={} ask={}", e.product_id, e.price, e.best_bid, e.best_ask);
+});
+client->connect();  // the subscribe frame waits for the socket to open
+
+std::this_thread::sleep_for(std::chrono::seconds(10));
+handle.cancel();
+client->disconnect();
+```
+
+The signed `user` channel is `subscribe_user(creds, product_ids, callback)`, with the same `CoinbaseCredentials`. The
+wire formats, the signing and the venue's quirks are in the comments of the headers in
+[`include/exchange/coinbase/`](include/exchange/coinbase/) (`auth.hpp`, `rest_api.hpp`, `rest_client.hpp`, `types.hpp`,
+`ws_streams.hpp`): the block at the top of each says what it holds, and the comment above a type or a function says how
+it is used.
+
+---
+
+## Crypto.com
+
+The Crypto.com adapter (`exchange::cryptocom::*`, library `cryptocogs::cryptocom`) covers the Crypto.com Exchange v1
+API: **REST** public market data (5 requests) and private balance, orders and trades (8), and the **WebSocket** market
+and user endpoints. Orders are placed over REST only; advanced orders, bots, staking, fiat and margin are not covered. A
+private request signs itself: its signature is a field of its JSON body. The WebSocket client is the generic
+`ExchangeWsClient`, behind a `HeartbeatResponder` that answers the venue's heartbeats (Crypto.com disconnects a client
+that does not). Two example programs (public, no credentials):
+
+```bash
+# Every public REST endpoint: instruments, tickers, book, candlestick, trades
+./build/bin/cryptocom_rest_client_example tickers BTC_USD
+./build/bin/cryptocom_rest_client_example book BTC_USD --depth 10
+
+# The market endpoint: ticker, trade, book, candlestick, or ticker + trade on one socket
+./build/bin/cryptocom_ws_client_example ticker BTC_USD
+./build/bin/cryptocom_ws_client_example book BTC_USD --depth 10 --seconds 35   # spans a heartbeat
+```
+
+**REST** — `execute(req)` for a public request:
+
+<!-- snippet: tests/readme_snippets/cryptocom_rest.cpp -->
+```cpp
+#include "exchange/cryptocom/rest_client.hpp"
+#include <spdlog/spdlog.h>
+using namespace exchange::cryptocom::rest;
+
+curl_global_init(CURL_GLOBAL_ALL);                 // once, before the first client
+CryptoComRestClient client;                        // https://api.crypto.com
+
+CryptoComTickersRequest req;
+req.instrument_name = "BTC_USD";                   // leave it out for every instrument
+auto resp = client.execute(req);                   // RestResponse<CryptoComTickersResult>
+if (resp.ok && resp.result)
+    for (const auto& t : resp.result->tickers)
+        spdlog::info("{} last={} bid={} ask={}", t.instrument_name, t.last, t.bid, t.ask);
+```
+
+and `execute(req, creds)` for a private one, which builds and signs its own envelope:
+
+<!-- snippet: tests/readme_snippets/cryptocom_rest_private.cpp -->
+```cpp
+auto creds   = CryptoComCredentials::from_file("default");          // ~/.cryptocom/default
+auto balance = client.execute(CryptoComUserBalanceRequest{}, creds); // RestResponse<CryptoComUserBalanceResult>
+```
+
+**WebSocket** — the market endpoint:
+
+<!-- snippet: tests/readme_snippets/cryptocom_ws.cpp -->
+```cpp
+#include "exchange/cryptocom/ws.hpp"
+#include "exchange/common/ix_ws_connection.hpp"
+#include <spdlog/spdlog.h>
+#include <chrono>
+#include <map>
+#include <memory>
+#include <string>
+#include <thread>
+#include <utility>
+using namespace exchange::cryptocom::ws;
+
+// The Host header has no port: Crypto.com refuses the ":443" that ixwebsocket would send.
+auto conn = std::make_shared<exchange::ws::IxWsConnection>(
+    std::string(MARKET_WS_URL), std::map<std::string, std::string>{{"Host", std::string(WS_HOST)}});
+auto client = make_cryptocom_market_client(conn);  // answers the heartbeats
+conn->connect();                                   // the subscribe frame waits for the socket to open
+
+CryptoComTickerSubscribe req;
+req.channel = ticker_channel("BTC_USD");
+auto [ack, handle] = client->subscribe(std::move(req), [](const CryptoComTickerEvent& e) {
+    spdlog::info("{} last={} bid={} ask={}", e.instrument_name, e.last, e.bid, e.ask);
+});
+if (!ack.ok)
+    spdlog::error("subscribe failed: {}", ack.error.value_or("unknown"));
+
+std::this_thread::sleep_for(std::chrono::seconds(12));
+handle.cancel();
+conn->disconnect();
+```
+
+The user endpoint is `USER_WS_URL` with `make_cryptocom_user_client`: a `CryptoComAuthRequest` goes through `execute()`
+before any `user.*` subscription (`user_order_channel(instrument)`, `USER_BALANCE_CHANNEL`). The wire formats, the
+signing and the venue's quirks are in the comments of the headers in
+[`include/exchange/cryptocom/`](include/exchange/cryptocom/) (`auth.hpp`, `heartbeat_connection.hpp`, `rest_api.hpp`,
+`rest_client.hpp`, `types.hpp`, `ws.hpp`): the block at the top of each says what it holds, and the comment above a type
+or a function says how it is used.
+
+---
+
 ## Building your own project
 
 The build produces up to six static libraries: two that are always built, `exchange_common`
@@ -464,6 +636,19 @@ For WebSocket support, also link against ixwebsocket:
 ## Usage patterns
 
 ### Credentials
+
+Each exchange's credentials type reads them with `from_file(name)` from a TOML file of top-level string keys:
+
+| Exchange | Credentials | File | Keys |
+|---|---|---|---|
+| Kraken | `exchange::kraken::rest::KrakenCredentials` | `~/.kraken/<name>` | `api_key`, `api_secret` (base64) |
+| Binance | `exchange::binance::rest::BinanceCredentials` | `~/.binance/<name>` | `api_key`, `api_secret` (read into `secret_key`) |
+| Coinbase | `exchange::coinbase::rest::CoinbaseCredentials` | `~/.coinbase/<name>` | `api_key`, `api_secret` (base64), `passphrase` |
+| Crypto.com | `exchange::cryptocom::rest::CryptoComCredentials` | `~/.cryptocom/<name>` | `api_key`, `api_secret` |
+
+`from_file(name, location)` reads `<location>/<name>` instead. A file that is missing or malformed, or a key that is
+absent, empty or not a string, throws `std::runtime_error`. A private call takes the credentials, or for Binance a
+`BinanceAuth` made from them (see [Binance](#binance)). With Kraken's:
 
 <!-- snippet: tests/readme_snippets/kraken_credentials.cpp -->
 ```cpp

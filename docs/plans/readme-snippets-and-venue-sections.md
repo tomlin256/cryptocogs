@@ -462,3 +462,84 @@ with `-j8`).
 - The check and its fixtures are 403 and 352 lines, not about 180 and 220: the escapes, the numbering by line and the messages.
 - GCC 15.2's tsan build refused two blocks for a false positive that Apple clang and GCC 13 do not report; they move their request
   now, and `docs/dev-recipes.md` says so beside the four tests that do the same.
+
+Committed as `025036a` and pushed; #75 is closed with its comment.
+
+### Step 3 — #71: the Coinbase and Crypto.com sections (D3)
+
+*Start from green.* Not measured again: `025036a` is the Step 2 checkpoint (707 of 707 on the Mac and in `ubuntu-dev`, the GCC 15.2
+trees built), and the working tree held only this step's files.
+
+*Measured first.* The command line of each of the 23 subcommands of the four new examples was run once against its venue
+(2026-11-29, `debug-macos-arm64`, a 25 s watchdog): all 23 exit 0, the REST ones with market data in their first line (847 Coinbase
+products, 967 Crypto.com instruments, a level 2 book of 11475 bids). Two needed reading:
+- `coinbase_ws_client_example level2 BTC-USD` exited 0 with `[error] Failed to subscribe` from Coinbase and no book: the venue
+  refuses an unsigned subscription to `level2`, as the comment above `subscribe_level2_batch` says, and the example called
+  `subscribe_level2`. It calls `subscribe_level2_batch` now (one identifier, and a comment that says why); run again, it printed the
+  snapshot (11457 bids, 25897 asks) and 15-change updates, with no error.
+- `cryptocom_ws_client_example candlestick BTC_USD --timeframe 1m` subscribed and printed no candle in its 12 s: run for 75 s it
+  printed 25, each when a trade moved the candle. The 12 s had no trade.
+
+The README's line `cryptocom_ws_client_example book BTC_USD --depth 10 --seconds 35` was run as written: 69 book updates, the last
+34.6 s after the subscription, past the venue's 30 s heartbeat.
+
+*The change.*
+- `## Coinbase` and `## Crypto.com`, after `## Binance`: the namespace and the library; what each covers and does not (orders over
+  REST only; no FIX for Coinbase; Crypto.com's advanced orders, bots, staking, fiat and margin); why `CoinbaseStreamClient` is not an
+  `ExchangeWsClient`; the heartbeat responder; two command lines for each example, with the subcommands named; the `level2_batch`
+  note; a public REST, a private REST and a WebSocket block for each venue (6 new files of `tests/readme_snippets/`, held like the
+  17); the signed `user` channel and the user endpoint, in a sentence each; a pointer to the comments of each venue's headers.
+- *Usage patterns, Credentials*: a table of the four credentials types, their files and keys, each read from its `from_file`, and
+  what `from_file(name, location)` and a bad file do.
+- D3: the claims below, and four corrections.
+- The playbook: item 12 of §3, *README section*, and criterion 5 of §5.
+
+*D3, claim by claim.* The comment block at the top of each header the README points to, each claim checked against the source:
+- `binance/auth.hpp` (the three types, the HMAC and hex helpers), `rest_api.hpp` (bodies in `rest_api.cpp` and the `.inl` it includes
+  last), `ws_streams.hpp` and `ws_api.hpp` (their descriptor and factory, no include of `ix_ws_connection.hpp`, whose URL overload is the
+  real transport; `ws_api.hpp` has no body but a constant, and `test_binance_ws_client.cpp` includes both): every claim holds.
+- `coinbase/auth.hpp`: the four `CB-ACCESS-*` headers, the signature `base64(HMAC-SHA256(base64_decode(secret), prehash))`
+  (`coinbase_sign`), the timestamp in seconds (the default clock), the prehash with the query in the path: hold. `rest_api.hpp`:
+  monetary strings through `std::stod` (`num()`), candle rows as numbers, the envelope helper in `types.hpp`: hold.
+  `rest_client.hpp`: the shared transport, the `User-Agent` set unless the request has one (both overloads): hold. `types.hpp`: the
+  four re-exported enums and the conversion policy hold; "wire formats are lowercase ("buy", "limit", "GTC")" was false for time in
+  force, which is upper case, and "a converter pair per enum" for `OrderStatus`, which has `from_string` alone: corrected.
+  `ws_streams.hpp`: routing by `type`, the `error` and `subscriptions` callbacks, the shared transport, no include of
+  `ix_ws_connection.hpp`: hold; the reconnect session holds as a claim of use (`WsReconnectSession` takes a connect and a disconnect,
+  which the client has); "the `subscribe_async` contract that Binance/Kraken use" left out Crypto.com: corrected.
+- `cryptocom/auth.hpp`: the digest, the hex HMAC-SHA256 with the secret as it is, `params_to_str` and `MAX_LEVEL = 3`, signing in
+  `build(creds)`: hold; "every value as a JSON string" left out `exec_inst`, an array of strings: corrected, pointing at `rest_api.hpp`.
+  `heartbeat_connection.hpp`: the answer `public/respond-heartbeat` with the heartbeat's id, swallowed, everything else forwarded:
+  holds (and the 35 s run above). `rest_api.hpp`: `result` unwrapped, rows under `result.data`, `std::stod`, positional book rows, the
+  eleven ticker keys (read in `from_json`), the `exec_inst` exception: hold. `rest_client.hpp`: a copy of the request with the next
+  id, then `build(creds)`; the parse reads `code` and the HTTP status; a plain counter, so not thread-safe: hold. `types.hpp`: the
+  upper-case words, the six order types and the ones that throw, `STOP_LIMIT`, the long time-in-force names and GTD's throw,
+  `REJECTED` to `Unknown`: hold; "a converter pair per enum": corrected as for Coinbase. `ws.hpp`: the frame shapes, `id == -1` routed
+  by `result.subscription`, any other id a method response, the canonical channel strings (the 75 s candlestick run routed by
+  `candlestick.1m.BTC_USD`), no include of `ix_ws_connection.hpp`: hold.
+- `common/rest.hpp` was read in Step 1, and its four false comments corrected there.
+
+*Tests.* The 6 new files are compiled (`readme_snippets_coinbase`, `readme_snippets_cryptocom`) and held: 23 blocks, 23 files. Once,
+not as a test: the library built and installed in a scratch prefix (a Release tree with the tests off, 30 objects, the six
+libraries and the headers of the four venues and `common`), and a scratch consumer, configured with `find_package(cryptocogs 2)`
+against it and given spdlog and ixwebsocket from the debug tree's sources, compiled all 23 snippet files against the installed
+headers (no warning) and linked them. Its `main` called each of the 14 public blocks once: all returned; 8 printed live data, 5 print
+nothing by design (two empty `if`s, a client only made, a subscription cancelled at once, a ping and a subscription that return
+at the ack), and the error block printed the error it was given. The 7 private blocks and the two fragments that need a socket's
+callback were compiled and not called. The scratch trees are deleted.
+
+*Checkpoint.*
+- `debug-macos-arm64`, gate on: 30 objects rebuilt (the header comments), no warning; **713 of 713** (24.5 s with `-j8`), the 6 new
+  units among them.
+- `ubuntu-dev`: `debug-linux-arm64` with the gate on, 30 objects, no warning, **713 of 713** (47.0 s with `-j6`), the gate off again;
+  `release-`, `asan-` and `tsan-linux-arm64` built, 30 objects each, no warning.
+- GCC 15.2 (the throwaway container of Step 2, a fresh copy of the working tree): `release-`, `asan-` and `tsan-linux-arm64` built
+  in full, 155, 157 and 156 objects, no warning, no error, no compiler killed.
+
+*What differed from the plan.*
+- The example's `level2` subcommand changed (`subscribe_level2_batch`), which the plan did not foresee: the line had to run, and its
+  file says that every channel it uses is public, which was false for `level2`. One identifier, run against Coinbase before and after.
+- The install was of a library-only Release tree, not of `release-macos-arm64`: the same library, configured offline from the debug
+  tree's fetched sources. Its OpenSSL is Homebrew's 4.1.0, which `/opt/homebrew/opt/openssl` points to now; the checkout's trees were
+  configured against 3.6.2 before that and keep it. Both build with no warning.
+- The Crypto.com WebSocket block moves its request into `subscribe`, as Step 2's two Kraken blocks had to for GCC 15.2.

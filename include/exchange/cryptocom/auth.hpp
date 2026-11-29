@@ -28,7 +28,9 @@
 // NOT via a header-injecting IRestAuth.
 //
 // Convention: the adapter builds params with every value as a JSON *string*
-// (numbers via TickPrice::str(), bools as "true"/"false"). That keeps
+// (numbers via TickPrice::str(), bools as "true"/"false"), but for
+// CryptoComCreateOrderRequest::exec_inst, an array of strings (rest_api.hpp
+// says why it serialises unambiguously). That keeps
 // params_to_str's per-value stringification deterministic and identical to the
 // server's, sidestepping cross-language str() ambiguity (e.g. Python str(True)).
 //

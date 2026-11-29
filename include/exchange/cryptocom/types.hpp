@@ -17,8 +17,9 @@
 // The canonical enums (Side, OrderType, TimeInForce, OrderStatus) live in
 // exchange/common/types.hpp and are re-exported here. Crypto.com's wire formats
 // are UPPERCASE words ("BUY", "LIMIT", "GOOD_TILL_CANCEL"), so — per the
-// binance_*/coinbase_* precedent — Crypto.com keeps its own converter pair per
-// enum.
+// binance_*/coinbase_* precedent — Crypto.com keeps its own converters: a
+// to/from pair for Side, OrderType and TimeInForce, and from_string alone for
+// OrderStatus, which a request never sends.
 //
 // Conversion policy:
 //   - Side        : total both ways ("BUY"/"SELL").

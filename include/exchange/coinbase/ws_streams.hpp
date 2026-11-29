@@ -18,12 +18,13 @@
 // Coinbase's feed is pure pub/sub with NO per-request correlation id — its
 // `subscriptions` ack is a full-state broadcast, so it does not fit the generic
 // id-correlated exchange::ws::ExchangeWsClient::subscribe_async contract that
-// Binance/Kraken use. Rather than bend the shared engine, Coinbase ships this
-// small client over the SAME exchange::ws::IWsConnection transport (so it reuses
-// IxWsConnection, MockWsConnection, the error-handler strategy, and the reconnect
-// session). Subscriptions are OPTIMISTIC: the typed callback is installed and the
-// handle returned on send; `error` frames surface via the error callback /
-// IWsErrorHandler, and `subscriptions` frames via an optional callback.
+// Kraken, Binance and Crypto.com use. Rather than bend the shared engine,
+// Coinbase ships this small client over the SAME exchange::ws::IWsConnection
+// transport (so it reuses IxWsConnection, MockWsConnection, the error-handler
+// strategy, and the reconnect session). Subscriptions are OPTIMISTIC: the typed
+// callback is installed and the handle returned on send; `error` frames surface
+// via the error callback / IWsErrorHandler, and `subscriptions` frames via an
+// optional callback.
 //
 // Inbound frames are routed by their "type" field. One active callback per
 // message type: re-subscribing a channel replaces the previous callback (this

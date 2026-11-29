@@ -274,6 +274,7 @@ pattern from (and a commit for the non-obvious ones). `<name>` is your slug.
 | 9 | **WS fixtures + tests** | `tests/unit/<name>_ws_example_json.hpp`, `test_<name>_ws_client.cpp` | `binance_ws_stream_example_json.hpp`, `binance_ws_api_example_json.hpp`, `test_binance_ws_client.cpp` · `b833587`, `d9592c7` |
 | 10 | **REST CLI example** | `tests/examples/<name>/<name>_rest_client_example.cpp` | `tests/examples/binance/binance_rest_client_example.cpp` |
 | 11 | **WS CLI example** | `tests/examples/<name>/<name>_ws_client_example.cpp` | `tests/examples/binance/binance_ws_client_example.cpp`, `binance_ws_api_example.cpp` |
+| 12 | **README section** | `## <Name>` in `README.md` (what the adapter covers and what it does not, a command line for each example, a public REST, a private REST and a WebSocket block, a pointer to the header comments), and a `tests/readme_snippets/<name>_*.cpp` file for each C++ block, which the build compiles and `test_readme_snippets` holds the block to | the `## Binance`, `## Coinbase` and `## Crypto.com` sections; `tests/readme_snippets/binance_*.cpp` |
 
 ### CMake specifics (item 8)
 
@@ -360,6 +361,8 @@ Declare the integration complete only when **all** hold:
    (a hand-made tree: any kind word) succeeds
    with **no trace** of your exchange's targets — the decoupling proof, exactly
    as Step 9's matrix cell 3 proved for Binance.
+5. The README section of item 12 exists, each of its command lines ran against the live exchange, and
+   `test_readme_snippets` passes.
 
-When all four pass, you have a working, tested, independently-buildable adapter —
+When all five pass, you have a working, tested, independently-buildable adapter —
 the same bar Binance clears today.
