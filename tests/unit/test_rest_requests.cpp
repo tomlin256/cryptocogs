@@ -691,3 +691,170 @@ TEST(KrakenRestCancelOrderBatch, OrdersAndClientIdsAreObjects) {
               json::parse(R"({"orders":[{"txid":"OG5V2Y-RYKVL-DT3V3B"},{"txid":"OP5V2Y-RYKVL-ET3V3B"}],
                               "cl_ord_ids":[{"cl_ord_id":"6d1b345e-2821-40e2-ad83-4ecb18a06876"}]})"));
 }
+
+// ---------------------------------------------------------------------------
+// Market data — the query of each public endpoint, with each documented parameter (the live answers to each are in
+// test_rest_responses.cpp).
+// ---------------------------------------------------------------------------
+
+using exchange::kraken::AssetClass;
+using exchange::kraken::ExecutionVenue;
+
+TEST(KrakenRestMarketData, NothingNewIsSentWhenNothingNewIsSet) {
+    EXPECT_TRUE(GetAssetInfoRequest{}.build().query.empty());
+    EXPECT_TRUE(GetAssetPairsRequest{}.build().query.empty());
+    EXPECT_TRUE(GetTickerRequest{}.build().query.empty());
+    GetOHLCRequest ohlc;
+    ohlc.pair = "XBTUSD";
+    EXPECT_EQ(ohlc.build().query, "pair=XBTUSD");
+    GetOrderBookRequest depth;
+    depth.pair = "XBTUSD";
+    EXPECT_EQ(depth.build().query, "pair=XBTUSD");
+    GetRecentTradesRequest trades;
+    trades.pair = "XBTUSD";
+    EXPECT_EQ(trades.build().query, "pair=XBTUSD");
+}
+
+TEST(KrakenRestMarketData, Assets) {
+    GetAssetInfoRequest req;
+    req.assets       = std::vector<std::string>{"XBT", "TSLAx"};
+    req.aclass       = "tokenized_asset";
+    req.assetVersion = 1;
+    EXPECT_EQ(req.build().query, "asset=XBT,TSLAx&aclass=tokenized_asset&assetVersion=1");
+}
+
+// execution_venue is a comma list in the REST spelling; country_code is encoded.
+TEST(KrakenRestMarketData, AssetPairs) {
+    GetAssetPairsRequest req;
+    req.pairs            = std::vector<std::string>{"XBTUSD", "AAVEUSD:BTNL"};
+    req.info             = "info";
+    req.assetVersion     = 1;
+    req.aclass_base      = AssetClass::Currency;
+    req.country_code     = "GB";
+    req.execution_venues = std::vector<ExecutionVenue>{ExecutionVenue::International, ExecutionVenue::BitnomialExchange};
+    EXPECT_EQ(req.build().query, "pair=XBTUSD,AAVEUSD:BTNL&info=info&assetVersion=1&aclass_base=currency&country_code=GB"
+                                 "&execution_venue=international,bitnomial_exchange");
+
+    GetAssetPairsRequest xstocks;
+    xstocks.aclass_base      = AssetClass::TokenizedAsset;
+    xstocks.country_code     = "G&B";
+    xstocks.execution_venues = std::vector<ExecutionVenue>{};
+    EXPECT_EQ(xstocks.build().query, "aclass_base=tokenized_asset&country_code=G%26B");
+}
+
+TEST(KrakenRestMarketData, TickerOhlcDepthAndTrades) {
+    GetTickerRequest xstock;
+    xstock.pairs        = std::vector<std::string>{"TSLAxUSD"};
+    xstock.assetVersion = 1;
+    xstock.asset_class  = AssetClass::TokenizedAsset;
+    EXPECT_EQ(xstock.build().query, "pair=TSLAxUSD&assetVersion=1&asset_class=tokenized_asset");
+    GetTickerRequest every_pair_of_a_class;
+    every_pair_of_a_class.asset_class = AssetClass::Forex;
+    EXPECT_EQ(every_pair_of_a_class.build().query, "asset_class=forex");
+
+    GetOHLCRequest ohlc;
+    ohlc.pair         = "TSLAxUSD";
+    ohlc.interval     = 1440;
+    ohlc.assetVersion = 1;
+    ohlc.asset_class  = AssetClass::TokenizedAsset;
+    EXPECT_EQ(ohlc.build().query, "pair=TSLAxUSD&interval=1440&assetVersion=1&asset_class=tokenized_asset");
+
+    GetOrderBookRequest depth;
+    depth.pair         = "TSLAxUSD";
+    depth.count        = 1;
+    depth.assetVersion = 1;
+    depth.asset_class  = AssetClass::TokenizedAsset;
+    EXPECT_EQ(depth.build().query, "pair=TSLAxUSD&count=1&assetVersion=1&asset_class=tokenized_asset");
+
+    GetRecentTradesRequest trades;
+    trades.pair         = "TSLAxUSD";
+    trades.count        = 1;
+    trades.assetVersion = 1;
+    trades.asset_class  = AssetClass::TokenizedAsset;
+    EXPECT_EQ(trades.build().query, "pair=TSLAxUSD&count=1&assetVersion=1&asset_class=tokenized_asset");
+}
+
+// ---------------------------------------------------------------------------
+// Funding — every documented parameter.
+// ---------------------------------------------------------------------------
+
+TEST(KrakenRestFunding, DepositMethods) {
+    GetDepositMethodsRequest bare;
+    bare.asset = "XBT";
+    EXPECT_EQ(form_fields(bare.build(make_dummy_creds()).body), (Fields{{"asset", "XBT"}}));
+
+    GetDepositMethodsRequest req;
+    req.asset             = "TSLAx";
+    req.aclass            = AssetClass::TokenizedAsset;
+    req.rebase_multiplier = exchange::kraken::RebaseMultiplier::Base;
+    EXPECT_EQ(form_fields(req.build(make_dummy_creds()).body),
+              (Fields{{"asset", "TSLAx"}, {"aclass", "tokenized_asset"}, {"rebase_multiplier", "base"}}));
+}
+
+// A set new is sent as true or false; the amount is an exact decimal.
+TEST(KrakenRestFunding, DepositAddresses) {
+    GetDepositAddressesRequest bare;
+    bare.asset  = "XBT";
+    bare.method = "Bitcoin";
+    EXPECT_EQ(form_fields(bare.build(make_dummy_creds()).body), (Fields{{"asset", "XBT"}, {"method", "Bitcoin"}}));
+
+    GetDepositAddressesRequest req;
+    req.asset       = "XBT";
+    req.method      = "Bitcoin Lightning";
+    req.new_address = false;
+    req.aclass      = AssetClass::Currency;
+    req.amount      = TickPrice::from(0.00012345, 8);
+    EXPECT_EQ(form_fields(req.build(make_dummy_creds()).body),
+              (Fields{{"asset", "XBT"}, {"method", "Bitcoin Lightning"}, {"new", "false"}, {"aclass", "currency"},
+                      {"amount", "0.00012345"}}));
+}
+
+TEST(KrakenRestFunding, Withdraw) {
+    WithdrawRequest req;
+    req.asset             = "TSLAx";
+    req.key               = "my-key";
+    req.amount            = "1.5";
+    req.aclass            = AssetClass::TokenizedAsset;
+    req.rebase_multiplier = exchange::kraken::RebaseMultiplier::Rebased;
+    EXPECT_EQ(form_fields(req.build(make_dummy_creds()).body),
+              (Fields{{"asset", "TSLAx"}, {"key", "my-key"}, {"amount", "1.5"}, {"aclass", "tokenized_asset"},
+                      {"rebase_multiplier", "rebased"}}));
+}
+
+// ---------------------------------------------------------------------------
+// otp — the authentication guide's one-time password, in every body when it is set.
+// ---------------------------------------------------------------------------
+
+TEST(KrakenRestOtp, InAFormBodyWhenSet) {
+    GetAccountBalanceRequest req;
+    EXPECT_TRUE(form_fields(req.build(make_dummy_creds()).body).empty());
+    req.otp = "123456";
+    EXPECT_EQ(form_fields(req.build(make_dummy_creds()).body), (Fields{{"otp", "123456"}}));
+
+    CancelOrderRequest cancel;
+    cancel.txid = "O1";
+    cancel.otp  = "654321";
+    EXPECT_EQ(form_fields(cancel.build(make_dummy_creds()).body), (Fields{{"txid", "O1"}, {"otp", "654321"}}));
+}
+
+// The JSON bodies: the two batches, and the list form of the Ledgers asset.
+TEST(KrakenRestOtp, InEachJsonBodyWhenSet) {
+    AddOrderBatchRequest batch;
+    batch.pair   = "XBTUSD";
+    batch.orders = {RestOrder{}};
+    EXPECT_FALSE(json_body(batch.build(make_dummy_creds())).contains("otp"));
+    batch.otp = "123456";
+    EXPECT_EQ(json_body(batch.build(make_dummy_creds())).at("otp"), "123456");
+
+    CancelOrderBatchRequest cancels;
+    cancels.orders = {"O1"};
+    EXPECT_FALSE(json_body(cancels.build(make_dummy_creds())).contains("otp"));
+    cancels.otp = "123456";
+    EXPECT_EQ(json_body(cancels.build(make_dummy_creds())).at("otp"), "123456");
+
+    GetLedgersRequest ledgers;
+    ledgers.assets_by_class = std::vector<LedgerAssetFilter>{LedgerAssetFilter{"TSLAx", AssetClass::TokenizedAsset}};
+    EXPECT_FALSE(json_body(ledgers.build(make_dummy_creds())).contains("otp"));
+    ledgers.otp = "123456";
+    EXPECT_EQ(json_body(ledgers.build(make_dummy_creds())).at("otp"), "123456");
+}

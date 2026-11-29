@@ -15,6 +15,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -48,18 +49,42 @@ std::string join_commas(const std::vector<std::string>& items) {
 
 // The value at `key`, or nothing when it is absent or null (Kraken documents some fields as nullable).
 template<typename T>
-std::optional<T> get_nullable(const json& j, const char* key) {
+std::optional<T> get_nullable(const json& j, const std::string_view key) {
     const auto it = j.find(key);
     if (it == j.end() || it->is_null()) return std::nullopt;
     return it->template get<T>();
 }
 
 // A decimal that REST sends as a string (the documented form) or as a number, or nothing when it is absent or null.
-std::optional<double> get_decimal(const json& j, const char* key) {
+std::optional<double> get_decimal(const json& j, const std::string_view key) {
     const auto it = j.find(key);
     if (it == j.end() || it->is_null()) return std::nullopt;
     if (it->is_number()) return it->get<double>();
     return std::stod(it->get<std::string>());
+}
+
+// Text that the document gives as a string and an answer may carry as a number or a bool: the string, or the JSON text of
+// the value. Nothing when it is absent or null.
+std::optional<std::string> get_text(const json& j, const std::string_view key) {
+    const auto it = j.find(key);
+    if (it == j.end() || it->is_null()) return std::nullopt;
+    if (it->is_string()) return it->get<std::string>();
+    return it->dump();
+}
+
+// key=value, after an & when the query has a parameter already.
+void append_query(std::string& query, const std::string_view key, const std::string_view value) {
+    if (!query.empty()) query += '&';
+    query.append(key).append("=").append(value);
+}
+
+// The parameters that every market-data request but Time and SystemStatus may add.
+void append_asset_version(std::string& query, const std::optional<int32_t>& asset_version) {
+    if (asset_version) append_query(query, "assetVersion", std::to_string(*asset_version));
+}
+
+void append_asset_class(std::string& query, const std::optional<AssetClass>& asset_class) {
+    if (asset_class) append_query(query, "asset_class", to_string(*asset_class));
 }
 
 std::optional<PageCursor> read_cursor(const json& j) {
@@ -83,6 +108,7 @@ HttpRequest PrivateRequest::make_private_request(const std::string& uri_path,
                                                  const std::optional<std::string>& account_id) const {
     std::string nonce_str = std::to_string(make_nonce());
     params["nonce"] = nonce_str;
+    if (otp) params["otp"] = *otp;
     std::string body = detail::build_form_body(params);
 
     HttpRequest req;
@@ -99,6 +125,7 @@ HttpRequest PrivateRequest::make_private_json_request(const std::string& uri_pat
                                                       const KrakenCredentials& creds,
                                                       const std::optional<std::string>& account_id) const {
     body["nonce"] = std::to_string(make_nonce());
+    if (otp) body["otp"] = *otp;
 
     HttpRequest req;
     req.method = HttpRequest::Method::POST;
@@ -136,6 +163,14 @@ SystemStatus SystemStatus::from_json(const json& j) {
     SystemStatus s;
     s.status    = j.value("status", "");
     s.timestamp = j.value("timestamp", "");
+    if (const auto it = j.find("upcoming_maintenance"); it != j.end() && it->is_array()) {
+        s.upcoming_maintenance.reserve(it->size());
+        for (const auto& w : *it) s.upcoming_maintenance.push_back(MaintenanceWindow::from_json(w));
+    }
+    if (const auto it = j.find("emergency"); it != j.end() && it->is_array()) {
+        s.emergency.reserve(it->size());
+        for (const auto& i : *it) s.emergency.push_back(Incident::from_json(i));
+    }
     return s;
 }
 
@@ -143,16 +178,9 @@ HttpRequest GetAssetInfoRequest::build() const {
     HttpRequest r;
     r.method = HttpRequest::Method::GET;
     r.path   = "/0/public/Assets";
-    std::string q;
-    if (assets && !assets->empty()) {
-        q += "asset=";
-        for (size_t i = 0; i < assets->size(); ++i) {
-            if (i) q += ',';
-            q += (*assets)[i];
-        }
-    }
-    if (aclass) { if (!q.empty()) q += '&'; q += "aclass=" + *aclass; }
-    r.query = q;
+    if (assets && !assets->empty()) append_query(r.query, "asset", join_commas(*assets));
+    if (aclass) append_query(r.query, "aclass", *aclass);
+    append_asset_version(r.query, assetVersion);
     return r;
 }
 
@@ -162,6 +190,9 @@ AssetInfo AssetInfo::from_json(const json& j) {
     a.altname          = j.value("altname", "");
     a.decimals         = j.value("decimals", 0);
     a.display_decimals = j.value("display_decimals", 0);
+    a.collateral_value = get_decimal(j, "collateral_value");
+    a.status           = get_nullable<std::string>(j, "status");
+    a.margin_rate      = get_decimal(j, "margin_rate");
     return a;
 }
 
@@ -176,13 +207,17 @@ HttpRequest GetAssetPairsRequest::build() const {
     HttpRequest r;
     r.method = HttpRequest::Method::GET;
     r.path   = "/0/public/AssetPairs";
-    std::string q;
-    if (pairs && !pairs->empty()) {
-        q += "pair=";
-        for (size_t i = 0; i < pairs->size(); ++i) { if (i) q += ','; q += (*pairs)[i]; }
+    if (pairs && !pairs->empty()) append_query(r.query, "pair", join_commas(*pairs));
+    if (info) append_query(r.query, "info", *info);
+    append_asset_version(r.query, assetVersion);
+    if (aclass_base)  append_query(r.query, "aclass_base", to_string(*aclass_base));
+    if (country_code) append_query(r.query, "country_code", detail::url_encode(*country_code));
+    if (execution_venues && !execution_venues->empty()) {
+        std::vector<std::string> venues;
+        venues.reserve(execution_venues->size());
+        for (const auto v : *execution_venues) venues.push_back(kraken_rest_execution_venue_to_string(v));
+        append_query(r.query, "execution_venue", join_commas(venues));
     }
-    if (info) { if (!q.empty()) q += '&'; q += "info=" + *info; }
-    r.query = q;
     return r;
 }
 
@@ -196,6 +231,20 @@ AssetPairInfo AssetPairInfo::from_json(const json& j) {
     p.lot_decimals  = j.value("lot_decimals", 0);
     if (j.contains("ordermin")) p.ordermin = std::stod(j["ordermin"].get<std::string>());
     if (j.contains("costmin"))  p.costmin  = std::stod(j["costmin"].get<std::string>());
+    p.aclass_base          = get_nullable<std::string>(j, "aclass_base");
+    p.aclass_quote         = get_nullable<std::string>(j, "aclass_quote");
+    p.execution_venue      = get_nullable<std::string>(j, "execution_venue");
+    p.cost_decimals        = get_nullable<int>(j, "cost_decimals");
+    p.lot_multiplier       = get_nullable<int>(j, "lot_multiplier");
+    p.leverage_buy         = get_nullable<std::vector<int>>(j, "leverage_buy");
+    p.leverage_sell        = get_nullable<std::vector<int>>(j, "leverage_sell");
+    p.fee_volume_currency  = get_nullable<std::string>(j, "fee_volume_currency");
+    p.margin_call          = get_nullable<int>(j, "margin_call");
+    p.margin_stop          = get_nullable<int>(j, "margin_stop");
+    p.tick_size            = get_decimal(j, "tick_size");
+    p.status               = get_nullable<std::string>(j, "status");
+    p.long_position_limit  = get_nullable<int>(j, "long_position_limit");
+    p.short_position_limit = get_nullable<int>(j, "short_position_limit");
     return p;
 }
 
@@ -210,10 +259,9 @@ HttpRequest GetTickerRequest::build() const {
     HttpRequest r;
     r.method = HttpRequest::Method::GET;
     r.path   = "/0/public/Ticker";
-    if (pairs && !pairs->empty()) {
-        r.query = "pair=";
-        for (size_t i = 0; i < pairs->size(); ++i) { if (i) r.query += ','; r.query += (*pairs)[i]; }
-    }
+    if (pairs && !pairs->empty()) append_query(r.query, "pair", join_commas(*pairs));
+    append_asset_version(r.query, assetVersion);
+    append_asset_class(r.query, asset_class);
     return r;
 }
 
@@ -228,6 +276,15 @@ TickerInfo TickerInfo::from_json(const json& j) {
     if (j.contains("l")) { t.low_today    = std::stod(j["l"][0].get<std::string>()); t.low_24h    = std::stod(j["l"][1].get<std::string>()); }
     if (j.contains("h")) { t.high_today   = std::stod(j["h"][0].get<std::string>()); t.high_24h   = std::stod(j["h"][1].get<std::string>()); }
     if (j.contains("o")) t.open          = std::stod(j["o"].get<std::string>());
+    if (j.contains("a") && j["a"].size() > 2) {
+        t.ask_whole_lot_volume = std::stod(j["a"][1].get<std::string>());
+        t.ask_lot_volume       = std::stod(j["a"][2].get<std::string>());
+    }
+    if (j.contains("b") && j["b"].size() > 2) {
+        t.bid_whole_lot_volume = std::stod(j["b"][1].get<std::string>());
+        t.bid_lot_volume       = std::stod(j["b"][2].get<std::string>());
+    }
+    if (j.contains("c") && j["c"].size() > 1) t.last_lot_volume = std::stod(j["c"][1].get<std::string>());
     return t;
 }
 
@@ -245,6 +302,8 @@ HttpRequest GetOHLCRequest::build() const {
     r.query  = "pair=" + pair;
     if (interval) r.query += "&interval=" + std::to_string(*interval);
     if (since)    r.query += "&since=" + std::to_string(*since);
+    append_asset_version(r.query, assetVersion);
+    append_asset_class(r.query, asset_class);
     return r;
 }
 
@@ -276,6 +335,8 @@ HttpRequest GetOrderBookRequest::build() const {
     r.path   = "/0/public/Depth";
     r.query  = "pair=" + pair;
     if (count) r.query += "&count=" + std::to_string(*count);
+    append_asset_version(r.query, assetVersion);
+    append_asset_class(r.query, asset_class);
     return r;
 }
 
@@ -305,6 +366,8 @@ HttpRequest GetRecentTradesRequest::build() const {
     r.query  = "pair=" + pair;
     if (since) r.query += "&since=" + std::to_string(*since);
     if (count) r.query += "&count=" + std::to_string(*count);
+    append_asset_version(r.query, assetVersion);
+    append_asset_class(r.query, asset_class);
     return r;
 }
 
@@ -322,6 +385,7 @@ RecentTradesResult RecentTradesResult::from_json(const json& j) {
             pt.side       = (t[3].get<std::string>() == "b") ? Side::Buy : Side::Sell;
             pt.order_type = t[4].get<std::string>();
             pt.misc       = t[5].get<std::string>();
+            if (t.size() > 6) pt.trade_id = t[6].get<int64_t>();
             r.trades.push_back(pt);
         }
     }
@@ -683,9 +747,9 @@ json order_json(const RestOrder& o) {
 }
 
 // AmendOrder takes + and - and %, but not #.
-void check_amend_price(const std::optional<RestPrice>& price, const char* name) {
+void check_amend_price(const std::optional<RestPrice>& price, const std::string_view name) {
     if (price && price->offset == RestPrice::Offset::Either)
-        throw std::invalid_argument(std::string("AmendOrderRequest: ") + name + " takes + or - (and %), not #");
+        throw std::invalid_argument(std::string("AmendOrderRequest: ").append(name).append(" takes + or - (and %), not #"));
 }
 
 } // namespace
@@ -861,11 +925,23 @@ WebSocketsTokenResult WebSocketsTokenResult::from_json(const json& j) {
 // ── FUNDING (private) ─────────────────────────────────────────────────────────
 
 HttpRequest GetDepositMethodsRequest::build(const KrakenCredentials& creds) const {
-    return make_private_request("/0/private/DepositMethods", {{"asset", asset}}, creds);
+    std::map<std::string, std::string> p = {{"asset", asset}};
+    if (aclass)            p["aclass"]            = to_string(*aclass);
+    if (rebase_multiplier) p["rebase_multiplier"] = to_string(*rebase_multiplier);
+    return make_private_request("/0/private/DepositMethods", p, creds);
 }
 
 DepositMethod DepositMethod::from_json(const json& j) {
-    return { j.value("method",""), j.value("limit",""), j.value("fee",""), j.value("gen-address", false) };
+    DepositMethod m;
+    m.method = j.value("method", "");
+    // An amount, or false when the method has no limit.
+    if (const auto it = j.find("limit"); it != j.end() && !it->is_boolean()) m.limit = get_text(j, "limit");
+    m.fee               = get_text(j, "fee").value_or("");
+    m.gen_address       = j.value("gen-address", false);
+    m.fee_percentage    = get_text(j, "fee-percentage");
+    m.address_setup_fee = get_text(j, "address-setup-fee");
+    m.minimum           = get_text(j, "minimum");
+    return m;
 }
 
 DepositMethodsResult DepositMethodsResult::from_json(const json& j) {
@@ -877,12 +953,20 @@ DepositMethodsResult DepositMethodsResult::from_json(const json& j) {
 
 HttpRequest GetDepositAddressesRequest::build(const KrakenCredentials& creds) const {
     std::map<std::string, std::string> p = {{"asset", asset}, {"method", method}};
-    if (new_address && *new_address) p["new"] = "true";
+    if (new_address.has_value()) p["new"]    = form_bool(*new_address);
+    if (aclass)                  p["aclass"] = to_string(*aclass);
+    if (amount)                  p["amount"] = amount->str();
     return make_private_request("/0/private/DepositAddresses", p, creds);
 }
 
 DepositAddress DepositAddress::from_json(const json& j) {
-    return { j.value("address",""), j.value("expiretm",""), j.value("new", false) };
+    DepositAddress a;
+    a.address  = j.value("address", "");
+    a.expiretm = j.value("expiretm", "");
+    a.new_addr = j.value("new", false);
+    a.tag      = get_nullable<std::string>(j, "tag");
+    a.memo     = get_nullable<std::string>(j, "memo");
+    return a;
 }
 
 DepositAddressesResult DepositAddressesResult::from_json(const json& j) {
@@ -894,8 +978,10 @@ DepositAddressesResult DepositAddressesResult::from_json(const json& j) {
 
 HttpRequest WithdrawRequest::build(const KrakenCredentials& creds) const {
     std::map<std::string, std::string> p = {{"asset", asset}, {"key", key}, {"amount", amount}};
-    if (address) p["address"] = *address;
-    if (max_fee) p["max_fee"] = *max_fee;
+    if (address)           p["address"]           = *address;
+    if (max_fee)           p["max_fee"]           = *max_fee;
+    if (aclass)            p["aclass"]            = to_string(*aclass);
+    if (rebase_multiplier) p["rebase_multiplier"] = to_string(*rebase_multiplier);
     return make_private_request("/0/private/Withdraw", p, creds);
 }
 

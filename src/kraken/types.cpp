@@ -14,6 +14,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace exchange::kraken {
@@ -23,14 +24,14 @@ namespace {
 // The value at `key`, or nothing when the object has no such key or holds null there: Kraken documents some fields as
 // nullable, and get<>() throws on null.
 template<typename T>
-std::optional<T> get_nullable(const json& j, const char* key) {
+std::optional<T> get_nullable(const json& j, const std::string_view key) {
     const auto it = j.find(key);
     if (it == j.end() || it->is_null()) return std::nullopt;
     return it->template get<T>();
 }
 
 // A decimal that REST sends as a string (the documented form) or as a number, or nothing when it is absent or null.
-std::optional<double> get_decimal(const json& j, const char* key) {
+std::optional<double> get_decimal(const json& j, const std::string_view key) {
     const auto it = j.find(key);
     if (it == j.end() || it->is_null()) return std::nullopt;
     if (it->is_number()) return it->get<double>();
@@ -114,6 +115,14 @@ std::string kraken_ws_execution_venue_to_string(ExecutionVenue v) {
     switch (v) {
         case ExecutionVenue::International:     return "international";
         case ExecutionVenue::BitnomialExchange: return "bitnomial-exchange";
+    }
+    throw std::invalid_argument("Unknown ExecutionVenue");
+}
+
+std::string kraken_rest_execution_venue_to_string(ExecutionVenue v) {
+    switch (v) {
+        case ExecutionVenue::International:     return "international";
+        case ExecutionVenue::BitnomialExchange: return "bitnomial_exchange";
     }
     throw std::invalid_argument("Unknown ExecutionVenue");
 }

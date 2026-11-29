@@ -146,3 +146,26 @@ TEST(KrakenRestEnums, RebaseMultiplierAndAssetClass) {
                                       std::pair{AssetClass::ExternalPair, "external_pair"}})
         EXPECT_EQ(exchange::kraken::to_string(value), wire);
 }
+
+// The venue is spelt with an underscore in REST (AssetPairs; on 2026-11-29 the endpoint answered bitnomial-exchange with
+// "EGeneral:Invalid arguments") and with a hyphen on WebSocket (the instrument channel's page).
+TEST(KrakenEnums, ExecutionVenueHasOneSpellingPerTransport) {
+    using exchange::kraken::ExecutionVenue;
+    EXPECT_EQ(exchange::kraken::kraken_rest_execution_venue_to_string(ExecutionVenue::International), "international");
+    EXPECT_EQ(exchange::kraken::kraken_rest_execution_venue_to_string(ExecutionVenue::BitnomialExchange), "bitnomial_exchange");
+    EXPECT_EQ(exchange::kraken::kraken_ws_execution_venue_to_string(ExecutionVenue::International), "international");
+    EXPECT_EQ(exchange::kraken::kraken_ws_execution_venue_to_string(ExecutionVenue::BitnomialExchange), "bitnomial-exchange");
+}
+
+// REST's spellings of the time in force (upper case, with FOK) and of self-trade prevention (hyphens): AddOrder's page.
+TEST(KrakenEnums, RestTimeInForceAndStpSpellings) {
+    using exchange::TimeInForce;
+    using exchange::kraken::StpType;
+    EXPECT_EQ(exchange::kraken::kraken_rest_tif_to_string(TimeInForce::GTC), "GTC");
+    EXPECT_EQ(exchange::kraken::kraken_rest_tif_to_string(TimeInForce::GTD), "GTD");
+    EXPECT_EQ(exchange::kraken::kraken_rest_tif_to_string(TimeInForce::IOC), "IOC");
+    EXPECT_EQ(exchange::kraken::kraken_rest_tif_to_string(TimeInForce::FOK), "FOK");
+    EXPECT_EQ(exchange::kraken::kraken_rest_stp_type_to_string(StpType::CancelNewest), "cancel-newest");
+    EXPECT_EQ(exchange::kraken::kraken_rest_stp_type_to_string(StpType::CancelOldest), "cancel-oldest");
+    EXPECT_EQ(exchange::kraken::kraken_rest_stp_type_to_string(StpType::CancelBoth), "cancel-both");
+}
