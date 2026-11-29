@@ -1,7 +1,8 @@
 # Docs and headers are accurate, part 2: README code the build compiles, the Coinbase and Crypto.com sections, two comments
 
 **Status:** Approved as written (2026-11-29), so D1 to D6 stand at their defaults. **Done (2026-11-29).** #71, #73, #74 and #75 are
-closed, and so is the milestone; #76, which the work opened, is open with no milestone.
+closed, and so is the milestone; #76, which the work opened, is open with no milestone. D4 stood at no release; Rob then asked for
+one, and this work, with the two plans before it, is [v2.2.1](https://github.com/tomlin256/cryptocogs/releases/tag/v2.2.1) (Step 6).
 
 Closes [#71](https://github.com/tomlin256/cryptocogs/issues/71), [#73](https://github.com/tomlin256/cryptocogs/issues/73),
 [#74](https://github.com/tomlin256/cryptocogs/issues/74) and [#75](https://github.com/tomlin256/cryptocogs/issues/75), which Step 0
@@ -579,3 +580,30 @@ is closed after this record is pushed.
 
 *Left for later.* The nightly `sanitizers.yml` run will be the first to build the README's snippet files in the x86_64 asan and tsan
 trees (they are compiled there, never run).
+
+### Step 6 — Release v2.2.1
+
+Rob asked for a release after Step 4 (2026-11-29), so D4 went to its alternative.
+
+*The version.* A patch, v2.2.1: the release adds no API and changes no public type. Since v2.2.0 (`git log v2.2.0..v2.2.1`, 19 commits)
+it carries [plan curl-prereq-refusal-test](curl-prereq-refusal-test.md) (#70), [plan docs-and-headers-accurate](docs-and-headers-accurate.md)
+(#31, #35, #38, #53, #62, #65) and this plan (#71, #73, #74, #75); each of those issues was read with `gh issue view` and is closed, and
+#57 and #69, open at v2.2.0, are open still. Its public headers differ from v2.2.0's, comments aside, by three internal declarations
+(`detail::SendOnce`, `SetoptFn`, `hold_to_one_write`), by the two includes that `ws.hpp` no longer makes (`<type_traits>` moved to
+`ws_client.inl`), and in nothing else: a sweep of `git diff v2.2.0..HEAD -- include` for lines that are not comments lists exactly those.
+`sizeof` and `alignof` of 27 public types, printed by a scratch program compiled against `git archive v2.2.0 include` and against `HEAD`'s,
+are identical (Apple clang 21).
+
+*The gate.* After the bump, `debug-macos-arm64` with the clang-tidy gate on: up to date, no warning, **713 of 713**, `test_package_version`
+among them; `ubuntu-dev`, `debug-linux-arm64` with the gate on, **713 of 713**, and the release, asan and tsan trees up to date. The
+code is the code of Step 3's checkpoint, which GCC 15.2 built in all three configurations.
+
+*The release.*
+- `4ce070b` `chore: bump version to 2.2.1`: the `project()` line of `CMakeLists.txt` and the `GIT_TAG` example in the README.
+- The annotated tag `v2.2.1` on `4ce070b`, its message beginning `v2.2.1 - the README's C++ compiles, and it covers all four
+  exchanges`; `gh api …/git/ref/tags/v2.2.1` names a tag object whose object is `4ce070b`.
+- The GitHub Release *The README's C++ compiles, and it covers all four exchanges*, made with `--verify-tag --latest`: `gh release list`
+  shows it Latest, not a draft, and its notes read back equal to the text sent. The tag message and the notes passed
+  `check_public_leaks.py --tree` (exit 0) before they were pushed and posted.
+- CI of the release commit: `cmake-single-platform.yml` `success` (46261598800); `clang-tidy.yml` `success` (46261598739). This
+  record was pushed after that run finished.

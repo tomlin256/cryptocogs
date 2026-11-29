@@ -1,7 +1,8 @@
 # `CurlHttpClient::perform`: a test holds that a refused `CURLOPT_PREREQFUNCTION` or `CURLOPT_PREREQDATA` ends the call before anything is sent
 
-**Status:** Done (2026-11-23). Rob approved the plan as written, so D1 stood at its default (no release). Steps 0 to 3 are recorded in
-the *Outcome*, with what differed from the plan.
+**Status:** Done (2026-11-23), released in [v2.2.1](https://github.com/tomlin256/cryptocogs/releases/tag/v2.2.1) (2026-11-29). Rob
+approved the plan as written, so D1 stood at its default (no release): the change shipped with the next release. Steps 0 to 3 are
+recorded in the *Outcome*, with what differed from the plan.
 
 Closes [#70](https://github.com/tomlin256/cryptocogs/issues/70).
 
