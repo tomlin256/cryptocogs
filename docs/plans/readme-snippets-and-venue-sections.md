@@ -1,6 +1,7 @@
 # Docs and headers are accurate, part 2: README code the build compiles, the Coinbase and Crypto.com sections, two comments
 
-**Status:** Approved as written (2026-11-29), so D1 to D6 stand at their defaults.
+**Status:** Approved as written (2026-11-29), so D1 to D6 stand at their defaults. **Done (2026-11-29).** #71, #73, #74 and #75 are
+closed, and so is the milestone; #76, which the work opened, is open with no milestone.
 
 Closes [#71](https://github.com/tomlin256/cryptocogs/issues/71), [#73](https://github.com/tomlin256/cryptocogs/issues/73),
 [#74](https://github.com/tomlin256/cryptocogs/issues/74) and [#75](https://github.com/tomlin256/cryptocogs/issues/75), which Step 0
@@ -543,3 +544,38 @@ callback were compiled and not called. The scratch trees are deleted.
   tree's fetched sources. Its OpenSSL is Homebrew's 4.1.0, which `/opt/homebrew/opt/openssl` points to now; the checkout's trees were
   configured against 3.6.2 before that and keep it. Both build with no warning.
 - The Crypto.com WebSocket block moves its request into `subscribe`, as Step 2's two Kraken blocks had to for GCC 15.2.
+
+Committed as `392ce4c` and pushed; #71 is closed with its comment. The Mac tree's gate is off again (602 tests listed).
+
+### Step 5 — the Mac sanitizers (run before the record is pushed)
+
+`asan-macos-arm64` and `tsan-macos-arm64` at `392ce4c`, configured and built (78 objects each, no warning) and run in full with the options
+of `CLAUDE.md`, `-j4`: asan **605 of 605** (8.9 s) and tsan **604 of 604** (24.4 s), with no sanitizer report in either log. The plan puts
+this step after the push; the record of Step 4 was not yet written, and the code is the code that is pushed.
+
+### Step 4 — Record, and the milestone
+
+*Commits.*
+
+| Step | Commit |
+|---|---|
+| 0 | `f97ca37` `docs(plan): readme-snippets-and-venue-sections approved as written` and `3c75379`, which links #75 and #76: documentation only, no CI run |
+| 1 | `17a2168` `docs: the benchmark option and the REST comments say what the four adapters do (plan readme-snippets-and-venue-sections, step 1)`: CI `success` (46254339396, 46254339427); #73 and #74 closed |
+| 2 | `025036a` `docs: the README's C++ is a copy of code that the build compiles (plan readme-snippets-and-venue-sections, step 2)`: CI `success` (46258549312, 46258549313); #75 closed |
+| 3 | `392ce4c` `docs: the README has sections for Coinbase and Crypto.com (plan readme-snippets-and-venue-sections, step 3)`: CI: `cmake-single-platform.yml` `success` (46260451900); `clang-tidy.yml` (46260451855) still running when this record was written; #71 closed |
+| 4, 5 | the commit that holds this record: documentation only, so no CI run starts |
+
+*The issues.* #71, #73, #74 and #75 are closed, each with a comment that says what changed and how it was measured. #76 (the two
+common templates that nothing derives from) is open, with no milestone: it asks for a decision about a public header, which is not
+this milestone's. The repository has kind labels only, so neither new issue has an area.
+
+*Final figures.* `debug-macos-arm64`, gate off: **602 of 602** listed (600 at the start of the plan, and the two README snippet
+tests); with the gate on, 713 (111 `clang_tidy_` tests, 23 of them the units of the README's files). The README holds 23 C++ blocks, each a copy of a file
+that the build compiles. D4: no release; the changes ship with the next one, and none of them changes what a downstream build
+compiles (comments, an option's description, the README, an example, and targets that are built only with the tests).
+
+*The milestone.* With its ten issues closed, [Docs and headers are accurate](https://github.com/tomlin256/cryptocogs/milestone/1)
+is closed after this record is pushed.
+
+*Left for later.* The nightly `sanitizers.yml` run will be the first to build the README's snippet files in the x86_64 asan and tsan
+trees (they are compiled there, never run).
