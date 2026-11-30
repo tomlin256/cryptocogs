@@ -76,6 +76,16 @@ TimeInForce cryptocom_tif_from_string(const std::string& s) {
     throw std::invalid_argument("Unknown Crypto.com time-in-force: " + s);
 }
 
+// ── ExecInst ─────────────────────────────────────────────────────────────────
+
+std::string cryptocom_exec_inst_to_string(ExecInst v) {
+    switch (v) {
+        case ExecInst::PostOnly:      return "POST_ONLY";
+        case ExecInst::SmartPostOnly: return "SMART_POST_ONLY";
+    }
+    throw std::invalid_argument("Unknown ExecInst");
+}
+
 // ── OrderStatus (total — Unknown fallback) ───────────────────────────────────
 
 OrderStatus cryptocom_order_status_from_string(const std::string& s) {

@@ -18,6 +18,7 @@
 
 #include <string_view>
 #include <type_traits>
+#include <vector>
 
 using namespace exchange::cryptocom;
 using namespace exchange::cryptocom::rest;
@@ -177,13 +178,59 @@ TEST(CryptoComRestRequests, CreateLimitOrder_PostOnly_SetsExecInstArray) {
     req.price           = "63000.00";
     req.quantity        = "0.001";
     req.time_in_force   = TimeInForce::GTC;
-    req.exec_inst       = {EXEC_INST_POST_ONLY};
+    req.exec_inst       = {ExecInst::PostOnly};
 
     auto r = req.build(creds());
     expect_signed_envelope(r, "private/create-order");
     auto body = json::parse(r.body);
     const auto& p = body.at("params");
     EXPECT_EQ(p.at("exec_inst"), json::array({"POST_ONLY"}));
+}
+
+TEST(CryptoComRestRequests, CreateLimitOrder_SmartPostOnly_SetsExecInstArray) {
+    CryptoComCreateOrderRequest req;
+    req.instrument_name = "BTC_USD";
+    req.side            = Side::Buy;
+    req.type            = OrderType::Limit;
+    req.price           = "63000.00";
+    req.quantity        = "0.001";
+    req.exec_inst       = {ExecInst::SmartPostOnly};
+
+    auto r = req.build(creds());
+    expect_signed_envelope(r, "private/create-order");
+    auto body = json::parse(r.body);
+    EXPECT_EQ(body.at("params").at("exec_inst"), json::array({"SMART_POST_ONLY"}));
+}
+
+// The venue decides whether a pair of instructions is valid together; the request sends them as given, in their order.
+TEST(CryptoComRestRequests, CreateLimitOrder_TwoExecInsts_SentInTheOrderGiven) {
+    CryptoComCreateOrderRequest req;
+    req.instrument_name = "BTC_USD";
+    req.side            = Side::Buy;
+    req.type            = OrderType::Limit;
+    req.price           = "63000.00";
+    req.quantity        = "0.001";
+    req.exec_inst       = {ExecInst::SmartPostOnly, ExecInst::PostOnly};
+
+    auto r = req.build(creds());
+    expect_signed_envelope(r, "private/create-order");
+    auto body = json::parse(r.body);
+    EXPECT_EQ(body.at("params").at("exec_inst"), json::array({"SMART_POST_ONLY", "POST_ONLY"}));
+}
+
+TEST(CryptoComRestRequests, CreateLimitOrder_EmptyExecInst_Omitted) {
+    CryptoComCreateOrderRequest req;
+    req.instrument_name = "BTC_USD";
+    req.side            = Side::Buy;
+    req.type            = OrderType::Limit;
+    req.price           = "63000.00";
+    req.quantity        = "0.001";
+    req.exec_inst       = std::vector<ExecInst>{};
+
+    auto r = req.build(creds());
+    expect_signed_envelope(r, "private/create-order");
+    auto body = json::parse(r.body);
+    EXPECT_FALSE(body.at("params").contains("exec_inst"));
 }
 
 TEST(CryptoComRestRequests, CreateMarketBuy_NotionalNoPrice) {

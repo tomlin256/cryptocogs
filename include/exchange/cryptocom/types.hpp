@@ -18,8 +18,9 @@
 // exchange/common/types.hpp and are re-exported here. Crypto.com's wire formats
 // are UPPERCASE words ("BUY", "LIMIT", "GOOD_TILL_CANCEL"), so — per the
 // binance_*/coinbase_* precedent — Crypto.com keeps its own converters: a
-// to/from pair for Side, OrderType and TimeInForce, and from_string alone for
-// OrderStatus, which a request never sends.
+// to/from pair for Side, OrderType and TimeInForce, from_string alone for
+// OrderStatus, which a request never sends, and to_string alone for Crypto.com's
+// own ExecInst, which no response is read for.
 //
 // Conversion policy:
 //   - Side        : total both ways ("BUY"/"SELL").
@@ -32,10 +33,13 @@
 //                   (Crypto.com v1 has no good-till-date).
 //   - OrderStatus : from_string is total via the Unknown fallback (REJECTED and
 //                   any unmapped status fold to Unknown — read the raw status).
+//   - ExecInst    : to_string maps both values ("POST_ONLY", "SMART_POST_ONLY");
+//                   a value outside the enumerators throws.
 
 #include "exchange/common/rest.hpp"
 #include "exchange/common/types.hpp"
 
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <string>
 
@@ -50,6 +54,12 @@ using exchange::OrderType;
 using exchange::TimeInForce;
 using exchange::OrderStatus;
 
+// An execution instruction of a new order, one element of private/create-order's
+// exec_inst array: PostOnly is "POST_ONLY" and SmartPostOnly is
+// "SMART_POST_ONLY". The venue's other values, REDUCE_ONLY and ISOLATED_MARGIN,
+// belong to margin trading, which this adapter does not cover.
+enum class ExecInst : std::uint8_t { PostOnly, SmartPostOnly };
+
 // Converters below are defined in src/cryptocom/types.cpp.
 
 std::string cryptocom_side_to_string(Side v);
@@ -60,6 +70,8 @@ OrderType   cryptocom_order_type_from_string(const std::string& s);
 
 std::string cryptocom_tif_to_string(TimeInForce v);
 TimeInForce cryptocom_tif_from_string(const std::string& s);
+
+std::string cryptocom_exec_inst_to_string(ExecInst v);
 
 OrderStatus cryptocom_order_status_from_string(const std::string& s);
 

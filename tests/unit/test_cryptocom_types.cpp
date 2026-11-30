@@ -15,12 +15,16 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 using namespace exchange::cryptocom;
 using json = nlohmann::json;
+
+static_assert(std::is_same_v<std::underlying_type_t<ExecInst>, std::uint8_t>);
 
 // ── Side ─────────────────────────────────────────────────────────────────────
 
@@ -77,6 +81,18 @@ TEST(CryptoComTypes, TimeInForce_GtdUnsupported_AndRejectsUnknown) {
     EXPECT_THROW(cryptocom_tif_to_string(TimeInForce::GTD), std::invalid_argument);
     EXPECT_THROW(cryptocom_tif_from_string("GTC"), std::invalid_argument);  // short form, not wire
     EXPECT_THROW(cryptocom_tif_from_string(""),    std::invalid_argument);
+}
+
+// ── ExecInst (to_string alone) ───────────────────────────────────────────────
+
+TEST(CryptoComTypes, ExecInst_ToString) {
+    EXPECT_EQ(cryptocom_exec_inst_to_string(ExecInst::PostOnly),      "POST_ONLY");
+    EXPECT_EQ(cryptocom_exec_inst_to_string(ExecInst::SmartPostOnly), "SMART_POST_ONLY");
+}
+
+TEST(CryptoComTypes, ExecInst_ThrowsForAValueOutsideTheEnumerators) {
+    // A fixed underlying type makes every std::uint8_t a value of the enum, named or not.
+    EXPECT_THROW(cryptocom_exec_inst_to_string(static_cast<ExecInst>(2)), std::invalid_argument);
 }
 
 // ── OrderStatus (total — Unknown fallback) ───────────────────────────────────

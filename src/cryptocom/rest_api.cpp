@@ -11,6 +11,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace exchange::cryptocom::rest {
 
@@ -362,7 +363,12 @@ HttpRequest CryptoComCreateOrderRequest::build(const CryptoComCredentials& creds
     if (notional)      params["notional"]      = *notional;
     if (client_oid)    params["client_oid"]    = *client_oid;
     if (time_in_force) params["time_in_force"] = cryptocom_tif_to_string(*time_in_force);
-    if (exec_inst && !exec_inst->empty()) params["exec_inst"] = *exec_inst;
+    if (exec_inst && !exec_inst->empty()) {
+        // Each value as its string: nlohmann writes an enum as its number (cryptocogs#88).
+        json values = json::array();
+        for (const ExecInst e : *exec_inst) values.push_back(cryptocom_exec_inst_to_string(e));
+        params["exec_inst"] = std::move(values);
+    }
     return build_private(creds, id, "private/create-order", params);
 }
 
