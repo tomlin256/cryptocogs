@@ -564,7 +564,7 @@ with; `cmake --preset <tree> -UCRYPTOCOGS_WARNINGS_AS_ERRORS` sets it back to th
 include(FetchContent)
 FetchContent_Declare(cryptocogs
     GIT_REPOSITORY https://github.com/tomlin256/cryptocogs.git
-    GIT_TAG        v3.0.0
+    GIT_TAG        v4.0.0
 )
 FetchContent_MakeAvailable(cryptocogs)
 
@@ -576,7 +576,10 @@ v2.0.0 gave the 14 public enums an underlying type of `std::uint8_t`, which chan
 them: moving from 1.x, rebuild everything that includes the headers. v3.0.0 holds the Kraken types to Kraken's documentation,
 which removes, renames and retypes members and changes the layout of most of the types: moving from 2.x, rebuild everything
 that includes the Kraken headers, and change the code that names a member that the
-[release notes](https://github.com/tomlin256/cryptocogs/releases/tag/v3.0.0) list.
+[release notes](https://github.com/tomlin256/cryptocogs/releases/tag/v3.0.0) list. v4.0.0 makes Crypto.com's `API_PREFIX` a
+`std::string_view` and `CryptoComCreateOrderRequest::exec_inst` a list of `ExecInst`, and removes `EXEC_INST_POST_ONLY`; no
+type's layout changes: moving from 3.x, change the Crypto.com code that the
+[release notes](https://github.com/tomlin256/cryptocogs/releases/tag/v4.0.0) list.
 
 The library is C++23. Linking a `cryptocogs::` target asks CMake for `cxx_std_23`, so your target is compiled as C++23
 (a higher standard of your own is left alone), and a header included below C++23 stops with `cryptocogs requires C++23`;
@@ -595,12 +598,12 @@ This installs the static libraries (six, with every exchange flag on), the publi
 and a CMake package config. A downstream project then just:
 
 ```cmake
-find_package(cryptocogs 3 REQUIRED)      # add -DCMAKE_PREFIX_PATH=/your/prefix
+find_package(cryptocogs 4 REQUIRED)      # add -DCMAKE_PREFIX_PATH=/your/prefix
 target_link_libraries(my_app PRIVATE cryptocogs::kraken)   # and/or cryptocogs::binance, ::coinbase, ::cryptocom
 ```
 
-`find_package(cryptocogs 3)` accepts any 3.y.z release and nothing older or newer (`SameMajorVersion`), so a project
-that still asks for 2 is refused rather than handed a library whose Kraken types are laid out differently.
+`find_package(cryptocogs 4)` accepts any 4.y.z release and nothing older or newer (`SameMajorVersion`), so a project
+that still asks for 3 is refused rather than handed a library that its Crypto.com code may no longer compile against.
 
 The install is **self-contained**: OpenSSL and libcurl are resolved via
 `find_dependency`, and the header-only `nlohmann_json` is vendored into the
