@@ -205,11 +205,11 @@ FetchContent_MakeAvailable(nlohmann_json)
 # Credentials::from_file loader). It never appears in a public header, so it is a
 # pure build-time implementation detail: exchange_common links it
 # PRIVATE $<BUILD_INTERFACE:...>, keeping it out of the cryptocogsTargets export
-# and needing no vendoring. Install rules are suppressed — same treatment as
-# JSON_Install / IXWEBSOCKET_INSTALL / INSTALL_GTEST.
+# and needing no vendoring. It needs no install switch: toml++ adds its install
+# rules only as the top-level project, so fetched here it installs nothing.
+# test_install_prefix holds the prefix to this project's files.
 #-------------------------------------------------------------------------------
 
-set(TOMLPLUSPLUS_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
     tomlplusplus
     GIT_REPOSITORY https://github.com/marzer/tomlplusplus.git
