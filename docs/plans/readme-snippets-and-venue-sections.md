@@ -1,8 +1,9 @@
 # Docs and headers are accurate, part 2: README code the build compiles, the Coinbase and Crypto.com sections, two comments
 
 **Status:** Approved as written (2026-11-29), so D1 to D6 stand at their defaults. **Done (2026-11-29).** #71, #73, #74 and #75 are
-closed, and so is the milestone; #76, which the work opened, is open with no milestone. D4 stood at no release; Rob then asked for
-one, and this work, with the two plans before it, is [v2.2.1](https://github.com/tomlin256/cryptocogs/releases/tag/v2.2.1) (Step 6).
+closed, and so is the milestone; so is #76, which the work opened (plan common-rest-no-request-templates). D4 stood at no
+release; Rob then asked for one, and this work, with the two plans before it, is
+[v2.2.1](https://github.com/tomlin256/cryptocogs/releases/tag/v2.2.1) (Step 6).
 
 Closes [#71](https://github.com/tomlin256/cryptocogs/issues/71), [#73](https://github.com/tomlin256/cryptocogs/issues/73),
 [#74](https://github.com/tomlin256/cryptocogs/issues/74) and [#75](https://github.com/tomlin256/cryptocogs/issues/75), which Step 0
