@@ -16,10 +16,17 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <string_view>
+#include <type_traits>
+
 using namespace exchange::cryptocom;
 using namespace exchange::cryptocom::rest;
 using json = nlohmann::json;
 using M = HttpRequest::Method;
+
+// The path prefix is a view of the literal; each request test below asserts the whole path it builds from it.
+static_assert(std::is_same_v<decltype(API_PREFIX), const std::string_view>);
+static_assert(API_PREFIX == "/exchange/v1/");
 
 namespace {
 // A function-local static, built on first use: a namespace-scope const would allocate in its static initialiser, which can throw
@@ -202,27 +209,70 @@ TEST(CryptoComRestRequests, CancelOrder) {
     EXPECT_EQ(json::parse(r.body).at("params").at("order_id"), "18342311");
 }
 
+TEST(CryptoComRestRequests, CancelAllOrders_WithInstrument) {
+    CryptoComCancelAllOrdersRequest req;
+    req.instrument_name = "BTC_USD";
+    auto r = req.build(creds());
+    expect_signed_envelope(r, "private/cancel-all-orders");
+    auto body = json::parse(r.body);
+    EXPECT_EQ(body.at("params"), json::object({{"instrument_name", "BTC_USD"}}));
+}
+
+TEST(CryptoComRestRequests, CancelAllOrders_NoInstrument_EmptyParams) {
+    auto r = CryptoComCancelAllOrdersRequest{}.build(creds());
+    expect_signed_envelope(r, "private/cancel-all-orders");
+    auto body = json::parse(r.body);
+    EXPECT_TRUE(body.at("params").is_object());
+    EXPECT_TRUE(body.at("params").empty());
+}
+
 TEST(CryptoComRestRequests, GetOrderDetail) {
     CryptoComGetOrderDetailRequest req;
     req.order_id = "18342311";
-    auto body = json::parse(req.build(creds()).body);
-    EXPECT_EQ(body.at("method"), "private/get-order-detail");
+    auto r = req.build(creds());
+    expect_signed_envelope(r, "private/get-order-detail");
+    auto body = json::parse(r.body);
     EXPECT_EQ(body.at("params").at("order_id"), "18342311");
 }
 
 TEST(CryptoComRestRequests, GetOpenOrders_WithInstrument) {
     CryptoComGetOpenOrdersRequest req;
     req.instrument_name = "BTC_USD";
-    auto body = json::parse(req.build(creds()).body);
-    EXPECT_EQ(body.at("method"), "private/get-open-orders");
+    auto r = req.build(creds());
+    expect_signed_envelope(r, "private/get-open-orders");
+    auto body = json::parse(r.body);
     EXPECT_EQ(body.at("params").at("instrument_name"), "BTC_USD");
+}
+
+TEST(CryptoComRestRequests, GetOrderHistory_InstrumentAndLimit) {
+    CryptoComGetOrderHistoryRequest req;
+    req.instrument_name = "BTC_USD";
+    req.limit           = 50;
+    auto r = req.build(creds());
+    expect_signed_envelope(r, "private/get-order-history");
+    auto body = json::parse(r.body);
+    const auto& p = body.at("params");
+    EXPECT_EQ(p.at("instrument_name"), "BTC_USD");
+    EXPECT_TRUE(p.at("limit").is_string());  // numbers serialised as strings
+    EXPECT_EQ(p.at("limit"), "50");
+    EXPECT_EQ(p.size(), 2U);
+}
+
+TEST(CryptoComRestRequests, GetOrderHistory_NoFilters_EmptyParams) {
+    auto r = CryptoComGetOrderHistoryRequest{}.build(creds());
+    expect_signed_envelope(r, "private/get-order-history");
+    auto body = json::parse(r.body);
+    EXPECT_TRUE(body.at("params").is_object());
+    EXPECT_TRUE(body.at("params").empty());
 }
 
 TEST(CryptoComRestRequests, GetTrades_LimitSerialisedAsString) {
     CryptoComGetTradesRequest req;
     req.instrument_name = "BTC_USD";
     req.limit           = 20;
-    auto body = json::parse(req.build(creds()).body);
+    auto r = req.build(creds());
+    expect_signed_envelope(r, "private/get-trades");
+    auto body = json::parse(r.body);
     const auto& p = body.at("params");
     EXPECT_EQ(p.at("instrument_name"), "BTC_USD");
     EXPECT_TRUE(p.at("limit").is_string());  // numbers serialised as strings
