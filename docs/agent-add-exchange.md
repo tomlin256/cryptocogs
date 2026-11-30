@@ -90,20 +90,23 @@ the docs lacked one) as `synthetic` in a comment.
 
 ## 2 — Architecture primer
 
-The contracts your adapter must satisfy. All live in `include/exchange/common/`
-(`b20dc35`, step 1). Read them once before starting.
+The contracts your adapter must satisfy. All but the REST request bases, which
+are each adapter's own (below), live in `include/exchange/common/` (`b20dc35`,
+step 1). Read them once before starting.
 
 ### REST: typed request → response binding
 
 Each request type binds its result type at compile time via
 `using response_type = …`, and a client templated on the request resolves it
-with no casts. The common base templates are
-`exchange::rest::TypedPublicRequest<R>` / `TypedPrivateRequest<R>`
-(`exchange/common/rest.hpp`); each adapter re-derives its own thin
-`PublicRequest`/`PrivateRequest` bases and mirrors the `Typed*` templates.
+with no casts. The common layer declares no request type: each adapter declares
+its own thin `PublicRequest`/`PrivateRequest` bases, and `Typed*` templates over
+them, in its `rest_api.hpp`. Its client's two `execute` overloads select on those
+bases, so a client takes its own venue's requests and no other's.
 
 ```cpp
-// exchange/binance/rest_api.hpp — the adapter's own Typed* over its bases
+// exchange/binance/rest_api.hpp — the adapter's bases, and Typed* over them
+struct PublicRequest  { virtual ~PublicRequest()  = default; virtual HttpRequest build() const = 0; };
+struct PrivateRequest { virtual ~PrivateRequest() = default; virtual HttpRequest build() const = 0; };
 template<typename R> struct TypedPublicRequest  : PublicRequest  { using response_type = R; };
 template<typename R> struct TypedPrivateRequest : PrivateRequest { using response_type = R; };
 
@@ -113,12 +116,12 @@ struct BinancePingRequest : TypedPublicRequest<BinancePing> {  // rest_api.hpp
 ```
 
 - **Public** requests implement `build() -> HttpRequest`.
-- **Private** requests: the common `TypedPrivateRequest<R>` mandates no `build` signature,
-  because venues authenticate in different ways. Binance and Coinbase implement `build()` with
-  no argument, and the client signs the result before it dispatches it (`BinanceAuth::sign`,
-  `CoinbaseAuth::sign`). Kraken and Crypto.com implement `build(const <Name>Credentials&)`,
-  because part of the authentication is in the request body (Kraken's nonce, Crypto.com's
-  signature). Take the shape that your venue's signing needs.
+- **Private** requests have no one `build` signature, because venues authenticate in different
+  ways. Binance and Coinbase implement `build()` with no argument, and the client signs the
+  result before it dispatches it (`BinanceAuth::sign`, `CoinbaseAuth::sign`). Kraken and
+  Crypto.com implement `build(const <Name>Credentials&)`, because part of the authentication
+  is in the request body (Kraken's nonce, Crypto.com's signature). Take the shape that your
+  venue's signing needs.
 - `HttpRequest` is the shared struct `exchange::rest::HttpRequest`
   (`exchange/common/rest.hpp`): `{ method, path, query, body, headers }`.
 

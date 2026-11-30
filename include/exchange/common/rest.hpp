@@ -12,17 +12,19 @@
 // exchange/common/rest.hpp
 // Exchange-agnostic REST layer types.
 //
-// TypedPublicRequest<R>  — the shape of an unauthenticated REST request, which
-//                          links the request type to its response type at
-//                          compile time; each adapter declares its own (below).
-// TypedPrivateRequest<R> — the same for an authenticated REST request.
-// RestResponse<T>        — the response envelope (ok, result, errors) of the
-//                          Binance, Coinbase and Crypto.com clients; Kraken's
-//                          is exchange::kraken::RestResponse<T>, with the same
-//                          members.
-// HttpRequest            — prepared HTTP request passed to the transport layer.
-// IRestAuth              — authentication strategy interface; implementations
-//                          inject credentials/signatures into HttpRequest.
+// RestResponse<T> — the response envelope (ok, result, errors) of the Binance,
+//                   Coinbase and Crypto.com clients; Kraken's is
+//                   exchange::kraken::RestResponse<T>, with the same members.
+// HttpRequest     — prepared HTTP request passed to the transport layer.
+// IRestAuth       — authentication strategy interface; implementations
+//                   inject credentials/signatures into HttpRequest.
+//
+// No request type is declared here. Each adapter declares its own in its
+// rest_api.hpp: PublicRequest and PrivateRequest, with the build() that its
+// signing needs as a pure virtual, and TypedPublicRequest<R> and
+// TypedPrivateRequest<R> over them, which give a request type
+// `using response_type = R;`. Its client's two execute() overloads select on
+// those bases, so a client takes its own venue's requests and no other's.
 
 #include "exchange/common/cxx_standard.hpp"
 
@@ -77,39 +79,6 @@ struct RestResponse {
 
     bool               has_error() const;    // defined in rest.inl
     const std::string& first_error() const;  // defined in rest.inl
-};
-
-// ── Typed request templates ──────────────────────────────────────────────────
-//
-// The shape of an exchange's request types. No adapter derives from these two
-// (what becomes of them is #76): each declares its own PublicRequest and
-// PrivateRequest, with the build() that its signing needs as a pure virtual,
-// and TypedPublicRequest<R> and TypedPrivateRequest<R> of the same shape over
-// them; its client's two execute() overloads select on those bases. A request
-// type gets `using response_type = R;` from its Typed*<R> base, and defines
-//   HttpRequest build() const;                      // public
-// or, when it is private, one of
-//   HttpRequest build() const;                      // the client signs the
-//                                                   // result: Binance, Coinbase
-//   HttpRequest build(const <Venue>Credentials&) const;
-//                                                   // the nonce or the signature
-//                                                   // is in the body: Kraken,
-//                                                   // Crypto.com
-
-template<typename R>
-struct TypedPublicRequest {
-    using response_type = R;
-    virtual ~TypedPublicRequest() = default;
-    virtual HttpRequest build() const = 0;
-};
-
-// The private template mandates no build signature, because the exchanges
-// authenticate in different ways (above). The typed link response_type → R is
-// the compile-time contract; each client's execute() template enforces it.
-template<typename R>
-struct TypedPrivateRequest {
-    using response_type = R;
-    virtual ~TypedPrivateRequest() = default;
 };
 
 } // namespace exchange::rest
