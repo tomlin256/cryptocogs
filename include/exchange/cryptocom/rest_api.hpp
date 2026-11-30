@@ -292,10 +292,6 @@ struct CryptoComCreateOrderResult {
     static CryptoComCreateOrderResult from_json(const json& j);
 };
 
-// Convenience constant for CryptoComCreateOrderRequest::exec_inst — avoids a raw
-// string literal at call sites, e.g. req.exec_inst = {EXEC_INST_POST_ONLY}.
-inline constexpr const char* EXEC_INST_POST_ONLY = "POST_ONLY";
-
 struct CryptoComCreateOrderRequest : TypedPrivateRequest<CryptoComCreateOrderResult> {
     std::string instrument_name;             // required
     Side        side{Side::Buy};             // required
@@ -305,7 +301,8 @@ struct CryptoComCreateOrderRequest : TypedPrivateRequest<CryptoComCreateOrderRes
     std::optional<std::string> notional;     // quote amount (MARKET BUY)
     std::optional<std::string> client_oid;   // max 36 chars
     std::optional<TimeInForce> time_in_force;
-    std::optional<std::vector<std::string>> exec_inst;  // e.g. {"POST_ONLY"}; omitted when unset
+    // e.g. {ExecInst::PostOnly}: sent as a JSON array of the values' strings, in this order; omitted when unset or empty.
+    std::optional<std::vector<ExecInst>> exec_inst;
     HttpRequest build(const CryptoComCredentials& creds) const override;
 };
 

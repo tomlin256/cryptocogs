@@ -292,8 +292,8 @@ endif()
 #-------------------------------------------------------------------------------
 
 # Text that code reads is a std::string_view, never a const char*, except on a line that names the C function that has that
-# type (getenv, curl_slist_append) or one of the two constants of cryptocogs#87. A const char* compiles, and clang-tidy has no
-# check for it, so nothing else would stop one coming back. Top level only, where the checkout it reads is this project's own.
+# type (getenv, curl_slist_append). A const char* compiles, and clang-tidy has no check for it, so nothing else would stop one
+# coming back. Top level only, where the checkout it reads is this project's own.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_test(NAME test_read_only_text
              COMMAND ${CMAKE_COMMAND}

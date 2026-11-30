@@ -79,7 +79,7 @@ write_file(views src/views.cpp "double num(const json& j, const std::string_view
 write_file(views include/exchange/common/views.hpp "std::string_view method_str(int m);\n")
 write_file(views include/exchange/common/views.inl "inline constexpr std::string_view kPrefix = \"/v1/\";\n")
 write_file(views tests/unit/views.cpp "constexpr std::string_view kKey = \"test-key\";\n")
-expect_check(views ACCEPT WORDS "files read: 4" "but 0 lines of a C interface" "and 0 of the constants")
+expect_check(views ACCEPT WORDS "files read: 4" "but 0 lines of a C interface")
 
 # A line that names the C function whose type it is.
 write_file(c_interfaces src/env.cpp "const char* home = std::getenv(\"HOME\");\n")
@@ -87,11 +87,6 @@ write_file(c_interfaces include/exchange/common/slist.hpp
            "using SlistAppend = std::function<curl_slist*(curl_slist*, const char*)>;\n")
 write_file(c_interfaces tests/unit/env.cpp "    const char* saved = ::getenv(\"HOME\");\n")
 expect_check(c_interfaces ACCEPT WORDS "3 lines of a C interface (getenv, curl_slist)")
-
-# The constant that waits for a major release.
-write_file(until_a_major include/exchange/cryptocom/rest_api.hpp
-           "inline constexpr const char* EXEC_INST_POST_ONLY = \"POST_ONLY\";\n")
-expect_check(until_a_major ACCEPT WORDS "1 of the constants that wait for a major release")
 
 # Bytes, a buffer that is written to, a char and a reference to one: none is text that is read. Nor is a type whose name only ends
 # in char.
@@ -125,12 +120,13 @@ expect_check(return_in_include REFUSE WORDS "include/exchange/x/a.hpp:1: char co
 write_file(constant_in_tests tests/unit/fixtures.hpp "#pragma once\n\nnamespace f {\ninline constexpr const char* kJson = \"{}\";\n}\n")
 expect_check(constant_in_tests REFUSE WORDS "tests/unit/fixtures.hpp:4:")
 
-# A public constant is held as any other is: the path prefix of the Crypto.com REST API is a view.
-write_file(api_prefix include/exchange/cryptocom/rest_api.hpp
+# A public constant is held as any other is, each line of it named.
+write_file(public_constants include/exchange/cryptocom/rest_api.hpp
            "inline constexpr const char* API_PREFIX = \"/exchange/v1/\";\n"
            "inline constexpr const char* EXEC_INST_POST_ONLY = \"POST_ONLY\";\n")
-expect_check(api_prefix REFUSE WORDS "include/exchange/cryptocom/rest_api.hpp:1: inline constexpr const char* API_PREFIX"
-             NOT_WORDS "rest_api.hpp:2:")
+expect_check(public_constants REFUSE WORDS
+             "include/exchange/cryptocom/rest_api.hpp:1: inline constexpr const char* API_PREFIX"
+             "include/exchange/cryptocom/rest_api.hpp:2: inline constexpr const char* EXEC_INST_POST_ONLY")
 
 write_file(in_an_inl include/exchange/x/a.inl "void f(const char* s);\n")
 expect_check(in_an_inl REFUSE WORDS "include/exchange/x/a.inl:1:")
@@ -172,5 +168,4 @@ file(REMOVE_RECURSE "${SCRATCH}")
 if(NOT failures STREQUAL "")
     message(FATAL_ERROR "the read-only text check does not behave as specified:${failures}")
 endif()
-message(STATUS "the read-only text check accepts views, C interfaces and the constant of cryptocogs#87, and refuses a "
-               "const char* for text that is read")
+message(STATUS "the read-only text check accepts views and C interfaces, and refuses a const char* for text that is read")
