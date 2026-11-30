@@ -1,0 +1,217 @@
+# Crypto.com: `API_PREFIX` is a `std::string_view`, `exec_inst` is typed, and v4.0.0
+
+**Status:** Approved as written (2026-11-30), so D1 to D3 stand at their defaults.
+
+Closes [#87](https://github.com/tomlin256/cryptocogs/issues/87).
+
+**Milestone:** none. #87 has none, and none of the four open milestones (fetched dependencies, CI, the tests' determinism, the
+REST transport) is about the public types.
+
+## Problem
+
+`include/exchange/cryptocom/rest_api.hpp` declares two public text constants as `inline constexpr const char*`, the only two left
+in the checkout outside a C interface. `test_read_only_text` names them as its one exception (`UNTIL_A_MAJOR`), until #87 is done.
+
+| Line | Constant | Used |
+|---|---|---|
+| 54 | `API_PREFIX = "/exchange/v1/"` | `src/cryptocom/rest_api.cpp:45` (`endpoint`) and `:257` (`build_private`), each as `std::string(API_PREFIX)` |
+| 296 | `EXEC_INST_POST_ONLY = "POST_ONLY"` | the comment above it tells a caller to write `req.exec_inst = {EXEC_INST_POST_ONLY}`; `tests/unit/test_cryptocom_rest_requests.cpp:173` does |
+
+`CryptoComCreateOrderRequest::exec_inst` (line 307) is a `std::optional<std::vector<std::string>>`, sent as a JSON array of strings
+and omitted when unset or empty (`rest_api.cpp:365`).
+
+### What each design breaks (measured at `0011adc`)
+
+Three `git archive` copies of `include`, `src` and `tests`, and each of the 107 units of `debug-macos-arm64`'s compile database
+compiled against each copy with `-fsyntax-only` and the unit's own flags (`-Wall -Wextra -Wpedantic -Werror`, Apple clang):
+
+| Copy | Change | Units that fail | The line |
+|---|---|---|---|
+| control | none | 0 of 107 | |
+| views | both constants `inline constexpr std::string_view` | 1 | `test_cryptocom_rest_requests.cpp:173`: `no viable overloaded '='` |
+| typed | `API_PREFIX` a view; `enum class ExecInst : std::uint8_t { PostOnly, SmartPostOnly }`; `exec_inst` a `std::optional<std::vector<ExecInst>>`; `EXEC_INST_POST_ONLY` removed; `src/` unchanged | 1 | `test_cryptocom_rest_requests.cpp:173`: `use of undeclared identifier 'EXEC_INST_POST_ONLY'` |
+
+Both `API_PREFIX` lines of `src/` compile with a view unchanged: each builds a `std::string` from it.
+
+**The trap in the typed copy.** `rest_api.cpp:365`, `params["exec_inst"] = *exec_inst;`, compiles unchanged and sends numbers. A
+scratch program with that line, under the same flags, prints `{"exec_inst":[0,1]}`: nlohmann 3.12 writes an enum as its number
+unless `JSON_DISABLE_ENUM_SERIALIZATION` is defined, and nothing here defines it. The venue would refuse the order. What catches it
+is `CreateLimitOrder_PostOnly_SetsExecInstArray`, which asserts `["POST_ONLY"]`; `expect_signed_envelope` does not, because it
+recomputes the signature from the body's own params.
+
+**No design keeps callers' source and meets #87's bar** ("neither constant is a `const char*`, and `test_read_only_text` has no
+exception for them"). A literal wrapper that converts to `std::string`, `std::string_view` and `const char*` keeps the three
+spellings compiling, but its conversion is a `const char*`, so the gate keeps an exception. A typed field beside `exec_inst`, with
+the old one deprecated, adds a member, and a layout change to a public type is a major here too (`CLAUDE.md`, *Releasing*).
+
+### The venue's values for `exec_inst`
+
+- `POST_ONLY`: read from the Exchange v1 reference by plan cryptocom-create-order-exec-inst.
+- `SMART_POST_ONLY`: in Crypto.com's changelog for `private/create-order` and `private/create-order-list`, and in the rows of
+  `get-open-orders`, `get-order-detail` and `get-order-history`, as a web search returned it.
+- An isolated-margin value, which goes with `isolation_id`, `leverage` and `isolated_margin_amount`: margin, which the adapter
+  does not cover (`README.md`, *Crypto.com*).
+
+The reference table itself was not read for this plan: the docs moved from `exchange-docs.crypto.com` to
+`exchange-developer.crypto.com`, and the fetch of the new page was refused in this session. Step 0 reads it.
+
+**Green at the start.** `debug-macos-arm64`: 738 of 738 (7.6 s with `-j8`).
+
+## Decisions to confirm
+
+Defaults stand if you approve the plan as written.
+
+- **D1. `exec_inst` is typed.** *Default:* `enum class ExecInst : std::uint8_t` in `exchange::cryptocom` (`types.hpp`, beside the
+  other converters), `std::string cryptocom_exec_inst_to_string(ExecInst)`, and `exec_inst` a `std::optional<std::vector<ExecInst>>`
+  (an optional field is a `std::optional`, `docs/agent-add-exchange.md` §4), still omitted when unset or empty.
+  `EXEC_INST_POST_ONLY` goes. A caller writes `req.exec_inst = {ExecInst::PostOnly}`; a misspelt value is a compile error, not a
+  refusal by the venue; and the field is typed as `side`, `type` and `time_in_force` of the same struct are, and as Kraken's
+  `RestOrder::oflags` (`std::vector<OrderFlag>`). `API_PREFIX` becomes an `inline constexpr std::string_view`, as the text constants
+  of `cryptocom/ws.hpp` are (`MARKET_WS_URL`, `WS_HOST`, `USER_BALANCE_CHANNEL`). *Cost:* the set is closed. A value Crypto.com adds later needs a release (an enumerator is additive, a
+  minor), and a caller who sends another string today cannot. No `from_string`: no response is read for `exec_inst`.
+  *Alternative:* both constants become `std::string_view` and `exec_inst` keeps `std::vector<std::string>`. The documented line
+  then is `req.exec_inst = {std::string(EXEC_INST_POST_ONLY)}`, longer than `{"POST_ONLY"}`, so the constant saves nothing; the set
+  stays open.
+- **D2. The values are `PostOnly` and `SmartPostOnly`.** *Default:* both, so that the closed set loses no spot value that the
+  changelog names; Step 0 reads the `private/create-order` table for their spelling and whether they may be sent together. If it
+  says they exclude each other, `build()` refuses both with `std::invalid_argument`, as `RestOrder` refuses `fcib` with `fciq`, and
+  a test holds it; otherwise the venue answers. If the page cannot be read, Step 0 stops and asks. *Alternative:* `PostOnly` alone,
+  the one value read from the reference so far.
+- **D3. The release is v4.0.0, at the end of this plan.** Both changes break callers' source. *Default:* `chore: bump version to
+  4.0.0` after Step 3; the notes carry a migration table of three rows; `find_package(cryptocogs 4)`. #76 (the unused
+  `TypedPublicRequest` and `TypedPrivateRequest` of `common/rest.hpp`) and #72 (the include sets of the public headers) each have a
+  way out that breaks callers too, and each has its decision open; neither is in this plan, so a break they choose waits for the
+  next major. *Alternative:* no release until #76 and #72 are decided, so that the three share a major; until then `main` carries
+  a break under version 3.0.0.
+
+## Rules for every step
+
+- No comment records history (global rule): a comment says what the code is, and none cites #87 once Step 3 is done.
+- A step that breaks callers' source is a `feat!:` commit with a `BREAKING CHANGE:` footer and `See #87.` (no closing keyword; the
+  issue is closed by hand in Step 5).
+- The checkpoint, as in plan read-only-text-string-view: `debug-macos-arm64` built, and its whole ctest; `build/bench-macos-arm64`
+  (Debug with benchmarks and clang-tidy, as `clang-tidy.yml` builds) built, and the `clang_tidy_` tests of the units the step
+  changed; then, never alongside a Mac build, `release-`, `asan-` and `tsan-linux-arm64` built and tested with GCC 13 in
+  `ubuntu-dev`, with CI's sanitizer options. Commit by path after reading the diff of each file, `git fetch`, push.
+
+## Steps
+
+### Step 0 — Approval, the issues, the table (docs)
+
+- Commit this plan as approved; comment on #87 with its URL.
+- Read the `exec_inst` row of `private/create-order` at `exchange-developer.crypto.com` (D2), and quote it in the Outcome.
+- Open an issue (`enhancement`, no milestone): "nlohmann writes an enum as its number: an enum assigned to a request's JSON
+  instead of its converter's string compiles". Measured here: 21 public enums, no `to_json` for any; with
+  `-DJSON_DISABLE_ENUM_SERIALIZATION=1` all 107 units compile and the trap above is `no viable overloaded '='`; a deleted
+  `to_json(json&, ExecInst)` beside the enum makes a value and a vector of them fail the same way. The first changes every unit's
+  definitions, and a caller's units would see the enum overloads that ours do not; the second is one declaration per enum that is
+  sent. Both are a decision of their own.
+- Each text passes `check_public_leaks.py --tree` (exit 0) before it is posted.
+- **Done:** `test_plan_docs` passes; #87 names this plan; the row is quoted; the new issue exists and is linked from here.
+
+### Step 1 — `API_PREFIX` is a `std::string_view`
+
+- `include/exchange/cryptocom/rest_api.hpp:54`: `inline constexpr std::string_view API_PREFIX = "/exchange/v1/";`, and
+  `#include <string_view>`.
+- `src/cryptocom/rest_api.cpp:257`: `build_private`'s path is `endpoint(method)`, the helper of the public requests, which builds
+  the same string (`std::string(API_PREFIX).append(method)`).
+- **Tests** (`test_cryptocom_rest_requests.cpp`):
+  - `static_assert(std::is_same_v<decltype(API_PREFIX), const std::string_view>)` and `static_assert(API_PREFIX == "/exchange/v1/")`.
+  - The line changes the path of all eight private requests, and `expect_signed_envelope` (which asserts the path and the
+    signature) reads three of them today: `GetOrderDetail`, `GetOpenOrders_WithInstrument` and `GetTrades_LimitSerialisedAsString`
+    call it too, and `CancelAllOrders` and `GetOrderHistory`, which have no request test, get one each (the path, the method, the
+    optional `instrument_name` and `limit` sent as strings, and omitted when unset).
+  - Unchanged, and holding the value: the path of each public request test.
+- **Done:** `test_read_only_text` counts 1 line of the constants that wait for a major (it counted 2); the checkpoint is green.
+
+### Step 2 — `exec_inst` is a list of `ExecInst`, and `EXEC_INST_POST_ONLY` goes (D1, D2)
+
+- `include/exchange/cryptocom/types.hpp`: `#include <cstdint>`; `enum class ExecInst : std::uint8_t { PostOnly, SmartPostOnly };`
+  with a comment naming the wire string of each and why the isolated-margin value is not offered;
+  `std::string cryptocom_exec_inst_to_string(ExecInst v);`, which returns `std::string` as its three siblings do; the conversion
+  policy at the top gains `ExecInst`: to_string alone, as no response is read for it.
+- `src/cryptocom/types.cpp`: a `switch`, and `throw std::invalid_argument("Unknown ExecInst")` after it, as
+  `cryptocom_tif_to_string` has.
+- `include/exchange/cryptocom/rest_api.hpp`: lines 294 to 296 go; line 307 is `std::optional<std::vector<ExecInst>> exec_inst;`, its
+  comment saying that it is sent as a JSON array of the strings, in its order, and omitted when unset or empty.
+- `src/cryptocom/rest_api.cpp:365`: `build()` writes a `json::array()` of `cryptocom_exec_inst_to_string(e)`, never the vector
+  itself (the trap).
+- **Tests:**
+  - `test_cryptocom_types.cpp`: `static_assert` that `ExecInst`'s underlying type is `std::uint8_t` (`<cstdint>`, `<type_traits>`);
+    `ExecInst_ToString` for both values; an unknown value (`static_cast<ExecInst>(2)`, defined for a fixed underlying type) throws
+    `std::invalid_argument`.
+  - `test_cryptocom_rest_requests.cpp`: `CreateLimitOrder_PostOnly_SetsExecInstArray` sets `{ExecInst::PostOnly}` and still expects
+    `["POST_ONLY"]`; new: `SmartPostOnly` sends `["SMART_POST_ONLY"]`; an `exec_inst` set to an empty vector is omitted; and, if
+    the table allows both together, both are sent in the order given, else D2's refusal and its test.
+  - Unchanged, since the wire format is the same array of strings: `CryptoComParamsToStr.ArrayOfStrings_IteratesAndRecursesElementwise`
+    and `CryptoComSign.ComposesHexHmacOfDocumentedDigest_WithExecInst`.
+- **Done:** `test_read_only_text` counts the 7 lines of a C interface and 0 of the constants; a scratch copy with `build()` put back
+  to `params["exec_inst"] = *exec_inst` compiles and fails `CreateLimitOrder_PostOnly_SetsExecInstArray`; the checkpoint is green.
+
+### Step 3 — The gate has no exception
+
+- `tests/cmake_checks/check_read_only_text.cmake`: `UNTIL_A_MAJOR`, its loop, its count and its paragraph of the header go; the
+  status line says the files read and the lines of a C interface.
+- `check_read_only_text_fixtures.cmake`: the accepted case `until_a_major` becomes a refused one, the two constants as `const char*`
+  in `include/exchange/cryptocom/rest_api.hpp`, each line named; `views` no longer expects "and 0 of the constants"; the closing
+  message no longer names them.
+- **Done:** both tests pass on the checkout; a scratch copy of the check with `UNTIL_A_MAJOR` put back fails
+  `test_read_only_text_fixtures` on the refused case; no C++ changes, so the checkpoint is the Mac's whole ctest and the three
+  Linux trees' ctest.
+
+### Step 4 — Release v4.0.0 (D3)
+
+As `docs/dev-recipes.md` ("Releasing", "Before the release notes") and the global `git-github.md` say:
+
+- `git log v3.0.0..HEAD` (besides this plan's: the docs commit that recorded v3.0.0, and the seven commits of plan
+  read-only-text-string-view, which change nothing a caller compiles against), `git diff v3.0.0 -- include` with the access of each
+  changed member, and `gh issue view` on #86 and #87.
+- `sizeof` and `alignof` of `CryptoComCreateOrderRequest` and the other Crypto.com request types at `v3.0.0` and at the bump. The
+  expectation is no change (an optional vector of either element has the same size); the release is a major for the source break.
+- `chore: bump version to 4.0.0`: the `project(...)` line; the README's `GIT_TAG`, its two `find_package(cryptocogs 4)` lines, the
+  `SameMajorVersion` sentence, and a sentence on moving from 3.x; the sentence of `CLAUDE.md` that says `find_package(cryptocogs 3)`.
+- The gate on the bump, no warning anywhere: on the Mac, `debug-macos-arm64` with the clang-tidy gate and the benchmarks, and
+  `release-macos-arm64`; in `ubuntu-dev`, `debug-linux-arm64` with the gate and the benchmarks, and the `release-`, `asan-` and
+  `tsan-linux-arm64` trees; with GCC 15.2, CI's compiler, the three trees built (`docs/dev-recipes.md`).
+- The annotated tag `v4.0.0` on the bump, its message starting `v4.0.0 - `; `gh api` shows it points at the bump. The GitHub Release,
+  marked Latest: the migration table, the commits since `v3.0.0` under *Changed*, the layout, the gate. The tag's and the notes'
+  text pass `check_public_leaks.py` (exit 0) first.
+- CI is read after the tag; the docs commit of Step 5 is pushed only once the bump's run has finished.
+- **Done:** `gh release list` shows v4.0.0 Latest, not a draft; `test_package_version` passes at 4.0.0.
+
+### Step 5 — Outcome (docs)
+
+- The Outcome: what each step measured; the release; left for later, `asan-` and `tsan-macos-arm64` full suites on the bump.
+- #87: a closing comment (what was done, the release, the issue of Step 0), audited, then closed by hand.
+
+## Self-review
+
+- **The values of D2** come from a changelog through a search, not from the table. Step 0 reads the table before Step 2 writes
+  them; a spelling the table does not have would be refused by the venue on every order that sends it.
+- **The fetch was refused** in this session (WebFetch, `exchange-developer.crypto.com`). Step 0 needs it allowed, or the row pasted.
+- **The trap** of the typed design compiles. Step 2's request tests assert the strings, and its mutation check proves that they
+  catch the vector written whole. The class (any of the 21 enums) is the issue of Step 0, not this plan's.
+- **Callers break,** by design: three rows of the migration table, Crypto.com only. A project that asks for
+  `find_package(cryptocogs 3)` is refused v4.0.0 and keeps building against 3.x until it changes that line.
+- **A closed set** (D1) refuses what the venue adds until a release adds it, and offers no isolated margin.
+- **Two private requests had no request test** (`CancelAllOrders`, `GetOrderHistory`), and three tests skipped the envelope check.
+  Step 1 changes the path line that all eight share, so it adds those tests rather than leaving the gap to an issue.
+- **GCC.** Only Apple clang compiled the measurement; each checkpoint builds the Linux trees with GCC 13, and the release with 15.2.
+- **clang-tidy 23** reads the new code at each checkpoint (`bugprone-unchecked-optional-access` on `*exec_inst`, which `build()`
+  reads after `exec_inst &&`).
+- **`CLAUDE.md`** (20234 of 21000 bytes) changes at the release only, by one number.
+- **This plan names no plan path that does not exist,** because `test_plan_docs` reads every file for `docs/plans/<x>`.
+- **Another session's files** may be in the checkout: each commit is by path, after reading the diff of each file. The untracked
+  `.DS_Store` is not this plan's.
+
+## Not here
+
+- Reading `exec_inst` from the order records (`CryptoComOrder`, the user order channel): no response is read for it, and a new
+  member changes `CryptoComOrder`'s layout, a major of its own that #87 does not ask for.
+- The `const std::string&` parameters of the public converters (`cryptocom_side_from_string` and the rest), as plan
+  read-only-text-string-view left them: a pattern of its own.
+- The isolated-margin value and its fields: margin is out of the adapter's scope.
+
+## Outcome
+
+Each step adds its record here when it is done.
