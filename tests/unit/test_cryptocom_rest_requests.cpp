@@ -16,7 +16,9 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <stdexcept>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <vector>
 
@@ -202,20 +204,19 @@ TEST(CryptoComRestRequests, CreateLimitOrder_SmartPostOnly_SetsExecInstArray) {
     EXPECT_EQ(body.at("params").at("exec_inst"), json::array({"SMART_POST_ONLY"}));
 }
 
-// The venue decides whether a pair of instructions is valid together; the request sends them as given, in their order.
-TEST(CryptoComRestRequests, CreateLimitOrder_TwoExecInsts_SentInTheOrderGiven) {
+// POST_ONLY and SMART_POST_ONLY exclude each other (the venue's schema), in either order.
+TEST(CryptoComRestRequests, CreateLimitOrder_PostOnlyWithSmartPostOnly_Refused) {
     CryptoComCreateOrderRequest req;
     req.instrument_name = "BTC_USD";
     req.side            = Side::Buy;
     req.type            = OrderType::Limit;
     req.price           = "63000.00";
     req.quantity        = "0.001";
-    req.exec_inst       = {ExecInst::SmartPostOnly, ExecInst::PostOnly};
+    req.exec_inst       = {ExecInst::PostOnly, ExecInst::SmartPostOnly};
+    EXPECT_THROW(std::ignore = req.build(creds()), std::invalid_argument);
 
-    auto r = req.build(creds());
-    expect_signed_envelope(r, "private/create-order");
-    auto body = json::parse(r.body);
-    EXPECT_EQ(body.at("params").at("exec_inst"), json::array({"SMART_POST_ONLY", "POST_ONLY"}));
+    req.exec_inst = {ExecInst::SmartPostOnly, ExecInst::PostOnly};
+    EXPECT_THROW(std::ignore = req.build(creds()), std::invalid_argument);
 }
 
 TEST(CryptoComRestRequests, CreateLimitOrder_EmptyExecInst_Omitted) {
