@@ -190,7 +190,7 @@ As `docs/dev-recipes.md` ("Releasing", "Before the release notes") and the globa
   them; a spelling the table does not have would be refused by the venue on every order that sends it.
 - **The fetch was refused** in this session (WebFetch, `exchange-developer.crypto.com`). Step 0 needs it allowed, or the row pasted.
 - **The trap** of the typed design compiles. Step 2's request tests assert the strings, and its mutation check proves that they
-  catch the vector written whole. The class (any of the 21 enums) is the issue of Step 0, not this plan's.
+  catch the vector written whole. The class (any of the 21 enums) is the issue of Step 0, #88, not this plan's.
 - **Callers break,** by design: three rows of the migration table, Crypto.com only. A project that asks for
   `find_package(cryptocogs 3)` is refused v4.0.0 and keeps building against 3.x until it changes that line.
 - **A closed set** (D1) refuses what the venue adds until a release adds it, and offers no isolated margin.
@@ -215,3 +215,26 @@ As `docs/dev-recipes.md` ("Releasing", "Before the release notes") and the globa
 ## Outcome
 
 Each step adds its record here when it is done.
+
+### Step 0
+
+`7515192` `docs(plan): cryptocom-api-prefix-and-exec-inst approved as written`, pushed (documentation only, so no CI run). #87 has a
+comment with this plan's URL, what it changes and why that is a major. The issue of the enum class is
+[#88](https://github.com/tomlin256/cryptocogs/issues/88) (`enhancement`, no milestone, as none of the open ones fits; the
+repository has kind labels only, so no area), its body the three measurements and three ways out. Both texts passed
+`check_public_leaks.py --tree` (exit 0) before they were posted; #88's label and milestone were read back with `gh issue view`.
+
+**The table was not read.** `exchange-developer.crypto.com/exchange/v1/rest-ws/index.html` answers an automated fetch with HTTP
+403, so the site's other pages were not tried. Two repositories of Crypto.com's own GitHub organisation list the values instead:
+
+- `crypto-com/crypto-agent-trading`, `crypto-com-exchange/SKILL.md` at `92e80c5`: "`--exec-inst` | `POST_ONLY`,
+  `SMART_POST_ONLY`, `REDUCE_ONLY`, `ISOLATED_MARGIN`".
+- `crypto-com/cdcx-cli`, `plugins/cdcx-cli/skills/cdcx-place-limit-order/SKILL.md` at `4d1112e`:
+  "`[--exec-inst POST_ONLY|REDUCE_ONLY|SMART_POST_ONLY|ISOLATED_MARGIN]`". Its TUI sends `["ISOLATED_MARGIN", "REDUCE_ONLY"]` to
+  close an isolated position and `["REDUCE_ONLY"]` to close a cross-margin one, and its isolated-margin skill passes
+  `--exec-inst ISOLATED_MARGIN --exec-inst POST_ONLY`: one array carries more than one value.
+
+Neither says whether `POST_ONLY` and `SMART_POST_ONLY` may be sent together. `REDUCE_ONLY` is a fourth value, which the list under
+*Problem* lacks; the CLI sends it to close a margin position, so it is out of scope as the isolated-margin value is. D2 waits for
+Rob: the row pasted, or these sources taken for the spellings with the pair left to the venue, or `PostOnly` alone. Step 1 does
+not depend on D2 and goes first.
