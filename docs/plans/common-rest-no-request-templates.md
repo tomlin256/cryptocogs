@@ -214,9 +214,10 @@ other 24 with the one error. `git grep -E 'struct Typed(Public|Private)Request' 
 One addition to *The change*: the playbook's paragraph also says what the header's comment says, that a client takes its own
 venue's requests and no other's. Nothing else deviated from the plan.
 
-CI on `18fe511`: `CMake on a single platform` (run `46509187490`, GCC 15.2 on x86_64) is green: every step succeeded, with no
-annotation, no warning in the log and 749 of 749 tests. `clang-tidy` (run `46509187588`) was in its gate step when this was written,
-and has not been seen to finish.
+CI on `18fe511`: both workflows green, with no annotation and no failed step. `CMake on a single platform` (run `46509187490`,
+GCC 15.2 on x86_64) passes 749 of 749 with no warning in its log; the one step it skipped runs only when the dependency cache
+misses. `clang-tidy` (run `46509187588`, LLVM 23.1.7) passes the 120 tests of its gate. The second finished after Step 2's record
+was pushed, and a later commit put its result here.
 
 **Step 2.** This record. Plan readme-snippets-and-venue-sections's status line now says that #76 is closed, and #76 was closed by
 hand after its closing comment.
