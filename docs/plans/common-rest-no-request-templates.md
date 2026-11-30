@@ -1,6 +1,8 @@
 # `common/rest.hpp` declares no request templates
 
-**Status:** Approved as written (2026-11-30), so D1 to D3 stand at their defaults.
+**Status:** Approved as written (2026-11-30), so D1 to D3 stand at their defaults. **Done (2026-11-30).** #76 is closed; #90, which
+the work opened, is open. Not released yet: `main` carries the break under version 4.0.0, and the next release from it is v5.0.0
+(D1).
 
 Closes [#76](https://github.com/tomlin256/cryptocogs/issues/76).
 
@@ -189,3 +191,32 @@ Tests: none written or changed (D2).
 what it changes and why the other two ways out were not taken. The issue of D3 is
 [#90](https://github.com/tomlin256/cryptocogs/issues/90), with the labels D3 names and no milestone, both read back with
 `gh issue view`. Each text was audited before it was posted.
+
+**Step 1** (`18fe511`). Before the edit the five checkpoint trees had 749, 869, 749, 752 and 751 tests, in the order of the table.
+After it each was built and its whole suite run:
+
+| Tree | Units compiled | Warnings | Suite |
+|---|---|---|---|
+| `debug-macos-arm64` | 67 | 0 | 749/749 |
+| `bench-macos-arm64` | 69 | 0 | 869/869 |
+| `release-linux-arm64` | 67 | 0 | 749/749 |
+| `asan-linux-arm64` | 67 | 0 | 752/752 |
+| `tsan-linux-arm64` | 67 | 0 | 751/751 |
+
+`bench-macos-arm64`'s 869 are the 749 that the debug tree has and the 120 of the clang-tidy gate, run as two `ctest` calls, the
+gate at `-j8`. The gate reports nothing, and its three canary tests pass. The Linux trees were built with GCC 13.3 at `-j4`, after
+the Mac ones and never alongside them, and the sanitizer trees ran with CI's options.
+
+The harness of the *Problem*, run again on the edited checkout, compiles the 8 units of a client's own venue and is refused the
+other 24 with the one error. `git grep -E 'struct Typed(Public|Private)Request' -- include/exchange/common` finds nothing, and
+`git grep 'rest::Typed'` finds nothing outside `docs/plans/`.
+
+One addition to *The change*: the playbook's paragraph also says what the header's comment says, that a client takes its own
+venue's requests and no other's. Nothing else deviated from the plan.
+
+CI on `18fe511`: `CMake on a single platform` (run `46509187490`, GCC 15.2 on x86_64) is green: every step succeeded, with no
+annotation, no warning in the log and 749 of 749 tests. `clang-tidy` (run `46509187588`) was in its gate step when this was written,
+and has not been seen to finish.
+
+**Step 2.** This record. Plan readme-snippets-and-venue-sections's status line now says that #76 is closed, and #76 was closed by
+hand after its closing comment.
