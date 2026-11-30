@@ -1,6 +1,7 @@
 # toml++ needs no install switch
 
-**Status:** Approved as written (2026-11-30), so D1 stands at its default.
+**Status:** Approved as written (2026-11-30), so D1 stands at its default. **Done (2026-11-30).** #89 is closed. Not released
+yet.
 
 Closes [#89](https://github.com/tomlin256/cryptocogs/issues/89).
 
@@ -90,4 +91,23 @@ Tests: none written or changed (D1).
 
 ## Outcome
 
-Written as the steps finish.
+**Step 0** (`73105e0`). The plan is committed and #89 links it.
+
+**Step 1** (`d254dd3`). Before the edit, `debug-macos-arm64` configured with the two warnings of #26 and compiled nothing, and
+`test_install_prefix` said "the install writes 101 files into the prefix, all of them this project's". After the edit, each tree
+was configured with `-UTOMLPLUSPLUS_INSTALL`, built and tested:
+
+| Tree | Configure warnings | `TOMLPLUSPLUS_INSTALL` in the cache | Units compiled | Suite |
+|---|---|---|---|---|
+| `debug-macos-arm64` | 2 | none | 0 | 749/749 |
+| `bench-macos-arm64` | 2 | none | 0 | 755/755 |
+| `release-linux-arm64` | 2 | none | 0 | 749/749 |
+| `asan-linux-arm64` | 2 | none | 0 | 752/752 |
+| `tsan-linux-arm64` | 2 | none | 0 | 751/751 |
+
+`bench-macos-arm64` ran without the per-unit clang-tidy tests, and the sanitizer trees with CI's options, as planned.
+`test_install_prefix` in `debug-macos-arm64` again counts 101 files, and the tree's `install_manifest.txt` is unchanged (sha256
+`28a0261f…`). Nothing deviated from the plan.
+
+**Step 2.** This record. Plan install-prefix-cryptocogs-only's status line now says that #89 is closed, and #89 was closed by hand
+after its closing comment.
