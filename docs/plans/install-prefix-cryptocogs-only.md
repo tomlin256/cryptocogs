@@ -71,36 +71,49 @@ Defaults stand if you approve the plan as written.
 
 - **What it does.** Installs the tree with `cmake --install <tree>` (`--config $<CONFIG>` when there is one) and `DESTDIR` set to a
   directory of its own under `<tree>/tests/cmake_checks/`, so that every file lands there whatever a destination says, an absolute
-  one included, and lists the files that landed. `DESTDIR` and `CMAKE_INSTALL_MODE` from the caller's environment are not passed
-  on.
+  one included, and lists the files and directories that landed. `DESTDIR` and `CMAKE_INSTALL_MODE` from the caller's environment
+  are not passed on.
 - **What is the project's.** Under the tree's `CMAKE_INSTALL_FULL_INCLUDEDIR`: `exchange/` and `nlohmann/`. Under its
   `CMAKE_INSTALL_FULL_LIBDIR`: `cmake/cryptocogs/`, and the file of each library of `src/`, by its whole name
   (`$<TARGET_FILE_NAME:…>` of the directory's `BUILDSYSTEM_TARGETS`, as `test_standard_requirement` reads them, so that a library
-  added there later is held too). A root matches at a `/`.
-- **It fails** when the install fails (with its output), when any other file landed (each one named, relative to `DESTDIR`, with
-  the two ways to keep a dependency's rules out: its own option set OFF, or `EXCLUDE_FROM_ALL`), and when the package config or a
-  library is missing, so that an install that wrote nothing, or wrote it somewhere else, does not pass.
-- **What it leaves.** The tree's `install_manifest.txt` is put back as it was, or removed if there was none, whatever the verdict.
-  The installed files are removed when the check passes and kept, and their directory named, when it fails.
-- **Cost.** A copy of the six libraries (48 MB in `debug-macos-arm64`) and 95 headers; under a second.
+  added there later is held too). A root matches at a `/`. A directory on the way to one of these is the project's too.
+- **It fails** when the install fails (with its output); when any other file landed, or a symbolic link (named itself: what it
+  points to is not in the prefix), or an empty directory that is not on the way to the project's files (each one named, relative
+  to `DESTDIR`, with the two ways to keep a dependency's rules out: its own option set OFF, or `EXCLUDE_FROM_ALL`); and when the
+  package config or a library is missing, so that an install that wrote nothing, or wrote it somewhere else, does not pass.
+- **What it leaves.** The tree's `install_manifest.txt` is moved aside for the install and moved back, or the install's list is
+  removed if the tree had none, whatever the verdict. A run that ends between the two leaves the tree's list (or a note that it had
+  none) in the check's scratch directory, and the next run moves it back before anything else. The installed files are removed
+  when the check passes and kept, and their directory named, when it fails.
+- **Cost.** A copy of the six libraries (48 MB in `debug-macos-arm64`), 91 headers and the 4 package files; under a second.
 
 `test_install_prefix_fixtures` (`check_install_prefix_fixtures.cmake`) runs the check over small projects that it writes at run
 time: `project(… NONE)` and `install(DIRECTORY …)` rules, so no compiler is needed (a configure takes 0.07 s), configured with the
-tree's generator. Each has its install prefix under the scratch directory but outside `DESTDIR`, so a check that lost `DESTDIR`
-would find nothing installed and refuse the cases it must accept.
+tree's generator. A dependency is a directory of the project's, made available by FetchContent from that directory (`SOURCE_DIR`),
+so it is the mechanism the fix uses and nothing is downloaded. Each project has its install prefix under the scratch directory but
+outside `DESTDIR`, so a check that lost `DESTDIR` would find nothing installed and refuse the cases it must accept. The fixtures run
+with `DESTDIR` and `CMAKE_INSTALL_MODE` (`SYMLINK`) set in their environment, which the check must not use. Every case also holds
+the tree's `install_manifest.txt`: unchanged, byte for byte, if the case wrote one, and absent if not.
 
 | Case | Installs | Verdict |
 |---|---|---|
 | `only_the_project` | a header under each of `include/exchange/common/` and `include/exchange/kraken/`, one under `include/nlohmann/`, `lib/cmake/cryptocogs/cryptocogsConfig.cmake`, the two libraries it names | accepted; the `install_manifest.txt` written into its tree beforehand is unchanged |
-| `dependency_excluded_from_all` | the same, and `add_subdirectory(dep EXCLUDE_FROM_ALL)`, whose rules install backward-cpp's two files | accepted: the CMake behaviour the fix relies on, on the CMake that runs the suite |
+| `dependency_excluded_from_all` | the same, and a dependency declared `EXCLUDE_FROM_ALL` whose rules install backward-cpp's two files | accepted: the CMake behaviour the fix relies on, on the CMake that runs the suite |
+| `an_empty_directory_on_the_way` | the package config, the two libraries and an empty `include/` | accepted |
 | `other_install_dirs` | the first case's files, under `inc/` and `lib64/`, the dirs it is given | accepted |
-| `dependency_installs_files` | the first case's files, and the same `dep` without the keyword | refused, naming both files; no `install_manifest.txt` is left in its tree, which had none |
-| `foreign_library` | `lib/libixwebsocket.a` | refused, naming it |
-| `foreign_package` | `lib/cmake/ixwebsocket/ixwebsocket-config.cmake`, `lib/pkgconfig/ixwebsocket.pc`, `share/doc/x/README` | refused, naming each |
-| `near_misses` | `include/exchange.hpp`, `include/exchangeX/a.hpp`, `lib/cmake/cryptocogs2/x.cmake`, `lib/libexchange_common.a.orig` | refused, naming each |
+| `configuration_given` | the first case's files, one library by a rule for the configuration `Packaged` only, which no install picks by default; `CONFIG` is `Packaged` | accepted |
+| `earlier_run_ended_with_the_list_aside` | the first case's files; the scratch holds a person's list, the tree a list the check's install wrote | accepted; the person's list is back in the tree |
+| `earlier_run_ended_when_there_was_no_list` | the same, with a note in the scratch that the tree had no list | accepted; no list in the tree |
+| `dependency_installs_files` | the first case's files, and the same dependency without the keyword | refused, naming both files, which are copies; no `install_manifest.txt` is left in its tree, which had none |
+| `configuration_not_given` | as `configuration_given`, with no `CONFIG` | refused, naming that library as missing |
+| `foreign_library` | the first case's files and `lib/libixwebsocket.a` | refused, naming it |
+| `foreign_package` | the first case's files and `lib/cmake/ixwebsocket/ixwebsocket-config.cmake`, `lib/pkgconfig/ixwebsocket.pc`, `share/doc/x/README` | refused, naming each |
+| `near_misses` | the first case's files and `include/exchange.hpp`, `include/exchangeX/a.hpp`, `lib/cmake/cryptocogs2/x.cmake`, `lib/libexchange_common.a.orig`, `lib/x/libkraken.a` | refused, naming each |
+| `an_empty_directory` | the first case's files and an empty `share/x/` | refused, naming it |
+| `a_link_to_a_directory` | the first case's files and `share/headers`, a symbolic link to a directory | refused, naming the link |
 | `a_library_is_missing` | the first case's files, and it names a third library | refused, naming that library |
-| `installs_nothing` | no rule | refused: no package config |
-| `install_fails` | `install(FILES)` of a file that does not exist | refused: the install failed, with its message |
+| `installs_nothing` | no rule | refused, naming the package config and both libraries as missing |
+| `install_fails` | the first case's files and `install(FILES)` of a file that does not exist | refused: the install failed, with its message; the tree's list is unchanged |
 
 ## Rules for every step
 
@@ -151,9 +164,10 @@ would find nothing installed and refuse the cases it must accept.
 
 - **`EXCLUDE_FROM_ALL`'s effect on install rules is CMake's behaviour,** measured on 4.4.5. The case
   `dependency_excluded_from_all` re-proves it on whatever CMake runs the suite, CI's included.
-- **The check writes into the tree:** its scratch directory, removed on a pass, and `install_manifest.txt`, put back. A run killed
-  between the install and the restore (ctest's 120 s timeout; the install takes under a second) would leave the check's list in
-  place of the person's.
+- **The check writes into the tree:** its scratch directory, removed on a pass, and `install_manifest.txt`, moved aside and back. A
+  run killed between the two (ctest's 120 s timeout; the install takes under a second) leaves the person's list in the scratch
+  directory, and the next run moves it back first. What no run can tell is a person's own install made between the killed run and
+  the next: the next run puts the older list back over that install's.
 - **It needs the libraries built.** On a tree that is configured but not built it fails, with the install's message naming the
   missing archive, as the other tests of an unbuilt tree fail.
 - **It reads paths, not contents.** A dependency that installed into `include/exchange/` or `include/nlohmann/` would pass. None

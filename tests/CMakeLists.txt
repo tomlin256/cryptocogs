@@ -2,12 +2,19 @@ include(FetchContent)
 
 #-------------------------------------------------------------------------------
 # backward-cpp (stack traces on crash for example programs)
+#
+# EXCLUDE_FROM_ALL keeps backward-cpp out of this project's install: its own install() rules put backward.hpp and
+# BackwardConfig.cmake into the prefix, and no option turns them off, but a directory added EXCLUDE_FROM_ALL contributes no
+# install rules. Its two libraries are then built only for a target that links one, and none does: add_backward() below gives
+# example_backward backward-cpp's include directory, definitions and link libraries, not a library of its own. test_install_prefix
+# holds the prefix to this project's files.
 #-------------------------------------------------------------------------------
 
 FetchContent_Declare(
   backward
   GIT_REPOSITORY https://github.com/bombela/backward-cpp.git
   GIT_TAG        v1.6
+  EXCLUDE_FROM_ALL
 )
 FetchContent_MakeAvailable(backward)
 
@@ -285,6 +292,40 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR AND CRYPTOCOGS_INSTALL)
                      -DVERSION_FILE=${PROJECT_BINARY_DIR}/cryptocogsConfigVersion.cmake
                      -DPROJECT_VERSION=${PROJECT_VERSION}
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_checks/check_package_version.cmake)
+endif()
+
+# What `cmake --install` puts into the prefix is this project's own: its headers, the nlohmann_json headers that the root's install
+# block vendors, its package config and the libraries of src/, each by the name of its file (the directory's own targets, as above,
+# so that a library added there later is held too). A fetched dependency's own install() rules would add files of theirs. The check
+# installs the tree below a DESTDIR of its own and puts the tree's install_manifest.txt back, so it needs the libraries built, and
+# exists only when CRYPTOCOGS_INSTALL is on. Its fixtures write and configure small projects with this tree's generator and need no
+# compiler. Top level only.
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    if(CRYPTOCOGS_INSTALL)
+        get_property(_cryptocogs_installed_targets DIRECTORY ${PROJECT_SOURCE_DIR}/src PROPERTY BUILDSYSTEM_TARGETS)
+        set(_cryptocogs_library_files "")
+        foreach(_library IN LISTS _cryptocogs_installed_targets)
+            get_target_property(_library_type ${_library} TYPE)
+            if(_library_type STREQUAL "STATIC_LIBRARY" OR _library_type STREQUAL "SHARED_LIBRARY")
+                list(APPEND _cryptocogs_library_files "$<TARGET_FILE_NAME:${_library}>")
+            endif()
+        endforeach()
+        list(JOIN _cryptocogs_library_files "|" _cryptocogs_library_files)
+        add_test(NAME test_install_prefix
+                 COMMAND ${CMAKE_COMMAND}
+                         -DBUILD_DIR=${PROJECT_BINARY_DIR}
+                         -DSCRATCH_ROOT=${CMAKE_CURRENT_BINARY_DIR}/cmake_checks
+                         -DINCLUDEDIR=${CMAKE_INSTALL_FULL_INCLUDEDIR}
+                         -DLIBDIR=${CMAKE_INSTALL_FULL_LIBDIR}
+                         "-DLIBRARIES=${_cryptocogs_library_files}"
+                         -DCONFIG=$<CONFIG>
+                         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_checks/check_install_prefix.cmake)
+    endif()
+    add_test(NAME test_install_prefix_fixtures
+             COMMAND ${CMAKE_COMMAND}
+                     -DSCRATCH_ROOT=${CMAKE_CURRENT_BINARY_DIR}/cmake_checks
+                     "-DGENERATOR=${CMAKE_GENERATOR}"
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_checks/check_install_prefix_fixtures.cmake)
 endif()
 
 #-------------------------------------------------------------------------------
