@@ -238,3 +238,25 @@ Neither says whether `POST_ONLY` and `SMART_POST_ONLY` may be sent together. `RE
 *Problem* lacks; the CLI sends it to close a margin position, so it is out of scope as the isolated-margin value is. D2 waits for
 Rob: the row pasted, or these sources taken for the spellings with the pair left to the venue, or `PostOnly` alone. Step 1 does
 not depend on D2 and goes first.
+
+### Step 1 — `API_PREFIX` is a `std::string_view`
+
+`200997d` `feat!: Crypto.com API_PREFIX is a std::string_view`. `API_PREFIX` is an `inline constexpr std::string_view`, and
+`build_private`'s path is `endpoint(method)`. The request tests gained two `static_assert`s (the type, `const std::string_view`,
+and the value), `expect_signed_envelope` in `GetOrderDetail`, `GetOpenOrders_WithInstrument` and
+`GetTrades_LimitSerialisedAsString`, and four tests: `CancelAllOrders_WithInstrument`, `CancelAllOrders_NoInstrument_EmptyParams`,
+`GetOrderHistory_InstrumentAndLimit` and `GetOrderHistory_NoFilters_EmptyParams`, two for each request where the plan said one,
+so that each filter is seen set and unset.
+
+**Deviation: the gate changed in this step.** With `API_PREFIX` a view, the header of `check_read_only_text.cmake` still said that
+it waited for a major as an exception. So `UNTIL_A_MAJOR` holds `EXEC_INST_POST_ONLY` alone and the header says so; the fixtures'
+`until_a_major` case holds that one line and expects "1 of the constants", and a new refused case, `api_prefix`, has both
+constants as `const char*` and must name line 1 and not line 2. A scratch copy of the check with `API_PREFIX` put back into
+`UNTIL_A_MAJOR` fails `test_read_only_text_fixtures` on `api_prefix` ("was accepted, want refused"). Step 3 has one constant left
+to take out, and turns `until_a_major` into a refused case beside `api_prefix`.
+
+*Checkpoint:* `debug-macos-arm64` 742 of 742 (the 738 and four new tests); `test_read_only_text` counts the 7 lines of a C
+interface and 1 of the constants (it counted 2); `build/bench-macos-arm64` built with no warning, and the 24 `clang_tidy_` tests
+of the Crypto.com units, with the version, checks, units and canary tests, pass. In `ubuntu-dev` with GCC 13.3, `release-`,
+`asan-` and `tsan-linux-arm64` recompiled 8 objects each with no warning and pass 742, 745 and 744 with CI's sanitizer options;
+after the gate's change, the Mac passes 742 of 742 again and each Linux tree passes the two read-only text tests.
