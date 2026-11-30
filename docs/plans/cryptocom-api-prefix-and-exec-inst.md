@@ -1,6 +1,8 @@
 # Crypto.com: `API_PREFIX` is a `std::string_view`, `exec_inst` is typed, and v4.0.0
 
-**Status:** Approved as written (2026-11-30), so D1 to D3 stand at their defaults.
+**Status:** Approved as written (2026-11-30), so D1 to D3 stand at their defaults; D2 was settled with Rob after Step 1 and read
+against Crypto.com's schema before the release (the *Outcome*). **Done (2026-11-30).** #87 is closed; #88, which the work opened,
+is open. Released in [v4.0.0](https://github.com/tomlin256/cryptocogs/releases/tag/v4.0.0) (2026-11-30).
 
 Closes [#87](https://github.com/tomlin256/cryptocogs/issues/87).
 
@@ -260,3 +262,128 @@ interface and 1 of the constants (it counted 2); `build/bench-macos-arm64` built
 of the Crypto.com units, with the version, checks, units and canary tests, pass. In `ubuntu-dev` with GCC 13.3, `release-`,
 `asan-` and `tsan-linux-arm64` recompiled 8 objects each with no warning and pass 742, 745 and 744 with CI's sanitizer options;
 after the gate's change, the Mac passes 742 of 742 again and each Linux tree passes the two read-only text tests.
+
+### D2, settled after Step 1, and the table read before the release
+
+Rob chose the spellings of Crypto.com's own repositories (the record of Step 0): `ExecInst` is `PostOnly` and `SmartPostOnly`, the
+two may be set together, `build()` sends them in the order given, and nothing refuses the pair, "since no source says they
+exclude each other".
+
+**The table, read after Step 2.** Rob asked for a fetch from the Mac with a browser's User-Agent. The URL of Step 0 answered 403
+again, with an S3 `AccessDenied` body: the page is not there, and the 403 was never a refusal of automated clients, so the
+inference of Step 0 that the site's other pages should not be tried was wrong. The reference in machine-readable form, which
+Crypto.com's own CLI reads (`crypto-com/cdcx-cli`, `crates/cdcx-core/src/openapi/fetcher.rs`), is under
+`https://exchange-developer.crypto.com/exchange/v1/openapi/`: `exchange-openapi.generated.yaml` (OpenAPI 3.0.3) and
+`exchange-schema.generated.yaml`, both 200 on 2026-11-30. They say:
+
+- `exec_inst` of `private/create-order` (`CreateOrderParamsBase`): an array of `ExecInstCreateOrder`, "Optional array of execution
+  instructions. POST_ONLY and SMART_POST_ONLY mutually exclusive."
+- `ExecInstCreateOrder`: `POST_ONLY`, `REDUCE_ONLY`, `SMART_POST_ONLY`, `ISOLATED_MARGIN`, `MARGIN_ORDER`; "Execution instruction
+  for create-order. POST_ONLY and SMART_POST_ONLY mutually exclusive."
+- The trading guide of the spec: "Execution instructions are passed as an array in `exec_inst`. Multiple instructions can be
+  combined." `POST_ONLY`: "Order is rejected if it would take liquidity. Ensures maker fee." `SMART_POST_ONLY`: "If the order
+  would take liquidity, it is repriced to the best maker level instead of being rejected." `REDUCE_ONLY`: "Order can only reduce
+  an existing position, not increase or open a new position."
+
+The spellings hold. The pair is the case that D2 itself decides: `build()` refuses it with `std::invalid_argument`, in either
+order, as `RestOrder` refuses `fcib` with `fciq`, and a test holds it (`ea148ce`, before the release). `MARGIN_ORDER` is a fifth
+value, of margin like `REDUCE_ONLY` and `ISOLATED_MARGIN`, and is not offered either.
+
+`CreateLimitOrder_TwoExecInsts_SentInTheOrderGiven` of Step 2 sent the pair in reverse order; it became
+`CreateLimitOrder_PostOnlyWithSmartPostOnly_Refused`, which expects the refusal in both orders. With the two values excluding
+each other no accepted list has an order to keep, so the member's comment no longer says "in this order", and the sorting mutant
+of Step 2 has nothing left to change. In a scratch copy, with a control run first: `build()` without the refusal (`if (false &&
+…)`) fails the refusal test, and a refusal that looks only at the first value fails its second half ("throws nothing"). The
+harness found the object to delete under a target name that does not exist (`exchange_cryptocom`; the target is `cryptocom`), so
+the second mutant first ran in the same second as the build before it and compiled nothing; with the path fixed it compiled one
+object and failed as above. The mutants of Step 2 each compiled one object, so they stand.
+
+### Step 2 — `exec_inst` is a list of `ExecInst`, and `EXEC_INST_POST_ONLY` goes; with Step 3
+
+`4ca9aa9` `feat!: Crypto.com exec_inst is a list of ExecInst, and the read-only text check has no exception`. `types.hpp` declares
+`enum class ExecInst : std::uint8_t { PostOnly, SmartPostOnly }`, its comment naming each wire string and why `REDUCE_ONLY` and
+`ISOLATED_MARGIN` are not offered, and `cryptocom_exec_inst_to_string`, a `switch` and then `std::invalid_argument`; the
+conversion policy has its line. `CryptoComCreateOrderRequest::exec_inst` is a `std::optional<std::vector<ExecInst>>`, and
+`build()` writes a `json::array()` of the strings, its comment citing #88. `EXEC_INST_POST_ONLY` is gone.
+
+Tests: the `static_assert` on the underlying type, `ExecInst_ToString` and `ExecInst_ThrowsForAValueOutsideTheEnumerators`
+(`test_cryptocom_types.cpp`); `CreateLimitOrder_PostOnly_SetsExecInstArray` with `{ExecInst::PostOnly}`, and three new request
+tests: `CreateLimitOrder_SmartPostOnly_SetsExecInstArray`, `CreateLimitOrder_TwoExecInsts_SentInTheOrderGiven` (the two in reverse
+enumerator order) and `CreateLimitOrder_EmptyExecInst_Omitted`. The two tests of `test_cryptocom_auth.cpp` that sign an
+`exec_inst` are unchanged, as the wire format is.
+
+Mutants, each in a scratch copy of the checkout built offline (`-DFETCHCONTENT_FULLY_DISCONNECTED=ON`, Crypto.com only), each
+test run alone under `timeout 10`, after a control run in which the six create-order tests pass:
+
+| Mutant | Builds | Fails |
+|---|---|---|
+| `build()` assigns the vector whole: `params["exec_inst"] = *exec_inst;` | yes, under `-Werror` | `PostOnly` (`[0]` for `["POST_ONLY"]`), `SmartPostOnly`, `TwoExecInsts` |
+| an empty list is sent: `if (exec_inst)` | yes | `EmptyExecInst_Omitted` |
+| the values are sorted before they are sent | yes | `TwoExecInsts` |
+| the checker of `6610cc2`, whose `UNTIL_A_MAJOR` holds `EXEC_INST_POST_ONLY`, with the new fixtures | | `public_constants`: line 2 not named |
+| `API_PREFIX EXEC_INST_POST_ONLY` added to `C_INTERFACES` | | `public_constants`: accepted |
+
+The harness's first run did not apply the whole-vector mutant: it counted the multi-line text with `grep -cF`, which counts
+lines (3), and refused. Counted with perl, the mutant applied.
+
+**Deviation: Step 3 is in this commit.** With `EXEC_INST_POST_ONLY` gone, the header of `check_read_only_text.cmake` would have
+said that it waits as an exception. So `UNTIL_A_MAJOR`, its loop, its count and its paragraph go, and the status line says the
+files read and the lines of a C interface; in the fixtures, `views` no longer expects "and 0 of the constants", the case
+`until_a_major` and Step 1's `api_prefix` become one refused case, `public_constants`, that must name both lines, and the closing
+message names views and C interfaces. The comment above `test_read_only_text` in `tests/CMakeLists.txt` said "one of the two
+constants of cryptocogs#87"; Step 1 left it so, which was wrong after Step 1, and this commit says what the check holds.
+`tests/CMakeLists.txt` is in the key of CI's dependency cache, so the next run fetches again once.
+
+*Checkpoint:* `debug-macos-arm64` 747 of 747 (742 and five new tests); `test_read_only_text` counts the 7 lines of a C interface
+and nothing else; `build/bench-macos-arm64` built with no warning, and the 24 `clang_tidy_` tests of the Crypto.com units, with
+the version, checks, units and canary tests, pass. In `ubuntu-dev` with GCC 13.3, `release-`, `asan-` and `tsan-linux-arm64`
+recompiled 10 objects each with no warning and pass 747, 750 and 749. CI on `200997d`: both workflows green.
+
+### Step 3 — The gate has no exception
+
+Done in the commit of Step 2.
+
+### Step 4 — Release v4.0.0
+
+*Before the notes.*
+- `git log v3.0.0..HEAD`: 13 commits: `a453ef4`, which recorded v3.0.0; the seven of plan read-only-text-string-view, which change
+  no public header; and this plan's five.
+- `git diff v3.0.0 -- include` changes `cryptocom/rest_api.hpp` and `cryptocom/types.hpp` alone: `API_PREFIX`,
+  `EXEC_INST_POST_ONLY`, `ExecInst` and the converter at namespace scope, and `exec_inst`, a member of a struct; all public.
+- #86 is closed; #87 is open until Step 5; #88 is open, and the notes list it with #72 and #76.
+- The layout: a program printed `sizeof` and `alignof` of the 52 non-template Crypto.com types at `v3.0.0` (`git archive` into a
+  scratch directory) and at HEAD, with Apple clang (libc++, arm64). None changes; `CryptoComCreateOrderRequest` is 216 bytes,
+  aligned to 8, in both, and `ExecInst` is new (1 byte). The release is a major for the source break alone.
+
+*The release.*
+- `ea148ce` `fix: Crypto.com refuses PostOnly with SmartPostOnly in exec_inst`, before the bump (D2, above).
+- `7986b43` `chore: bump version to 4.0.0`: the `project(...)` line; the README's `GIT_TAG`, its `find_package(cryptocogs 4)` line,
+  the `SameMajorVersion` sentence and a sentence on moving from 3.x; the sentence of `CLAUDE.md`.
+- The gate, on the tree that the two commits then recorded, no warning anywhere:
+  - the Mac (Apple clang, LLVM 23's clang-tidy): `build/bench-macos-arm64` (Debug, the gate and the benchmarks) 867 of 867, all
+    120 `clang_tidy_` tests among them; `debug-macos-arm64` and `release-macos-arm64` 747 of 747 each;
+  - `ubuntu-dev` (GCC 13.3, clang-tidy 23.1.6): `bench-linux-arm64` (Debug, the gate and the benchmarks) 867 of 867;
+    `release-`, `asan-` and `tsan-linux-arm64` 747, 750 and 749, with CI's sanitizer options;
+  - GCC 15.2 (a throwaway `ubuntu:26.04`, CMake 4.2.3, a copy of the working tree, the dependencies of `debug-linux-arm64`, whose
+    tags match the pins): `release-`, `asan-` and `tsan-linux-arm64` and a Debug tree with the benchmarks built in full, 157, 159,
+    158 and 184 objects, no warning; the release and asan trees pass 747 and 750.
+
+  The Mac and `ubuntu-dev` had passed the same gate once before, on the bump without the refusal; the refusal's commit is why it
+  ran again, and GCC 15.2 ran once, after it.
+- The annotated tag `v4.0.0` on `7986b43`, its message starting `v4.0.0 - Crypto.com: API_PREFIX is a std::string_view, and
+  exec_inst is a list of ExecInst`; `gh api` shows the tag object pointing at the bump.
+- The [GitHub Release](https://github.com/tomlin256/cryptocogs/releases/tag/v4.0.0), marked Latest, not a draft: the migration
+  table, what is added and changed, the layout, what is not in it, and the gate. Its text and the tag's passed
+  `check_public_leaks.py` (exit 0) first. Writing them caught two claims to correct: the digit tables of plan
+  read-only-text-string-view are in three `auth.cpp` files, not Crypto.com's alone, and the two constants were the last
+  `const char*` text outside a C interface, not the last of all.
+- `test_package_version` passes at 4.0.0, in each ctest above.
+- CI on `7986b43`, pushed together with `ea148ce` and read after the tag: `CMake on a single platform` and `clang-tidy` green. On
+  `4ca9aa9` and `200997d`, both green too. This record was pushed after the bump's runs had finished.
+
+### Step 5 — Outcome
+
+This record; #87's closing comment, audited, and the issue closed by hand; plan read-only-text-string-view marked as released in
+v4.0.0, which carries its commits.
+
+*Left for later:* the `asan-` and `tsan-macos-arm64` full suites on `7986b43`.

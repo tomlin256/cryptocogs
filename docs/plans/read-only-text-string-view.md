@@ -1,7 +1,8 @@
 # Read-only text is `std::string_view`, not `const char*`
 
 **Status:** Approved as written (2026-11-29), so D1 to D3 stand at their defaults. **Done (2026-11-29).** #86 is closed;
-#87 holds the two public constants for the next major.
+#87 holds the two public constants for the next major. Released in
+[v4.0.0](https://github.com/tomlin256/cryptocogs/releases/tag/v4.0.0) (2026-11-30), the major that does #87.
 
 Closes [#86](https://github.com/tomlin256/cryptocogs/issues/86).
 
