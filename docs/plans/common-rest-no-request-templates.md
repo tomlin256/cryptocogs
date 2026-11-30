@@ -102,8 +102,8 @@ Defaults stand if you approve the plan as written.
   every venue's public requests. *Default:* Step 0 opens an issue, "No test holds that a REST client refuses another venue's
   request", with the measurement and the size of a check: `test_standard_guard` compiles each public header from a `cmake -P` script
   of 72 lines, and this one compiles the pairs of the venues that are built. Labels `enhancement`, `tests`, `kraken`, `binance`,
-  `coinbase` and `cryptocom`; no milestone, because none of the seven is about what the tests hold of the public API.
-  *Alternative:* no issue.
+  `coinbase` and `cryptocom`; no milestone, because none of the seven is about what the tests hold of the public API. It is
+  [#90](https://github.com/tomlin256/cryptocogs/issues/90). *Alternative:* no issue.
 
 ## Steps
 
@@ -177,11 +177,15 @@ Tests: none written or changed (D2).
 
 ## Not here
 
-- The check of D3: its issue.
+- The check of D3: #90.
 - `std::enable_if_t` in the clients' `execute` overloads, which a `requires` clause would say in C++23: a pattern of its own, in
   four adapters.
 - #88 and #72, the other two issues of the milestone.
 
 ## Outcome
 
-Nothing yet.
+**Step 0** (`9a939db`). The plan is committed and pushed. The push changes documentation only and starts no CI run, so
+`debug-macos-arm64` was built first (it compiled nothing) and its suite run: 749 of 749. #76 has a comment with this plan's path,
+what it changes and why the other two ways out were not taken. The issue of D3 is
+[#90](https://github.com/tomlin256/cryptocogs/issues/90), with the labels D3 names and no milestone, both read back with
+`gh issue view`. Each text was audited before it was posted.
