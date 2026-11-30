@@ -43,6 +43,7 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace exchange::cryptocom::rest {
@@ -51,7 +52,7 @@ using json = nlohmann::json;
 using exchange::rest::HttpRequest;
 
 // Path prefix shared by every Crypto.com v1 REST endpoint.
-inline constexpr const char* API_PREFIX = "/exchange/v1/";
+inline constexpr std::string_view API_PREFIX = "/exchange/v1/";
 
 // ── Request base classes ──────────────────────────────────────────────────────
 

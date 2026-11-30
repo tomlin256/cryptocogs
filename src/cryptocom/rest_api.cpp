@@ -254,7 +254,7 @@ HttpRequest build_private(const CryptoComCredentials& creds, int64_t id,
 
     HttpRequest r;
     r.method = HttpRequest::Method::POST;
-    r.path   = std::string(API_PREFIX) + method;
+    r.path   = endpoint(method);
     r.body   = body.dump();
     r.headers["Content-Type"] = "application/json";
     return r;

@@ -14,8 +14,8 @@
 #
 # The exceptions. A line may say const char* where it names the C function that has that type: getenv, and curl_slist_append,
 # whose signature curl_header_list.hpp spells with curl_slist. A new C interface goes into C_INTERFACES, by the name its line says.
-# API_PREFIX and EXEC_INST_POST_ONLY, the two public constants of include/exchange/cryptocom/rest_api.hpp, are in UNTIL_A_MAJOR:
-# as views they break their callers' source, so they wait for a major release (cryptocogs#87).
+# EXEC_INST_POST_ONLY, a public constant of include/exchange/cryptocom/rest_api.hpp, is in UNTIL_A_MAJOR: as a view it breaks its
+# callers' source, so it waits for a major release (cryptocogs#87).
 #
 # What it does not see. It reads lines of text, not C++: a const char* in a comment fails it as one in code does (a comment can say
 # "C string"), and a type split over two lines escapes it, as does one spelled through a macro. Bytes (const unsigned char*,
@@ -34,7 +34,7 @@ if(NOT DEFINED SOURCE_DIR)
 endif()
 
 set(C_INTERFACES getenv curl_slist)
-set(UNTIL_A_MAJOR API_PREFIX EXEC_INST_POST_ONLY)
+set(UNTIL_A_MAJOR EXEC_INST_POST_ONLY)
 
 # const char* or char const*, where neither word is the end of a longer name. A line is tested with a space in front, so that a
 # type at the start of a line has a character before it, and with signed and unsigned char taken out, which are bytes.
