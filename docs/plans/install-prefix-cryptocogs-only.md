@@ -1,6 +1,7 @@
 # The install prefix holds only cryptocogs
 
-**Status:** Approved as written (2026-11-30), so D1 stands at its default.
+**Status:** Approved as written (2026-11-30), so D1 stands at its default. **Done (2026-11-30).** #21 is closed; #89, which the
+work opened, is open. Not released yet.
 
 Closes [#21](https://github.com/tomlin256/cryptocogs/issues/21).
 
@@ -18,8 +19,9 @@ prefix:
 | `include/nlohmann/**` (46 files) | nlohmann_json, vendored on purpose by the root's install block |
 | `include/backward.hpp`, `lib/backward/BackwardConfig.cmake` | backward-cpp v1.6 |
 
-Nothing of ixwebsocket, GoogleTest, toml++ or google-benchmark is there (the root sets `IXWEBSOCKET_INSTALL`, `INSTALL_GTEST`,
-`TOMLPLUSPLUS_INSTALL` and `BENCHMARK_ENABLE_INSTALL` OFF), nor of spdlog or CLI11 (each installs only as the top-level project).
+Nothing of ixwebsocket, GoogleTest or google-benchmark is there (the root sets `IXWEBSOCKET_INSTALL`, `INSTALL_GTEST` and
+`BENCHMARK_ENABLE_INSTALL` OFF), nor of toml++, spdlog or CLI11 (each installs only as the top-level project). This sentence first
+listed `TOMLPLUSPLUS_INSTALL` with the root's switches; toml++ reads no such variable (Step 2, #89).
 The `install_manifest.txt` that an install on 2026-11-23 left in `debug-macos-arm64` lists the same two files.
 
 **Why.** `tests/CMakeLists.txt` fetches backward-cpp with `FetchContent_MakeAvailable`, which adds its directory, and its
@@ -189,4 +191,101 @@ the tree's `install_manifest.txt`: unchanged, byte for byte, if the case wrote o
 
 ## Outcome
 
-_Filled in as the steps are done._
+### Step 0
+
+`9965393` `docs(plan): install-prefix-cryptocogs-only approved as written`, pushed (documentation only, so no CI run). #21 has a
+comment with this plan's URL, the two files and the fix; it passed `check_public_leaks.py --tree` (exit 0) before it was posted.
+
+### Step 1 — `test_install_prefix`, and backward-cpp added `EXCLUDE_FROM_ALL`
+
+`dea101d` `fix: cmake --install puts no backward-cpp files into the prefix`; CI's `CMake on a single platform` and `clang-tidy` runs
+of it passed.
+
+**Before the fix**, with the check and its registration only, on `debug-macos-arm64`: `test_install_prefix_fixtures` passed, and
+`test_install_prefix` failed in 0.23 s, naming exactly `usr/local/include/backward.hpp` and
+`usr/local/lib/backward/BackwardConfig.cmake` ("the install writes 2 paths into the prefix that are not this project's") and
+keeping the 103 files it had installed (47 MB). The tree's `install_manifest.txt`, from an install on 2026-11-23, had the same
+SHA-256, inode and modification time after the run as before it.
+
+**After the fix:**
+
+- `debug-macos-arm64`: configured with the two warnings it had before (backward-cpp's and CLI11's `cmake_minimum_required`, #26).
+  With backward-cpp's three artifacts deleted (`libbackward.a` and the two `backward.cpp.o`), the build compiled nothing and made
+  none of them again; `compile_commands.json` still lists `backward.cpp` twice, and no link line of the tests' targets names a
+  backward-cpp library. 749 of 749 in 7.5 s. `test_install_prefix` reads 101 files (45 and 46 headers, 6 libraries, 4 package
+  files), all the project's, in 0.2 s; the fixtures take 1.2 to 1.7 s. The tree's list was unchanged again.
+- `bench-macos-arm64` (Debug, benchmarks on, the clang-tidy gate configured): 755 of 755, the 114 per-unit `clang_tidy_src_*` and
+  `clang_tidy_tests_*` tests left out and the gate's own six run.
+- `ubuntu-dev`, GCC 13.3, with CI's sanitizer options: `release-`, `asan-` and `tsan-linux-arm64` configured with the same two
+  warnings, compiled nothing, and pass 749, 752 and 751. Of the five trees only `debug-macos-arm64` had a list, and no other has one
+  now; none kept the check's scratch directory.
+
+**Deviations, each in the check's favour.**
+
+- The check also names an empty directory that is not on the way to the project's files, and a symbolic link as itself: a link to
+  a directory would otherwise be read through.
+- A run that ends between moving the tree's list aside and moving it back leaves the list in the check's scratch directory, and
+  the next run moves it back first. The self-review had this as a risk; what is left of it is written there.
+- The fixtures have 17 cases, not 10: the plan's ten (`near_misses` with `lib/x/libkraken.a` as well), and
+  `an_empty_directory_on_the_way`, `configuration_given`, `configuration_not_given`, the two `earlier_run_…` cases,
+  `an_empty_directory` and `a_link_to_a_directory`. A refused case installs the project's files too, so that it is refused for the
+  paths it names. The dependency is made available by FetchContent from a directory of the project's (`SOURCE_DIR`), the mechanism
+  of the fix, not by `add_subdirectory`. The fixtures run with `DESTDIR` and `CMAKE_INSTALL_MODE=SYMLINK` in their environment,
+  which the check must not use.
+- The fixture script names `FetchContent_Declare` through a variable. Its first version contained the call, and
+  `test_ci_cache_key` and `test_readme_dependencies` read it as a file that pins a dependency; both went red, as
+  `check_warning_flags.cmake` warns for its own module.
+
+**Mutants.** 18 hand-made changes to a scratch copy of `check_install_prefix.cmake`, each run under the fixtures. Each was killed by
+the cases predicted, and the unchanged copy passed:
+
+| Mutant | Killed by |
+|---|---|
+| `DESTDIR` not set | 16 of the 17 cases (each installed into its prefix) |
+| the caller's `DESTDIR` used when set | 13 cases, and the caller's `DESTDIR` written |
+| the list not moved back after the install | all 17 |
+| no recovery at the start | the two `earlier_run_…` cases |
+| a directory matched without its `/` | `near_misses` |
+| the whole `LIBDIR` taken as the project's | `foreign_library`, `foreign_package`, `near_misses`, `dependency_installs_files`, `a_library_is_missing`, `installs_nothing`, `configuration_not_given` |
+| an empty directory never named | `an_empty_directory` |
+| every directory that is not the project's named | `foreign_package`, `near_misses`, `dependency_installs_files`, `an_empty_directory`, `a_link_to_a_directory` |
+| no directory on the way taken as the project's | `an_empty_directory_on_the_way` |
+| a link to a directory read as a directory | `a_link_to_a_directory` |
+| nothing missing ever named | `a_library_is_missing`, `installs_nothing`, `configuration_not_given` |
+| `--config` dropped | `configuration_given` |
+| `CMAKE_INSTALL_MODE` passed on | `dependency_installs_files` (its files were links) |
+| the install kept on a pass | every accepted case |
+| a failed install taken for one that succeeded | `install_fails` |
+| the install removed on a refusal | every refused case but `install_fails` |
+| the note that the tree had no list ignored | the 14 cases whose tree had no list |
+| the package config not required | `installs_nothing` |
+
+### Step 2 — Every switch undone
+
+A scratch copy of `dea101d` (`git archive`), configured offline against `debug-macos-arm64`'s fetched sources (each at its pinned
+tag) in a tree named `scratch`, Debug with the benchmarks on, and every switch undone at once: `EXCLUDE_FROM_ALL` removed from
+backward-cpp's declaration; `JSON_Install`, `TOMLPLUSPLUS_INSTALL`, `IXWEBSOCKET_INSTALL`, `INSTALL_GTEST` and
+`BENCHMARK_ENABLE_INSTALL` set ON in the source (each edit asserted to apply once, and read in a diff); `-DSPDLOG_INSTALL=ON`. The
+six libraries and `ixwebsocket`, `gtest`, `gtest_main`, `gmock`, `gmock_main`, `benchmark`, `benchmark_main` and `spdlog` built
+(98 objects). `test_install_prefix` failed: "the install writes 269 paths into the prefix that are not this project's".
+
+| Dependency | Paths named |
+|---|---|
+| backward-cpp | 2 |
+| ixwebsocket | 56 |
+| GoogleTest | 52 |
+| nlohmann_json | 4, its CMake package and pkg-config files (its headers have the paths of the vendored ones, which the check reads as the project's) |
+| google-benchmark | 44, 16 of them its documentation under `share/doc/CRYPTOCOGS/` (its `CMAKE_INSTALL_DOCDIR` takes this project's name) |
+| spdlog | 111 |
+| toml++ | none |
+
+**Correction: toml++ has no switch.** toml++ v3.4.0 reads no `TOMLPLUSPLUS_INSTALL` (`grep` over its source finds none), and its
+`CMakeLists.txt` includes its install rules only `if(PROJECT_IS_TOP_LEVEL)`, so as a subproject it installs nothing, like CLI11.
+This plan took the root's `set(TOMLPLUSPLUS_INSTALL OFF …)` for a working switch (*Problem*, and the seven of Step 2's **Done**):
+there are six, and the check named files of each. The dead setting, and its comment that says it suppresses toml++'s install, are
+[#89](https://github.com/tomlin256/cryptocogs/issues/89) (`bug`, `build`, this milestone). `CLAUDE.md`'s rule now covers a
+dependency "that installs as a subproject", since toml++ and CLI11 need no switch.
+
+Step 1's `bench-macos-arm64` run at the same commit is the control: there the check passed. The copy (264 MB) is removed.
+
+**Left for later:** the `asan-` and `tsan-macos-arm64` suites.
