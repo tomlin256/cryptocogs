@@ -301,7 +301,8 @@ struct CryptoComCreateOrderRequest : TypedPrivateRequest<CryptoComCreateOrderRes
     std::optional<std::string> notional;     // quote amount (MARKET BUY)
     std::optional<std::string> client_oid;   // max 36 chars
     std::optional<TimeInForce> time_in_force;
-    // e.g. {ExecInst::PostOnly}: sent as a JSON array of the values' strings, in this order; omitted when unset or empty.
+    // e.g. {ExecInst::PostOnly}: sent as a JSON array of the values' strings; omitted when unset or empty. PostOnly and
+    // SmartPostOnly exclude each other (the venue's schema), so build() throws std::invalid_argument for the two together.
     std::optional<std::vector<ExecInst>> exec_inst;
     HttpRequest build(const CryptoComCredentials& creds) const override;
 };

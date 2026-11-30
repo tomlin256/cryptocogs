@@ -9,6 +9,8 @@
 
 #include "exchange/cryptocom/rest_api.hpp"
 
+#include <algorithm>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -364,6 +366,10 @@ HttpRequest CryptoComCreateOrderRequest::build(const CryptoComCredentials& creds
     if (client_oid)    params["client_oid"]    = *client_oid;
     if (time_in_force) params["time_in_force"] = cryptocom_tif_to_string(*time_in_force);
     if (exec_inst && !exec_inst->empty()) {
+        if (std::ranges::contains(*exec_inst, ExecInst::PostOnly) &&
+            std::ranges::contains(*exec_inst, ExecInst::SmartPostOnly))
+            throw std::invalid_argument(
+                "CryptoComCreateOrderRequest: exec_inst PostOnly and SmartPostOnly exclude each other");
         // Each value as its string: nlohmann writes an enum as its number (cryptocogs#88).
         json values = json::array();
         for (const ExecInst e : *exec_inst) values.push_back(cryptocom_exec_inst_to_string(e));

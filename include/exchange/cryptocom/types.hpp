@@ -56,8 +56,9 @@ using exchange::OrderStatus;
 
 // An execution instruction of a new order, one element of private/create-order's
 // exec_inst array: PostOnly is "POST_ONLY" and SmartPostOnly is
-// "SMART_POST_ONLY". The venue's other values, REDUCE_ONLY and ISOLATED_MARGIN,
-// belong to margin trading, which this adapter does not cover.
+// "SMART_POST_ONLY", which exclude each other. The venue's other values,
+// REDUCE_ONLY, ISOLATED_MARGIN and MARGIN_ORDER, act on margin or derivatives
+// positions, which this Spot adapter does not cover.
 enum class ExecInst : std::uint8_t { PostOnly, SmartPostOnly };
 
 // Converters below are defined in src/cryptocom/types.cpp.
