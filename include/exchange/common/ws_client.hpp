@@ -30,6 +30,7 @@
 
 #include "exchange/common/ws.hpp"
 
+#include <condition_variable>
 #include <future>
 #include <map>
 #include <mutex>
@@ -60,6 +61,11 @@ public:
     // When the request's to_json() refuses it, dump() cannot write its frame (a
     // string that is not UTF-8) or the send throws, execute_async and execute
     // throw that exception to the caller and leave nothing registered for it.
+    //
+    // execute waits up to timeout for the answer to arrive. When it has, execute
+    // returns it, waiting if need be for it to be read. When it has not, execute
+    // returns ok=false with "request timed out" and gives the request up: an
+    // answer that arrives later reaches no handler.
 
     template<typename Req>
     std::future<WsResponse<typename Req::response_type>>
@@ -80,6 +86,16 @@ public:
     // subscribe_async and subscribe throw that exception to the caller, leave
     // nothing registered for it, and release the callback with what it
     // captured.
+    //
+    // subscribe waits up to timeout for the acknowledgement to arrive. When it
+    // has, subscribe returns it, waiting if need be for it to be read, with an
+    // active handle when it accepts the subscription. When it has not,
+    // subscribe returns ok=false with "subscribe timed out" and an inactive
+    // handle, and gives the request up: the callback is released with what it
+    // captured and never called, and an acknowledgement that arrives later
+    // installs nothing. The venue may still make the subscription. Nothing here
+    // unsubscribes it, so it lasts until the connection closes, and its pushes
+    // reach whichever callback holds its route key, if any.
 
     template<typename Req>
     std::future<std::pair<WsResponse<typename Req::response_type>, SubscriptionHandle>>
@@ -121,12 +137,46 @@ private:
 
     int64_t gen_req_id();
 
+    // A request that has been registered and sent: its id, and the future that
+    // its handler sets.
+    template<typename Answer>
+    struct Sent {
+        int64_t             id{0};
+        std::future<Answer> future;
+    };
+
+    // The bodies of execute_async and subscribe_async, which also return the id
+    // that execute and subscribe need to give the request up. wake is passed on
+    // to register_and_send.
+    template<typename Req>
+    Sent<WsResponse<typename Req::response_type>>
+    send_request(Req req, std::shared_ptr<std::condition_variable> wake);
+
+    template<typename Req>
+    Sent<std::pair<WsResponse<typename Req::response_type>, SubscriptionHandle>>
+    send_subscribe(Req req,
+                   std::function<void(typename Req::push_type)> callback,
+                   std::shared_ptr<std::condition_variable> wake);
+
     // Registers handler as the answer to request id, then sends or queues
-    // frame. A send that throws removes the handler again before the exception
-    // reaches the caller.
+    // frame. When wake is not null, the handler notifies it before anything
+    // else: execute and subscribe wait on it. A send that throws removes the
+    // handler again before the exception reaches the caller.
     void register_and_send(int64_t id,
                            std::function<void(const json&)> handler,
-                           const std::string& frame);
+                           const std::string& frame,
+                           std::shared_ptr<std::condition_variable> wake);
+
+    // Waits on wake, up to timeout, for an answer to take the handler of request
+    // id, and returns true once one has: the thread that took it sets the
+    // request's future. Otherwise removes the handler, so that no later answer
+    // reaches it, and returns false; the handler, with what it captured, is
+    // destroyed after pending_mu_ is released. The wait's last look and the
+    // removal are one hold of pending_mu_, under which an answer takes its
+    // handler, so an answer either takes the handler first or finds nothing.
+    bool answered_within(int64_t id,
+                         std::condition_variable& wake,
+                         std::chrono::milliseconds timeout);
 
     void enqueue_or_send(const std::string& msg);
     void on_open_handler();

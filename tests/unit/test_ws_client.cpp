@@ -20,8 +20,10 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -1286,4 +1288,179 @@ TEST(RequestThatThrows, SendThatThrowsLeavesNoHandler) {
     conn->inject_message(probe_push());
     EXPECT_EQ(pushes, 0);
     EXPECT_EQ(probe_answers().load(), 0);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A request that times out: execute and subscribe give it up, so that an answer
+// that arrives later reaches no handler, and a subscription's callback is
+// released before the call returns. An answer that has arrived when the wait
+// ends is returned. A timeout of 0 ms ends the wait at once, so no test here
+// waits on the clock.
+// ─────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// A transport that answers each request inside its send, so that the answer has arrived before the client starts to wait.
+class AnswerInSendConnection : public MockWsConnection {
+public:
+    void send(const std::string& msg) override {
+        MockWsConnection::send(msg);
+        const json frame = json::parse(msg);
+        if (frame.contains("id"))
+            inject_message(answer_to(frame.at("id").get<int64_t>()));
+    }
+};
+
+// Makes a request of the client when it is destroyed. A destructor must not throw, so a request that throws sets `threw`.
+struct RequestOnDestruction {
+    std::weak_ptr<exchange::ws::ExchangeWsClient> client;
+    std::shared_ptr<bool>                         threw;
+
+    RequestOnDestruction(std::weak_ptr<exchange::ws::ExchangeWsClient> c, std::shared_ptr<bool> t)
+        : client(std::move(c)), threw(std::move(t)) {}
+    RequestOnDestruction(const RequestOnDestruction&)            = delete;
+    RequestOnDestruction& operator=(const RequestOnDestruction&) = delete;
+    RequestOnDestruction(RequestOnDestruction&&)                 = delete;
+    RequestOnDestruction& operator=(RequestOnDestruction&&)      = delete;
+
+    ~RequestOnDestruction() {
+        try {
+            if (const auto c = client.lock())
+                std::ignore = c->execute_async(ProbeRequest{});
+        } catch (...) {
+            *threw = true;
+        }
+    }
+};
+
+// A subscription callback that holds a RequestOnDestruction. It is too large for the buffer inside std::function (libc++'s holds
+// three pointers), so a moved std::function hands it on and keeps no copy: the handler that the client registers holds the
+// only one.
+struct LargeCallback {
+    std::shared_ptr<RequestOnDestruction> capture;
+    std::array<std::int64_t, 8>           padding{};
+
+    explicit LargeCallback(std::shared_ptr<RequestOnDestruction> c) : capture(std::move(c)) {}
+    void operator()(ProbePush) const {}
+};
+
+}  // namespace
+
+// No answer when the wait ends: execute returns "request timed out", and the answer that arrives later reaches no handler.
+// A request made after it is answered as usual.
+TEST(RequestThatTimesOut, LateAnswerReachesNoHandler) {
+    probe_answers() = 0;
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    const ProbeRequest req;
+    const auto resp = client->execute(req, 0ms);
+    EXPECT_FALSE(resp.ok);
+    EXPECT_EQ(resp.error.value_or(""), "request timed out");
+    ASSERT_EQ(conn->sent().size(), 1u);
+    conn->inject_message(answer_to(*req.seen_id));
+    EXPECT_EQ(probe_answers().load(), 0);
+
+    const ProbeRequest next;
+    auto fut = client->execute_async(next);
+    conn->inject_message(answer_to(*next.seen_id));
+    EXPECT_TRUE(fut.get().ok);
+    EXPECT_EQ(probe_answers().load(), 1);
+}
+
+// No acknowledgement when the wait ends: subscribe returns "subscribe timed out" and an inactive handle, and the callback,
+// with what it captured, is released before it returns. An acknowledgement and a push that arrive later reach nothing. A
+// subscribe made after it is acknowledged, and its push arrives.
+TEST(RequestThatTimesOut, LateAckInstallsNothing) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    const ProbeSubscribe sub;
+    auto captured = std::make_shared<int>(0);
+    const std::weak_ptr<int> watch = captured;
+    int late_pushes = 0;
+    auto [ack, handle] =
+        client->subscribe(sub, [token = std::move(captured), &late_pushes](ProbePush) { ++late_pushes; }, 0ms);
+    EXPECT_FALSE(ack.ok);
+    EXPECT_EQ(ack.error.value_or(""), "subscribe timed out");
+    EXPECT_FALSE(handle.is_active());
+    EXPECT_TRUE(watch.expired());
+    ASSERT_EQ(conn->sent().size(), 1u);
+    conn->inject_message(answer_to(*sub.seen_id));
+    conn->inject_message(probe_push());
+    EXPECT_EQ(late_pushes, 0);
+    EXPECT_FALSE(handle.is_active());
+
+    const ProbeSubscribe next;
+    int pushes = 0;
+    auto fut = client->subscribe_async(next, [&pushes](ProbePush) { ++pushes; });
+    conn->inject_message(answer_to(*next.seen_id));
+    auto [next_ack, next_handle] = fut.get();
+    EXPECT_TRUE(next_ack.ok);
+    EXPECT_TRUE(next_handle.is_active());
+    conn->inject_message(probe_push());
+    EXPECT_EQ(pushes, 1);
+    EXPECT_EQ(late_pushes, 0);
+}
+
+// An answer that has arrived when the wait ends is returned, even when the wait is 0 ms: this transport delivers it inside
+// the send. The subscribe's handle is active, and a push reaches its callback.
+TEST(RequestThatTimesOut, AnswerThatHasArrivedIsReturned) {
+    auto conn   = std::make_shared<AnswerInSendConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    const auto resp = client->execute(ProbeRequest{}, 0ms);
+    EXPECT_TRUE(resp.ok);
+    ASSERT_HAS_VALUE(resp.result);
+
+    int pushes = 0;
+    auto [ack, handle] = client->subscribe(ProbeSubscribe{}, [&pushes](ProbePush) { ++pushes; }, 0ms);
+    EXPECT_TRUE(ack.ok);
+    EXPECT_TRUE(handle.is_active());
+    conn->inject_message(probe_push());
+    EXPECT_EQ(pushes, 1);
+}
+
+// An answer from another thread ends the wait when it arrives: execute and subscribe are given an hour, and a wait that only
+// its timeout could end would outlast the test preset's 120 s.
+TEST(RequestThatTimesOut, AnswerEndsTheWait) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    std::thread answerer([&conn] {
+        for (std::size_t n = 1; n <= 2; ++n) {
+            if (!conn->wait_for_sent(n))
+                return;                                       // released: the request never came
+            const auto id = json::parse(conn->sent()[n - 1]).at("id").get<int64_t>();
+            conn->inject_message(answer_to(id));
+        }
+    });
+
+    const auto resp    = client->execute(ProbeRequest{}, std::chrono::hours{1});
+    auto [ack, handle] = client->subscribe(ProbeSubscribe{}, [](ProbePush) {}, std::chrono::hours{1});
+    conn->release_waiters();                                  // so that a run in which nothing was sent cannot hang in join()
+    answerer.join();
+
+    EXPECT_TRUE(resp.ok);
+    EXPECT_TRUE(ack.ok);
+    EXPECT_TRUE(handle.is_active());
+}
+
+// The callback of a subscribe that times out is destroyed after the client lets go of its lock: a capture whose destructor
+// makes a request of the same client makes it.
+TEST(RequestThatTimesOut, ReleasedCallbackMayUseTheClient) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    const auto threw   = std::make_shared<bool>(false);
+    auto [ack, handle] = client->subscribe(
+        ProbeSubscribe{}, LargeCallback{std::make_shared<RequestOnDestruction>(client, threw)}, 0ms);
+    EXPECT_FALSE(ack.ok);
+    EXPECT_FALSE(*threw);
+    EXPECT_EQ(conn->sent().size(), 2u);                       // the subscribe, then the destructor's request
 }

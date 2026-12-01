@@ -16,6 +16,15 @@ namespace exchange::ws {
 
 // SubscriptionHandle and RateLimitedWsErrorHandler are implemented in ws.cpp.
 
+namespace {
+
+// The key of request id in pending_: the id in decimal, which is the
+// correlation id that each adapter's identifier gives an answer to a request of
+// this client.
+std::string pending_key(const int64_t id) { return std::to_string(id); }
+
+} // namespace
+
 // ─────────────────────────────────────────────────────────────────────────────
 // ExchangeWsClient
 // ─────────────────────────────────────────────────────────────────────────────
@@ -64,10 +73,15 @@ void ExchangeWsClient::cancel_subscription(const std::string& route_key,
 
 void ExchangeWsClient::register_and_send(const int64_t id,
                                          std::function<void(const json&)> handler,
-                                         const std::string& frame) {
-    // The id in decimal: the correlation id that each adapter's identifier gives
-    // an answer to a request of this client.
-    const std::string key = std::to_string(id);
+                                         const std::string& frame,
+                                         std::shared_ptr<std::condition_variable> wake) {
+    if (wake) {
+        handler = [wake = std::move(wake), answer = std::move(handler)](const json& j) {
+            wake->notify_one();
+            answer(j);
+        };
+    }
+    const std::string key = pending_key(id);
     {
         const std::lock_guard<std::mutex> lk(pending_mu_);
         pending_.insert_or_assign(key, std::move(handler));
@@ -79,6 +93,26 @@ void ExchangeWsClient::register_and_send(const int64_t id,
         pending_.erase(key);
         throw;
     }
+}
+
+bool ExchangeWsClient::answered_within(const int64_t id,
+                                       std::condition_variable& wake,
+                                       const std::chrono::milliseconds timeout) {
+    const std::string key = pending_key(id);
+    // Destroyed when this function returns, after the lock is released: what a
+    // subscription's callback captured is the caller's, and its destructor may
+    // use this client.
+    std::function<void(const json&)> given_up;
+    {
+        std::unique_lock<std::mutex> lk(pending_mu_);
+        if (wake.wait_for(lk, timeout, [&] { return !pending_.contains(key); }))
+            return true;
+        // The handler is there: the wait's last look found it under this hold.
+        const auto it = pending_.find(key);
+        given_up      = std::move(it->second);
+        pending_.erase(it);
+    }
+    return false;
 }
 
 void ExchangeWsClient::enqueue_or_send(const std::string& msg) {
