@@ -51,8 +51,8 @@ WsResponse<T> make_ws_response(T r) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 template<typename Req>
-std::future<WsResponse<typename Req::response_type>>
-ExchangeWsClient::execute_async(Req req) {
+ExchangeWsClient::Sent<WsResponse<typename Req::response_type>>
+ExchangeWsClient::send_request(Req req, std::shared_ptr<std::condition_variable> wake) {
     using Resp = typename Req::response_type;
 
     const int64_t id = gen_req_id();
@@ -79,27 +79,35 @@ ExchangeWsClient::execute_async(Req req) {
         }
     };
 
-    register_and_send(id, std::move(on_answer), frame);
-    return fut;
+    register_and_send(id, std::move(on_answer), frame, std::move(wake));
+    return {id, std::move(fut)};
+}
+
+template<typename Req>
+std::future<WsResponse<typename Req::response_type>>
+ExchangeWsClient::execute_async(Req req) {
+    return send_request(std::move(req), nullptr).future;
 }
 
 template<typename Req>
 WsResponse<typename Req::response_type>
 ExchangeWsClient::execute(Req req, std::chrono::milliseconds timeout) {
-    auto fut = execute_async(std::move(req));
-    if (fut.wait_for(timeout) == std::future_status::timeout) {
+    const auto wake = std::make_shared<std::condition_variable>();
+    auto       sent = send_request(std::move(req), wake);
+    if (!answered_within(sent.id, *wake, timeout)) {
         WsResponse<typename Req::response_type> err;
         err.ok    = false;
         err.error = "request timed out";
         return err;
     }
-    return fut.get();
+    return sent.future.get();
 }
 
 template<typename Req>
-std::future<std::pair<WsResponse<typename Req::response_type>, SubscriptionHandle>>
-ExchangeWsClient::subscribe_async(Req req,
-                                   std::function<void(typename Req::push_type)> callback) {
+ExchangeWsClient::Sent<std::pair<WsResponse<typename Req::response_type>, SubscriptionHandle>>
+ExchangeWsClient::send_subscribe(Req req,
+                                 std::function<void(typename Req::push_type)> callback,
+                                 std::shared_ptr<std::condition_variable> wake) {
     using AckType = typename Req::response_type;
     using PushMsg = typename Req::push_type;
 
@@ -158,8 +166,15 @@ ExchangeWsClient::subscribe_async(Req req,
         prom->set_value({std::move(ws), std::move(handle)});
     };
 
-    register_and_send(id, std::move(on_ack), frame);
-    return fut;
+    register_and_send(id, std::move(on_ack), frame, std::move(wake));
+    return {id, std::move(fut)};
+}
+
+template<typename Req>
+std::future<std::pair<WsResponse<typename Req::response_type>, SubscriptionHandle>>
+ExchangeWsClient::subscribe_async(Req req,
+                                   std::function<void(typename Req::push_type)> callback) {
+    return send_subscribe(std::move(req), std::move(callback), nullptr).future;
 }
 
 template<typename Req>
@@ -167,14 +182,15 @@ std::pair<WsResponse<typename Req::response_type>, SubscriptionHandle>
 ExchangeWsClient::subscribe(Req req,
                              std::function<void(typename Req::push_type)> callback,
                              std::chrono::milliseconds timeout) {
-    auto fut = subscribe_async(std::move(req), std::move(callback));
-    if (fut.wait_for(timeout) == std::future_status::timeout) {
+    const auto wake = std::make_shared<std::condition_variable>();
+    auto       sent = send_subscribe(std::move(req), std::move(callback), wake);
+    if (!answered_within(sent.id, *wake, timeout)) {
         WsResponse<typename Req::response_type> err;
         err.ok    = false;
         err.error = "subscribe timed out";
         return {std::move(err), SubscriptionHandle{}};
     }
-    return fut.get();
+    return sent.future.get();
 }
 
 } // namespace exchange::ws
