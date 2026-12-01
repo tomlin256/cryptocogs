@@ -26,6 +26,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1083,4 +1084,206 @@ TEST(WsErrorIsolation, ThrowingPushCallbackIsContained) {
     // survive (no escape) and the error handler is notified.
     EXPECT_NO_THROW(conn->inject_message(make_ticker_push("BTC/USD", 55000.0, 55001.0)));
     EXPECT_GE(eh->malformed.load(), 1);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A request that throws leaves nothing behind: its to_json() refuses it, its
+// frame cannot be written (dump() refuses a string that is not UTF-8), or the
+// send throws. The exception reaches the caller, and no handler waits for an
+// answer to it.
+// ─────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// The answers that reached a ProbeResponse handler. Static, as CallbackProbe's counters are: a test that reads it sets it to
+// 0 first.
+std::atomic<int>& probe_answers() {
+    static std::atomic<int> count{0};
+    return count;
+}
+
+struct ProbeResponse : exchange::ws::BaseWsResponse {
+    static ProbeResponse from_json(const json&) {
+        ++probe_answers();
+        ProbeResponse r;
+        r.success = true;
+        return r;
+    }
+};
+
+struct ProbePush {
+    static ProbePush from_json(const json&) { return {}; }
+};
+
+// Records the req_id the client gave it. to_json() refuses it when `refuse` is set; `text` goes into the frame.
+struct ProbeRequest : exchange::ws::TypedWsRequest<ProbeResponse> {
+    std::shared_ptr<int64_t> seen_id = std::make_shared<int64_t>(0);
+    bool                     refuse{false};
+    std::string              text;
+
+    json to_json() const {
+        *seen_id = req_id;
+        if (refuse)
+            throw std::invalid_argument("ProbeRequest refused");
+        return json{{"id", req_id}, {"text", text}};
+    }
+};
+
+// The subscribe request of the probe; its pushes carry "route":"probe".
+struct ProbeSubscribe : exchange::ws::WsRequestBase {
+    using push_type     = ProbePush;
+    using response_type = ProbeResponse;
+
+    std::shared_ptr<int64_t> seen_id = std::make_shared<int64_t>(0);
+    bool                     refuse{false};
+
+    std::string route_key() const { return "probe"; }
+    json to_json() const {
+        *seen_id = req_id;
+        if (refuse)
+            throw std::invalid_argument("ProbeSubscribe refused");
+        return json{{"id", req_id}, {"subscribe", "probe"}};
+    }
+    json unsubscribe_json() const { return json{{"unsubscribe", "probe"}}; }
+};
+
+// A frame with an integer "id" answers that request; one with a string "route" is a push on that route.
+exchange::ws::FrameDescriptor probe_identifier(const json& j) {
+    exchange::ws::FrameDescriptor d;
+    if (j.contains("id") && j.at("id").is_number_integer()) {
+        d.kind           = exchange::ws::FrameKind::MethodResponse;
+        d.correlation_id = std::to_string(j.at("id").get<int64_t>());
+    } else if (j.contains("route") && j.at("route").is_string()) {
+        d.kind      = exchange::ws::FrameKind::PushMessage;
+        d.route_key = j.at("route").get<std::string>();
+    }
+    return d;
+}
+
+std::string answer_to(const int64_t id) { return json{{"id", id}}.dump(); }
+std::string probe_push() { return json{{"route", "probe"}}.dump(); }
+
+// A transport whose send throws, having sent nothing.
+class ThrowingSendConnection : public MockWsConnection {
+public:
+    void send(const std::string&) override { throw std::runtime_error("send failed"); }
+};
+
+}  // namespace
+
+// A request that its to_json() refuses: nothing is sent, and an answer to its id reaches no handler. The request made after
+// it is answered as usual.
+TEST(RequestThatThrows, RefusedByToJsonLeavesNoHandler) {
+    probe_answers() = 0;
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    ProbeRequest refused;
+    refused.refuse = true;
+    EXPECT_THROW(std::ignore = client->execute_async(refused), std::invalid_argument);
+    EXPECT_TRUE(conn->sent().empty());
+    conn->inject_message(answer_to(*refused.seen_id));
+    EXPECT_EQ(probe_answers().load(), 0);
+
+    const ProbeRequest next;
+    auto fut = client->execute_async(next);
+    ASSERT_EQ(conn->sent().size(), 1u);
+    conn->inject_message(answer_to(*next.seen_id));
+    EXPECT_TRUE(fut.get().ok);
+    EXPECT_EQ(probe_answers().load(), 1);
+}
+
+// dump() refuses a string that is not UTF-8, after to_json() has made the request: the same holds.
+TEST(RequestThatThrows, FrameThatIsNotUtf8LeavesNoHandler) {
+    probe_answers() = 0;
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    ProbeRequest req;
+    req.text = "BTC/\xff";
+    EXPECT_THROW(std::ignore = client->execute_async(req), json::type_error);
+    EXPECT_TRUE(conn->sent().empty());
+    conn->inject_message(answer_to(*req.seen_id));
+    EXPECT_EQ(probe_answers().load(), 0);
+}
+
+// A subscribe that its to_json() refuses: nothing is sent, and the callback, with what it captured, is released when the
+// call throws. An acknowledgement of its id and a push then reach nothing. The subscribe made after it works as usual.
+TEST(RequestThatThrows, RefusedSubscribeLeavesNoHandler) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    ProbeSubscribe refused;
+    refused.refuse = true;
+    auto captured = std::make_shared<int>(0);
+    const std::weak_ptr<int> watch = captured;
+    int refused_pushes = 0;
+    EXPECT_THROW(std::ignore = client->subscribe_async(
+                     refused, [token = std::move(captured), &refused_pushes](ProbePush) { ++refused_pushes; }),
+                 std::invalid_argument);
+    EXPECT_TRUE(conn->sent().empty());
+    EXPECT_TRUE(watch.expired());
+    conn->inject_message(answer_to(*refused.seen_id));
+    conn->inject_message(probe_push());
+    EXPECT_EQ(refused_pushes, 0);
+
+    const ProbeSubscribe next;
+    int pushes = 0;
+    auto fut = client->subscribe_async(next, [&pushes](ProbePush) { ++pushes; });
+    ASSERT_EQ(conn->sent().size(), 1u);
+    conn->inject_message(answer_to(*next.seen_id));
+    auto [ack, handle] = fut.get();
+    EXPECT_TRUE(ack.ok);
+    EXPECT_TRUE(handle.is_active());
+    conn->inject_message(probe_push());
+    EXPECT_EQ(pushes, 1);
+    EXPECT_EQ(refused_pushes, 0);
+}
+
+// Kraken's executions channel refuses `snapshot` from to_json(): nothing is sent, and the callback, with what it captured,
+// is released when the call throws.
+TEST(RequestThatThrows, KrakenRefusalLeavesNoSubscription) {
+    auto [client, conn] = make_test_client();
+
+    exchange::kraken::ws::ExecutionsSubscribeRequest refused;
+    refused.token    = "tok";
+    refused.snapshot = true;
+    auto captured = std::make_shared<int>(0);
+    const std::weak_ptr<int> watch = captured;
+    EXPECT_THROW(std::ignore = client->subscribe_async(
+                     std::move(refused),
+                     [token = std::move(captured)](const exchange::kraken::ws::ExecutionsMessage&) {}),
+                 std::invalid_argument);
+    EXPECT_TRUE(conn->sent().empty());
+    EXPECT_TRUE(watch.expired());
+}
+
+// A send that throws: the exception reaches the caller, and the handler registered for the request is removed, so an
+// answer to its id reaches nothing. A subscribe's callback is released the same way.
+TEST(RequestThatThrows, SendThatThrowsLeavesNoHandler) {
+    probe_answers() = 0;
+    auto conn   = std::make_shared<ThrowingSendConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    const ProbeRequest req;
+    EXPECT_THROW(std::ignore = client->execute_async(req), std::runtime_error);
+    conn->inject_message(answer_to(*req.seen_id));
+    EXPECT_EQ(probe_answers().load(), 0);
+
+    const ProbeSubscribe sub;
+    auto captured = std::make_shared<int>(0);
+    const std::weak_ptr<int> watch = captured;
+    int pushes = 0;
+    EXPECT_THROW(std::ignore = client->subscribe_async(
+                     sub, [token = std::move(captured), &pushes](ProbePush) { ++pushes; }),
+                 std::runtime_error);
+    EXPECT_TRUE(watch.expired());
+    conn->inject_message(answer_to(*sub.seen_id));
+    conn->inject_message(probe_push());
+    EXPECT_EQ(pushes, 0);
+    EXPECT_EQ(probe_answers().load(), 0);
 }

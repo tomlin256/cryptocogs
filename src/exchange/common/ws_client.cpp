@@ -62,6 +62,25 @@ void ExchangeWsClient::cancel_subscription(const std::string& route_key,
     enqueue_or_send(unsub_json);
 }
 
+void ExchangeWsClient::register_and_send(const int64_t id,
+                                         std::function<void(const json&)> handler,
+                                         const std::string& frame) {
+    // The id in decimal: the correlation id that each adapter's identifier gives
+    // an answer to a request of this client.
+    const std::string key = std::to_string(id);
+    {
+        const std::lock_guard<std::mutex> lk(pending_mu_);
+        pending_.insert_or_assign(key, std::move(handler));
+    }
+    try {
+        enqueue_or_send(frame);
+    } catch (...) {
+        const std::lock_guard<std::mutex> lk(pending_mu_);
+        pending_.erase(key);
+        throw;
+    }
+}
+
 void ExchangeWsClient::enqueue_or_send(const std::string& msg) {
     std::lock_guard<std::mutex> lk(queue_mu_);
     if (connected_.load()) {
