@@ -233,7 +233,8 @@ Defaults stand if you approve the plan as written.
   `execute_async` or `subscribe_async` that does not time its own wait waits for ever, and the entry and what its callback
   captured stay until the client is destroyed. **A fix** resolves each pending request to `ok=false` when the connection closes
   and removes its entry; a test closes the mock with a request pending and holds that its future is ready and that an answer
-  sent after a reopen reaches nothing. Labels `bug`, `common`; milestone 7 (nothing left behind).
+  sent after a reopen reaches nothing. Labels `bug`, `common`; milestone 7 (nothing left behind). It is
+  [#94](https://github.com/tomlin256/cryptocogs/issues/94).
 
 ## Steps
 
@@ -316,9 +317,13 @@ milestone (read back with `gh issue view`) and is linked from here.
 
 ## Not here
 
-- The issue of D4.
+- #94, the issue of D4.
 - #83 and #92, the milestone's other issues.
 
 ## Outcome
 
-Not started.
+**Step 0** (`4df1907`). The plan is committed and pushed. The push changes documentation only and starts no CI run, so
+`debug-macos-arm64` was built first (it compiled nothing) and its suite run: 754 of 754. #93 has a comment with this plan's path,
+what was measured, the change, the answer to D3 and the release. The issue of D4 is
+[#94](https://github.com/tomlin256/cryptocogs/issues/94) (`bug`, `common`, milestone 7), read back with `gh issue view`. Each
+text was audited before it was posted.
