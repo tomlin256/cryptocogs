@@ -167,17 +167,20 @@ Defaults stand if you approve the plan as written.
      `CoinbaseStreamClient::subscribe_raw` installs its handler under each message type, then dumps the unsubscribe and subscribe
      frames. `subscribe_ticker({"BTC-\xff"}, cb)` throws `json::type_error` and sends nothing, and a ticker frame that arrives later
      calls `cb`. The shape of #85, in an adapter: making both frames before the handlers are installed closes it. Labels `bug`,
-     `coinbase`; no milestone, because milestone 7 is `ExchangeWsClient`'s, which Coinbase's client is not.
+     `coinbase`; no milestone, because milestone 7 is `ExchangeWsClient`'s, which Coinbase's client is not. It is
+     [#91](https://github.com/tomlin256/cryptocogs/issues/91).
   2. *Common WS client: a send that throws while the backlog is flushed keeps every queued frame, and a reconnect sends the first
      ones again.* `on_open_handler` sends the queued frames and clears the queue after the last; a send that throws leaves the
      queue whole, the frames already sent included, with `connected_` set. With a mock whose second send throws and three requests
      queued, the exception leaves the open callback with one frame sent and three queued; after a close and an open, the first frame
      is sent a second time, and until then the two unsent ones wait while new requests go straight out. `IxWsConnection::send`
      throws nothing of its own, so it takes a caller's own `IWsConnection`. Labels `bug`, `common`; milestone 7 (nothing left behind).
+     It is [#92](https://github.com/tomlin256/cryptocogs/issues/92).
   3. *Common WS client: a request that times out leaves its pending entry, and a late subscribe ack installs a callback that no
      handle cancels.* `execute()` and `subscribe()` return "timed out" and leave the handler in `pending_`. `subscribe()` with a
      1 ms timeout returns `ok=false` and an inactive handle; an ack that arrives later installs the callback, which a push then
      calls, and the caller's handle stays inactive. `execute()` leaves its entry the same way. Labels `bug`, `common`; milestone 7.
+     It is [#93](https://github.com/tomlin256/cryptocogs/issues/93).
 
 ## Steps
 
@@ -254,9 +257,14 @@ milestone (read back with `gh issue view`) and is linked from here.
 
 ## Not here
 
-- The three issues of D3.
+- The three issues of D3: #91, #92 and #93.
 - #83, the milestone's other issue.
 
 ## Outcome
 
-Not started.
+**Step 0** (`06a2898`). The plan is committed and pushed. The push changes documentation only and starts no CI run, so
+`debug-macos-arm64` was built first (it compiled nothing) and its suite run: 749 of 749. #85 has a comment with this plan's path,
+what was measured, the change and the release. The issues of D3 are [#91](https://github.com/tomlin256/cryptocogs/issues/91)
+(`bug`, `coinbase`, no milestone), [#92](https://github.com/tomlin256/cryptocogs/issues/92) and
+[#93](https://github.com/tomlin256/cryptocogs/issues/93) (each `bug`, `common`, milestone 7), all read back with `gh issue view`.
+Each text was audited before it was posted.
