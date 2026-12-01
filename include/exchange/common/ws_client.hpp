@@ -56,6 +56,10 @@ public:
     void init();
 
     // ── Method calls (request → single typed response) ────────────────────
+    //
+    // When the request's to_json() refuses it, dump() cannot write its frame (a
+    // string that is not UTF-8) or the send throws, execute_async and execute
+    // throw that exception to the caller and leave nothing registered for it.
 
     template<typename Req>
     std::future<WsResponse<typename Req::response_type>>
@@ -70,6 +74,12 @@ public:
     //
     // Req must satisfy the subscribe-request concept (see ws.hpp):
     //   Req::push_type, Req::response_type, route_key(), to_json(), unsubscribe_json()
+    //
+    // When the request's route_key(), to_json() or unsubscribe_json() refuses
+    // it, dump() cannot write one of its frames or the send throws,
+    // subscribe_async and subscribe throw that exception to the caller, leave
+    // nothing registered for it, and release the callback with what it
+    // captured.
 
     template<typename Req>
     std::future<std::pair<WsResponse<typename Req::response_type>, SubscriptionHandle>>
@@ -110,6 +120,13 @@ private:
     std::map<std::string, std::function<void(const json&)>> subscriptions_;
 
     int64_t gen_req_id();
+
+    // Registers handler as the answer to request id, then sends or queues
+    // frame. A send that throws removes the handler again before the exception
+    // reaches the caller.
+    void register_and_send(int64_t id,
+                           std::function<void(const json&)> handler,
+                           const std::string& frame);
 
     void enqueue_or_send(const std::string& msg);
     void on_open_handler();

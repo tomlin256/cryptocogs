@@ -64,6 +64,9 @@ public:
     virtual void connect()                    = 0;
     virtual void disconnect()                 = 0;
     virtual bool is_connected() const         = 0;
+
+    // Sends msg, or throws having sent nothing: ExchangeWsClient relies on that
+    // when it removes the handler of a request whose send threw.
     virtual void send(const std::string& msg) = 0;
 
     virtual void set_on_message(MessageCb cb) = 0;

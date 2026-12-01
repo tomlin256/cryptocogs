@@ -221,6 +221,9 @@ Two worked examples, two shapes:
   slot from `WsRequestBase`); implement `to_json()` writing `req_id` into your
   correlation field. Responses that carry `success`/`error` derive
   `exchange::ws::BaseWsResponse` so `WsResponse::ok` is derived for free.
+  A request that the venue's docs forbid may be refused by throwing from
+  `to_json()`: the caller gets the exception, and the client sends nothing and
+  keeps nothing.
   Reference: `BinanceWsPingRequest`/`BinanceWsNewOrderRequest` (`ws_api.hpp`,
   `398d2a8`, `d9592c7`).
 - **Subscriptions** (request → ack + continuous pushes): your subscribe request
