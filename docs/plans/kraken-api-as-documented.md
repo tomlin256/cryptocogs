@@ -1,8 +1,8 @@
 # The Kraken API as documented: every typed request, response and message held to Kraken's docs, released as v3.0.0
 
 **Status:** Approved as written (2026-11-29), so D1 to D8 stand at their defaults. **Done (2026-11-29).** The milestone's eight
-issues are closed, and so is the milestone; #83, #84, #85 and #86, which the work opened outside it, are open. Released in
-[v3.0.0](https://github.com/tomlin256/cryptocogs/releases/tag/v3.0.0) (2026-11-29).
+issues are closed, and so is the milestone. Of #83, #84, #85 and #86, which the work opened outside it, #83 and #84 are open.
+Released in [v3.0.0](https://github.com/tomlin256/cryptocogs/releases/tag/v3.0.0) (2026-11-29).
 
 Closes [#66](https://github.com/tomlin256/cryptocogs/issues/66), [#67](https://github.com/tomlin256/cryptocogs/issues/67), and
 [#77](https://github.com/tomlin256/cryptocogs/issues/77), [#78](https://github.com/tomlin256/cryptocogs/issues/78),

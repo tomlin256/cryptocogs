@@ -1,6 +1,8 @@
 # A WebSocket request that throws leaves nothing behind
 
-**Status:** Approved as written (2026-12-01), so D1 to D3 stand at their defaults.
+**Status:** Approved as written (2026-12-01), so D1 to D3 stand at their defaults. **Done (2026-12-01).** #85 is closed; #91, #92
+and #93, which the work opened, are open. Not released yet: `main` carries a break under version 4.0.0, and the next release from
+it is v5.0.0 (D1).
 
 Closes [#85](https://github.com/tomlin256/cryptocogs/issues/85).
 
@@ -268,3 +270,42 @@ what was measured, the change and the release. The issues of D3 are [#91](https:
 (`bug`, `coinbase`, no milestone), [#92](https://github.com/tomlin256/cryptocogs/issues/92) and
 [#93](https://github.com/tomlin256/cryptocogs/issues/93) (each `bug`, `common`, milestone 7), all read back with `gh issue view`.
 Each text was audited before it was posted.
+
+**Step 1** (`7a70f8e`). Before the edit the five checkpoint trees had 749, 869, 749, 752 and 751 tests, in the order of the table
+below. The five tests went in first, and `test_ws_client` was built against the code as it stood: the five failed and the other 45
+passed. With the change the 50 pass.
+
+The mutants ran on a scratch copy of the working tree (an `rsync` without the build trees and `.git`, and a `scratch` tree
+configured offline: Ninja, Debug, Kraken only). For each, every object of the project's libraries and of `test_ws_client` was
+deleted and built again (14 each), and each of the 50 tests ran alone under `timeout 10`:
+
+| Mutant | Red |
+|---|---|
+| none (the control) | none |
+| `execute_async` registers its handler before it makes the frame | `RefusedByToJsonLeavesNoHandler`, `FrameThatIsNotUtf8LeavesNoHandler` |
+| `subscribe_async` registers its handler before it makes the frame | `RefusedSubscribeLeavesNoHandler`, `KrakenRefusalLeavesNoSubscription` |
+| `register_and_send` keeps the handler when the send throws | `SendThatThrowsLeavesNoHandler` |
+
+As *Tests* predicted. The first try of the second mutant did not apply: its anchor ended mid-line, and the harness's exactly-once
+check refused it. It ran again with the whole line. The copy is deleted.
+
+Then each tree was built and its whole suite run:
+
+| Tree | Units compiled | Warnings | Suite |
+|---|---|---|---|
+| `debug-macos-arm64` (Apple clang 21) | 31, after two builds of `test_ws_client` alone | 0 | 754/754 |
+| `bench-macos-arm64`, with the clang-tidy gate | 40 | 0 | 874/874 |
+| `release-linux-arm64` (GCC 13.3) | 36 | 0 | 754/754 |
+| `asan-linux-arm64` | 36 | 0 | 757/757 |
+| `tsan-linux-arm64` | 36 | 0 | 756/756 |
+
+Each suite has its count from before plus the five. `bench-macos-arm64` ran its 874 in one `ctest` call at `-j8`, the gate's 120
+among them, and the gate reports nothing. The Linux trees were built at `-j4` after the Mac ones and never alongside them, and the
+sanitizer trees ran with CI's options.
+
+The code does what *The change* says. Its comments say a little more: the comments above `execute_async` and `subscribe_async` also
+name `execute` and `subscribe`, which call them, and the one above `subscribe_async` also names `route_key()` and
+`unsubscribe_json()`, which were already made before the registration.
+
+**Step 2.** This record. Plan kraken-api-as-documented's status line now says that #85 is closed, and that #86, which it also
+called open, is closed too. #85 was closed by hand after its closing comment.
