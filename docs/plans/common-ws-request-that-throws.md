@@ -1,8 +1,8 @@
 # A WebSocket request that throws leaves nothing behind
 
-**Status:** Approved as written (2026-12-01), so D1 to D3 stand at their defaults. **Done (2026-12-01).** #85 is closed; #91, #92
-and #93, which the work opened, are open. Not released yet: `main` carries a break under version 4.0.0, and the next release from
-it is v5.0.0 (D1).
+**Status:** Approved as written (2026-12-01), so D1 to D3 stand at their defaults. **Done (2026-12-01).** #85 is closed. Of the
+issues the work opened, #91 and #92 are open, and #93 is closed (plan common-ws-request-that-times-out). Not released yet: `main`
+carries a break under version 4.0.0, and the next release from it is v5.0.0 (D1).
 
 Closes [#85](https://github.com/tomlin256/cryptocogs/issues/85).
 

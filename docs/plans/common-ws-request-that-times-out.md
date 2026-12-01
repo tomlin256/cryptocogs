@@ -1,6 +1,7 @@
 # A WebSocket request that times out leaves nothing behind
 
-**Status:** Approved as written (2026-12-01), so D1 to D4 stand at their defaults.
+**Status:** Approved as written (2026-12-01), so D1 to D4 stand at their defaults. **Done (2026-12-01).** #93 is closed; #94,
+which the work opened, is open. Not released yet: the fix ships in v5.0.0 (D1).
 
 Closes [#93](https://github.com/tomlin256/cryptocogs/issues/93).
 
@@ -327,3 +328,34 @@ milestone (read back with `gh issue view`) and is linked from here.
 what was measured, the change, the answer to D3 and the release. The issue of D4 is
 [#94](https://github.com/tomlin256/cryptocogs/issues/94) (`bug`, `common`, milestone 7), read back with `gh issue view`. Each
 text was audited before it was posted.
+
+**Step 1** (`5a1502f`). Before the edit the five checkpoint trees had 754, 874, 754, 757 and 756 tests, in the order of the table
+below. The five tests went in first, and `test_ws_client` was built against the code as it stood: `LateAnswerReachesNoHandler`,
+`LateAckInstallsNothing` and `ReleasedCallbackMayUseTheClient` failed, and the other 52 passed. With the change the 55 pass.
+
+The mutants ran on the scratch copy made for the prototype, checked file by file against the working tree first (every tracked
+file the same, but for this plan, which the copy lacked), with a Ninja, Debug, Kraken-only tree outside the copy, configured
+offline. For each mutant every object of the project's libraries and of `test_ws_client` was deleted and built again (14 each),
+and each of the 55 tests ran alone under `timeout 10`. Each mutant was red on exactly the tests that the table in *Tests* names,
+and the last on none. The copy, its tree and the prototype's copy in `ubuntu-dev` are deleted.
+
+Then each tree was built and its whole suite run:
+
+| Tree | Units compiled | Warnings | Suite |
+|---|---|---|---|
+| `debug-macos-arm64` (Apple clang 21) | 23: 1 with the tests, 4 when `test_ws_client` was built with the change, 18 for the rest | 0 | 759/759 |
+| `bench-macos-arm64`, with the clang-tidy gate | 25 | 0 | 879/879 |
+| `release-linux-arm64` (GCC 13.3) | 22 | 0 | 759/759 |
+| `asan-linux-arm64` | 22 | 0 | 762/762 |
+| `tsan-linux-arm64` | 22 | 0 | 761/761 |
+
+Each suite has its count from before plus the five. `bench-macos-arm64` ran its 879 in one `ctest` call at `-j8`, the gate's 120
+among them, and the gate reports nothing. The Linux trees were built at `-j4` after the Mac ones and never alongside them, and
+the sanitizer trees ran with CI's options.
+
+**Step 2.** This record. #93 was closed by hand after its closing comment, which says what changed, what a caller sees, the
+answer to D3, the release and #94. Not in the plan's list: the status line of plan common-ws-request-that-throws, which said
+that #93 is open, now says that it is closed.
+
+Left for later: the CI runs on `5a1502f`, which were in progress when this was written, and the nightly sanitizers run, the
+first build of this code with GCC 15 under ThreadSanitizer.
