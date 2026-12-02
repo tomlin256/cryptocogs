@@ -1,6 +1,7 @@
 # A WebSocket request that the connection fails is settled, and its frame is sent at most once
 
-**Status:** Approved as written (2026-12-02), so D1 to D6 stand at their defaults.
+**Status:** Approved as written (2026-12-02), so D1 to D6 stand at their defaults. **Done (2026-12-02).** #94 and #92 are
+closed; #95, #97 and #98, which the work opened, are open. Not released yet: the fix ships in v5.0.0 (D1).
 
 Closes [#94](https://github.com/tomlin256/cryptocogs/issues/94) and [#92](https://github.com/tomlin256/cryptocogs/issues/92).
 
@@ -458,3 +459,33 @@ of D6 and the release. The issues of D6 are [#95](https://github.com/tomlin256/c
 [#97](https://github.com/tomlin256/cryptocogs/issues/97) and [#98](https://github.com/tomlin256/cryptocogs/issues/98) (`bug`,
 `common`; #95 and #98 in milestone 7, #97 in none), read back with `gh issue view`. Each text was audited before it was posted.
 The prototype's worktree was removed after its commit was checked to be on its branch.
+
+**Step 1** (`e9b1674`). Before the change the five checkpoint trees had 773, 893, 773, 776 and 775 tests, in the order of the
+table below (plan coinbase-subscribe-that-throws's fourteen among them). The prototype was cherry-picked onto `main` unchanged:
+`git diff` of its five files against the prototype's branch showed nothing. Each tree was then built and its whole suite run:
+
+| Tree | Units compiled | Warnings | Suite |
+|---|---|---|---|
+| `debug-macos-arm64` (Apple clang 21) | 36 | 0 | 790/790 |
+| `bench-macos-arm64`, with the clang-tidy gate | 40 | 0 | 910/910 |
+| `release-linux-arm64` (GCC 13.3) | 36 | 0 | 790/790 |
+| `asan-linux-arm64` | 36 | 0 | 793/793 |
+| `tsan-linux-arm64` | 36 | 0 | 792/792 |
+
+Each suite has its count from before plus the seventeen. `bench-macos-arm64` ran its 910 in one `ctest` call at `-j8`, the gate's
+120 among them, and the gate reports nothing. The Linux trees were built at `-j4` after the Mac ones and never alongside them,
+and the sanitizer trees ran with CI's options. The prototype's branch was deleted.
+
+How the prototype was made: two agents built this plan's prototype and plan coinbase-subscribe-that-throws's, each in a worktree
+of its own, and a third, which wrote neither, reviewed both twice; the lead checked each finding against the code and
+ixwebsocket's source. The first review found the deadlock that D4 records, which `send_mu_` replaced the first design's thread
+marker to close; the second found the frame of D5, and a comment on `set_on_disconnect` that said more than holds, both
+corrected before Step 0.
+
+**Step 2.** This record. #94 and #92 were closed by hand after their closing comments, which say what changed, what a caller
+sees, the answers to D2 to D5, the release and the issues of D6. Not in the plan's list: the status lines of plans
+common-ws-request-that-times-out and common-ws-request-that-throws, which said that #94, #91 and #92 are open, now say that they
+are closed.
+
+Left for later: the CI runs on `e9b1674`, which were queued when this was written, and the nightly sanitizers run, the first
+build of this code with GCC 15 under ThreadSanitizer.
