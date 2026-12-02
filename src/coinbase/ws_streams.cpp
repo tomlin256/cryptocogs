@@ -188,14 +188,20 @@ void CoinbaseStreamClient::init() {
 void CoinbaseStreamClient::connect()    { conn_->connect();    }
 void CoinbaseStreamClient::disconnect() { conn_->disconnect(); }
 
+// Each setter swaps, so that the callback it replaces leaves in cb, which is destroyed after mu_ is released: the destructor
+// of what that callback captured may use this client.
 void CoinbaseStreamClient::set_on_error(ErrorCallback cb) {
-    std::lock_guard<std::mutex> lk(mu_);
-    on_error_ = std::move(cb);
+    {
+        const std::lock_guard<std::mutex> lk(mu_);
+        on_error_.swap(cb);
+    }
 }
 
 void CoinbaseStreamClient::set_on_subscriptions(SubscriptionsCallback cb) {
-    std::lock_guard<std::mutex> lk(mu_);
-    on_subscriptions_ = std::move(cb);
+    {
+        const std::lock_guard<std::mutex> lk(mu_);
+        on_subscriptions_.swap(cb);
+    }
 }
 
 CoinbaseSubscriptionHandle CoinbaseStreamClient::subscribe_raw(
@@ -273,10 +279,18 @@ CoinbaseSubscriptionHandle CoinbaseStreamClient::subscribe_raw(
 
 void CoinbaseStreamClient::remove_handlers(const std::vector<std::string>& message_types,
                                            const std::string& unsub_json) {
+    // Destroyed when this function ends, after enqueue_or_send and with mu_ released: the destructor of what a callback
+    // captured may use this client.
+    std::list<RawHandlerPtr> removed;
     {
-        std::lock_guard<std::mutex> lk(mu_);
-        for (const auto& t : message_types)
-            handlers_.erase(t);
+        const std::lock_guard<std::mutex> lk(mu_);
+        for (const auto& t : message_types) {
+            const auto it = handlers_.find(t);
+            if (it == handlers_.end())
+                continue;
+            removed.splice(removed.end(), it->second);
+            handlers_.erase(it);
+        }
     }
     enqueue_or_send(unsub_json);
 }

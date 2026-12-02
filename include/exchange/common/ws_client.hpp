@@ -145,8 +145,11 @@ public:
     // destructor of what a callback that the close releases captured.
     void set_on_disconnect(std::function<void(std::string)> cb);
 
-    // Called by SubscriptionHandle::cancel() to remove the push callback
-    // and transmit the unsubscribe frame.
+    // Called by SubscriptionHandle::cancel(). Takes route_key's push callback
+    // out of the subscriptions, sends the unsubscribe frame or queues it until
+    // the connection opens, and then destroys the callback, also when the send
+    // throws, with no lock of this client held: what it captured is the
+    // caller's, and its destructor may use this client.
     void cancel_subscription(const std::string& route_key,
                              const std::string& unsub_json);
 
@@ -201,8 +204,17 @@ private:
     std::mutex pending_mu_;
     PendingMap pending_;
 
-    std::mutex                                              subs_mu_;
-    std::map<std::string, std::function<void(const json&)>> subscriptions_;
+    // The push callback of each acknowledged subscription, keyed by route key.
+    using SubscriptionMap = std::map<std::string, std::function<void(const json&)>>;
+
+    // subs_mu_ guards subscriptions_, and no other lock of this client is
+    // taken while it is held. A callback that leaves the map, by
+    // cancel_subscription or by the acknowledgement of a subscribe that
+    // installs another under its route key, is destroyed after subs_mu_ is
+    // released: what it captured is the caller's, and its destructor may use
+    // this client.
+    std::mutex      subs_mu_;
+    SubscriptionMap subscriptions_;
 
     int64_t gen_req_id();
 

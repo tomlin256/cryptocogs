@@ -133,7 +133,14 @@ public:
 
     // Remove the push callback and send the pre-built unsubscribe frame.
     // Idempotent — safe to call from any thread, including after the client
-    // is destroyed (the weak_ptr guards against use-after-free).
+    // is destroyed (the weak_ptr guards against use-after-free). The callback
+    // is destroyed once the frame has been sent or queued, with no lock of the
+    // client held: the destructor of what it captured may use the client
+    // (cancel another subscription, subscribe, make a request), and a frame
+    // that it sends follows the unsubscribe frame. When the send throws,
+    // cancel() throws the transport's exception: the handle is inactive and
+    // the callback removed, and the callback is destroyed as the exception
+    // leaves, with no lock held.
     void cancel();
 
 private:

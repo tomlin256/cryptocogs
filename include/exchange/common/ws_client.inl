@@ -159,9 +159,15 @@ ExchangeWsClient::send_subscribe(Req req,
         SubscriptionHandle handle;
         if (ws.ok) {
             active->store(true);
+            // A copy of the callback, which the swap installs under the route
+            // key, leaving here the callback that the route key held (an
+            // earlier subscription's), if any. That one is destroyed at the end
+            // of this block, after subs_mu_ is released: what it captured is the
+            // caller's, and its destructor may use this client.
+            std::function<void(const json&)> swapped = *erased_push;
             {
                 std::lock_guard<std::mutex> slk(subs_mu_);
-                subscriptions_[rk] = *erased_push;
+                subscriptions_[rk].swap(swapped);
             }
             handle = SubscriptionHandle(
                 active,

@@ -66,9 +66,12 @@ int64_t ExchangeWsClient::gen_req_id() { return next_req_id_.fetch_add(1); }
 
 void ExchangeWsClient::cancel_subscription(const std::string& route_key,
                                             const std::string& unsub_json) {
+    // Destroyed when this function ends, after enqueue_or_send and with no lock held: what the subscription's callback
+    // captured is the caller's, and its destructor may use this client.
+    SubscriptionMap::node_type cancelled;
     {
-        std::lock_guard<std::mutex> lk(subs_mu_);
-        subscriptions_.erase(route_key);
+        const std::lock_guard<std::mutex> lk(subs_mu_);
+        cancelled = subscriptions_.extract(route_key);
     }
     enqueue_or_send(unsub_json, std::nullopt);
 }
