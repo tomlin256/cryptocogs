@@ -165,7 +165,7 @@ The lock-order inversions that the destruction under the lock made possible, at 
 
 What remains under a lock: `ExchangeWsClient`'s push dispatch copies the callback under `subs_mu_` (#97), and the Coinbase
 dispatch copies the two observers under `mu_` for every frame, so the copy constructors of what a callback captured run under the
-lock. The second has no issue, and it also means that an observer's state does not persist from frame to frame (*D5*'s third).
+lock. The second also means that an observer's state does not persist from frame to frame: *D5*'s third issue, #103.
 
 **What a caller is told.** `SubscriptionHandle::cancel()` (`ws.hpp`):
 
@@ -319,25 +319,28 @@ Defaults stand if you approve the plan as written.
      a ticker subscribe for BTC/USD and one for ETH/USD, both acknowledged, a BTC/USD push and an ETH/USD push both reach the
      second subscription's callback and none the first's; the first handle's `cancel()` unsubscribes BTC/USD and removes the
      second's callback, so the next ETH/USD push reaches nothing while the second handle stays active (at `ccedf4c`). It is
-     #100's for `ExchangeWsClient`, and broader, since a channel's subscriptions for different symbols collide.
+     #100's for `ExchangeWsClient`, and broader, since a channel's subscriptions for different symbols collide. It is
+     [#101](https://github.com/tomlin256/cryptocogs/issues/101).
   2. *Common WS client: `set_on_disconnect` races the close callback.* Labels `bug`, `common`. `set_on_disconnect` writes
      `disconnect_cb_` with no lock, and `on_close_handler` reads it on the transport's thread. A call made while the connection
      may close is a data race: ThreadSanitizer reports it in five runs of five at `ccedf4c`, `set_on_disconnect` on a second
      thread against a close on the first. The order that `ix_ws_connection.hpp` recommends (register the callbacks, then
-     connect) avoids it; its URL factory connects before it returns the client, so a caller of that one cannot.
+     connect) avoids it; its URL factory connects before it returns the client, so a caller of that one cannot. It is
+     [#102](https://github.com/tomlin256/cryptocogs/issues/102).
   3. *Coinbase stream client: each frame runs a fresh copy of the error and subscriptions observers.* Labels `bug`, `coinbase`.
      `on_raw_message` copies `on_error_` and `on_subscriptions_` under `mu_` for every frame and calls the copy, so state that an
      observer keeps does not persist, and each frame copies what it captured: a `mutable` counter in each observer reads 1, 1, 1
      over three frames, where a ticker callback's reads 1, 2, 3 (a review harness, on the change, whose dispatch is
      `ccedf4c`'s; plan coinbase-subscribe-that-throws made the subscriptions' callbacks one object). #97 is the same for
-     `ExchangeWsClient`'s pushes.
+     `ExchangeWsClient`'s pushes. It is [#103](https://github.com/tomlin256/cryptocogs/issues/103).
   4. *Common WS client: a frame that a transport delivers inside the client's send is handled under `send_mu_`.* Labels `bug`,
      `common`. The client sends under `send_mu_`, so a transport that delivers a frame inside that send
      (`AnswerInSendConnection` in the tests) has the client handle the frame there: an answer, an acknowledgement, which
      destroys there the callback that it replaces, and a push, whose callback runs there. A capture's destructor or a callback
      that makes a request while the connection is open then waits for `send_mu_` on its own thread: a review harness, whose
      replaced callback's capture makes a request, hangs at `ccedf4c` and with the change. ixwebsocket delivers no frame inside a
-     send, and `IWsConnection` does not say whether a transport may.
+     send, and `IWsConnection` does not say whether a transport may. It is
+     [#104](https://github.com/tomlin256/cryptocogs/issues/104).
 
 ## Steps
 
@@ -428,4 +431,15 @@ common-ws-frame-on-the-next-connection's prototype is built on it, and its Step 
 
 ## Outcome
 
-Nothing yet.
+**Step 0** (`abfc59e`). The plan is committed and pushed, with plan common-ws-frame-on-the-next-connection. The push changes
+documentation only and starts no CI run, so `debug-macos-arm64` was built first (it compiled nothing) and its suite run: 790 of
+790. A first run failed `test_ci_cache_key`, which read the `CMakeLists.txt` files of the three worktrees that the prototypes and
+the review were made in, under `.claude/worktrees/`; `check_cache_key.cmake` skips neither `.claude/` nor `.cache/`, which the
+checks of the documentation skip. The worktrees were removed, their commits kept on their branches, and the suite run again; the
+check's gap is [#106](https://github.com/tomlin256/cryptocogs/issues/106) (`bug`, `tests`; no milestone fits). #95 and #96
+each have a comment with this plan's path, the change, what a caller sees, what was measured, the answers to D2 to D4, the
+issues of D5 and the release. The issues of D5 are [#101](https://github.com/tomlin256/cryptocogs/issues/101) (`bug`,
+`common`, `kraken`), [#102](https://github.com/tomlin256/cryptocogs/issues/102) and
+[#104](https://github.com/tomlin256/cryptocogs/issues/104) (`bug`, `common`) and
+[#103](https://github.com/tomlin256/cryptocogs/issues/103) (`bug`, `coinbase`), none in a milestone, read back with
+`gh issue view`. Each text was audited before it was posted.
