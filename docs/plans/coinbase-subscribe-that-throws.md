@@ -254,16 +254,19 @@ Defaults stand if you approve the plan as written.
      installed (a heartbeat frame reaches the callback of a subscribe that was never sent); `connected_` stays set. And with
      ticker, matches and heartbeat queued, a level2 subscribe made from inside the first send goes out second. A `cancel()` made
      there sends its unsubscribe before the queued subscribe of the same channel, so the venue keeps a subscription whose handle
-     is inactive and whose callback is gone. `IxWsConnection::send` throws nothing of its own.
+     is inactive and whose callback is gone. `IxWsConnection::send` throws nothing of its own. It is
+     [#99](https://github.com/tomlin256/cryptocogs/issues/99).
   2. *Coinbase stream client: cancelling a subscription that a later subscribe of the same channel replaced removes the later
      one's callback.* `remove_handlers` erases the handle's message types whatever they hold. After a ticker subscribe for
      BTC-USD and one for ETH-USD, the first handle's `cancel()` erases the ETH-USD subscribe's callback and unsubscribes
      BTC-USD: the next ticker frame reaches nothing, though the venue goes on sending ETH-USD's, and the second handle stays
      active. The header's "one active callback per message type" covers the replacement, not the cancel. With this plan's lists,
-     a `cancel()` could take out only its own subscription's handler, which the handle would need to know.
+     a `cancel()` could take out only its own subscription's handler, which the handle would need to know. It is
+     [#100](https://github.com/tomlin256/cryptocogs/issues/100).
   3. *Coinbase stream client: `cancel()` destroys the subscription's callback while it holds the client's lock.* A capture
      whose destructor subscribes on the client, or cancels another of its subscriptions, deadlocks inside `cancel()` (killed by
-     `timeout 10`). The same defect in `ExchangeWsClient` is an issue of plan common-ws-request-the-connection-fails.
+     `timeout 10`). The same defect in `ExchangeWsClient` is [#95](https://github.com/tomlin256/cryptocogs/issues/95), an issue
+     of plan common-ws-request-the-connection-fails. It is [#96](https://github.com/tomlin256/cryptocogs/issues/96).
 
 ## Steps
 
@@ -283,8 +286,8 @@ Defaults stand if you approve the plan as written.
 The prototype is one commit on a worktree branch made from `74af164`, whose diff touches only the three files above.
 
 1. Before the change, read each checkpoint tree's number of tests with `ctest -N` (`debug-macos-arm64` has 759 today).
-2. Cherry-pick the prototype onto `main`, add the number of D3's third issue to the comment at `cancel()`'s declaration, and
-   read the diff.
+2. Cherry-pick the prototype onto `main`, add the number of D3's third issue (#96) to the comment at `cancel()`'s declaration,
+   and read the diff.
 3. Build each tree and run its full suite:
    - `debug-macos-arm64`;
    - `bench-macos-arm64` (Debug, with the benchmarks and the clang-tidy gate, as `clang-tidy.yml` builds), with every
@@ -344,4 +347,9 @@ The prototype is one commit on a worktree branch made from `74af164`, whose diff
 
 ## Outcome
 
-Nothing yet.
+**Step 0** (`b17fabe`). The plan is committed and pushed, with plan common-ws-request-the-connection-fails, after the same build
+and suite run (759 of 759). #91 has a comment with this plan's path, what was measured, the change, the answer to D2, the issues
+of D3 and the release. The issues of D3 are [#99](https://github.com/tomlin256/cryptocogs/issues/99),
+[#100](https://github.com/tomlin256/cryptocogs/issues/100) and [#96](https://github.com/tomlin256/cryptocogs/issues/96) (`bug`,
+`coinbase`, no milestone), read back with `gh issue view`. Each text was audited before it was posted. The prototype's worktree
+was removed after its commit was checked to be on its branch.
