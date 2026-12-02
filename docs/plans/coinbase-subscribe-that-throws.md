@@ -1,6 +1,7 @@
 # A Coinbase subscribe that throws leaves each message type's callback as it was
 
-**Status:** Approved as written (2026-12-02), so D1 to D3 stand at their defaults.
+**Status:** Approved as written (2026-12-02), so D1 to D3 stand at their defaults. **Done (2026-12-02).** #91 is closed; #96,
+#99 and #100, which the work opened, are open. Not released yet: the fix ships in v5.0.0 (D1).
 
 Closes [#91](https://github.com/tomlin256/cryptocogs/issues/91).
 
@@ -353,3 +354,31 @@ of D3 and the release. The issues of D3 are [#99](https://github.com/tomlin256/c
 [#100](https://github.com/tomlin256/cryptocogs/issues/100) and [#96](https://github.com/tomlin256/cryptocogs/issues/96) (`bug`,
 `coinbase`, no milestone), read back with `gh issue view`. Each text was audited before it was posted. The prototype's worktree
 was removed after its commit was checked to be on its branch.
+
+**Step 1** (`81b33f7`). Before the change the five checkpoint trees had 759, 879, 759, 762 and 761 tests, in the order of the
+table below. The prototype was cherry-picked onto `main`, and `(cryptocogs#96)` added to the comment at `cancel()`'s declaration;
+`git diff` of its three files against the prototype's branch showed that one line. Each tree was then built and its whole suite
+run:
+
+| Tree | Units compiled | Warnings | Suite |
+|---|---|---|---|
+| `debug-macos-arm64` (Apple clang 21) | 4 | 0 | 773/773 |
+| `bench-macos-arm64`, with the clang-tidy gate | 5 | 0 | 893/893 |
+| `release-linux-arm64` (GCC 13.3) | 4 | 0 | 773/773 |
+| `asan-linux-arm64` | 4 | 0 | 776/776 |
+| `tsan-linux-arm64` | 4 | 0 | 775/775 |
+
+Each suite has its count from before plus the fourteen. `bench-macos-arm64` ran its 893 in one `ctest` call at `-j8`, the gate's
+120 among them, and the gate reports nothing. The Linux trees were built at `-j4` after the Mac ones and never alongside them,
+and the sanitizer trees ran with CI's options. Both CI runs on `81b33f7` (`cmake-single-platform.yml`, `clang-tidy.yml`) passed.
+The prototype's branch was deleted.
+
+How the prototype was made: two agents built this plan's prototype and plan common-ws-request-the-connection-fails's, each in a
+worktree of its own, and a third, which wrote neither, reviewed both twice; the lead checked each finding against the code. The
+first review found the race of D2, which the per-type lists replaced; the second found one test comment that said too much,
+which was corrected before Step 0.
+
+**Step 2.** This record. #91 was closed by hand after its closing comment, which says what changed, what a caller sees, the
+answer to D2, the release and the issues of D3.
+
+Left for later: the nightly sanitizers run, the first build of this code with GCC 15 under ThreadSanitizer.
