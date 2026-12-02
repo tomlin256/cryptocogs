@@ -9,7 +9,10 @@
 
 #include "exchange/coinbase/ws_streams.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
+#include <list>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -199,7 +202,7 @@ CoinbaseSubscriptionHandle CoinbaseStreamClient::subscribe_raw(
     const std::string&              channel,
     const std::vector<std::string>& product_ids,
     const std::vector<std::string>& message_types,
-    const std::function<void(const json&)>& raw_handler,
+    RawHandler                      raw_handler,
     const json&                     extra_top_level)
 {
     json sub = extra_top_level;          // auth fields (user channel) or {}
@@ -212,16 +215,59 @@ CoinbaseSubscriptionHandle CoinbaseStreamClient::subscribe_raw(
     unsub["product_ids"] = product_ids;
     unsub["channels"]    = json::array({channel});
 
-    {
-        std::lock_guard<std::mutex> lk(mu_);
-        for (const auto& t : message_types)
-            handlers_[t] = raw_handler;
-    }
-
+    // Both frames are made before anything is installed: dump() throws for a
+    // string that is not UTF-8, and a subscribe whose frame cannot be made
+    // installs nothing.
     auto active = std::make_shared<std::atomic<bool>>(true);
     CoinbaseSubscriptionHandle handle(active, weak_from_this(), message_types, unsub.dump());
+    const std::string sub_frame = sub.dump();
 
-    enqueue_or_send(sub.dump());
+    // Destroyed when the function returns or throws, after mu_ is released, as
+    // are the handlers that this subscribe replaces: the destructor of what a
+    // callback captured may use this client.
+    const auto handler = std::make_shared<const RawHandler>(std::move(raw_handler));
+    try {
+        {
+            const std::lock_guard<std::mutex> lk(mu_);
+            for (const auto& t : message_types) {
+                // A type's list is made with the handler in it, so no list is empty.
+                const auto [it, inserted] = handlers_.try_emplace(t, std::size_t{1}, handler);
+                if (!inserted)
+                    it->second.push_back(handler);
+            }
+        }
+        enqueue_or_send(sub_frame);
+    } catch (...) {
+        // Takes this subscribe's handler out of each type, wherever it is in
+        // the type's list, and nothing else: whatever other subscribes and
+        // cancel() did in the meantime stands. A type left with no handler is
+        // erased.
+        const std::lock_guard<std::mutex> lk(mu_);
+        for (const auto& t : message_types) {
+            const auto it = handlers_.find(t);
+            if (it == handlers_.end())
+                continue;
+            it->second.remove(handler);
+            if (it->second.empty())
+                handlers_.erase(it);
+        }
+        throw;
+    }
+
+    // The handlers installed before this one, which it replaces.
+    std::list<RawHandlerPtr> replaced;
+    {
+        const std::lock_guard<std::mutex> lk(mu_);
+        for (const auto& t : message_types) {
+            const auto it = handlers_.find(t);
+            if (it == handlers_.end())
+                continue;                          // a cancel() erased the type
+            auto& installed = it->second;
+            const auto own = std::find(installed.begin(), installed.end(), handler);
+            if (own != installed.end())            // else a later subscribe replaced it, or a cancel() erased it
+                replaced.splice(replaced.end(), installed, installed.begin(), own);
+        }
+    }
     return handle;
 }
 
@@ -284,16 +330,16 @@ void CoinbaseStreamClient::on_raw_message(const std::string& raw) {
         return;
     }
 
-    std::function<void(const json&)> handler;
+    RawHandlerPtr handler;
     {
         std::lock_guard<std::mutex> lk(mu_);
         auto it = handlers_.find(type);
-        if (it != handlers_.end()) handler = it->second;
+        if (it != handlers_.end()) handler = it->second.back();
     }
     if (handler) {
         // A malformed push frame must not throw into the receive thread.
         try {
-            handler(j);
+            (*handler)(j);
         } catch (const std::exception& e) {
             if (error_handler_) error_handler_->on_malformed_frame(raw, e);
         }

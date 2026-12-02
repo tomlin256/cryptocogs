@@ -40,6 +40,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <list>
 #include <memory>
 #include <mutex>
 #include <nlohmann/json.hpp>
@@ -179,6 +180,10 @@ public:
     CoinbaseSubscriptionHandle() = default;
 
     bool is_active() const;  // defined in src/coinbase/ws_streams.cpp
+
+    // The callbacks that cancel() removes are destroyed while the client holds
+    // its lock, so what they captured must not use the client in its
+    // destructor (cryptocogs#96).
     void cancel();
 
 private:
@@ -222,6 +227,22 @@ public:
     void set_on_error(ErrorCallback cb);
     void set_on_subscriptions(SubscriptionsCallback cb);
 
+    // Every subscribe_* (subscribe_user too) installs its callback under its
+    // channel's message types, replacing what a type held, and sends the
+    // subscribe frame, or queues it until the open. The callback is one object
+    // for all of the subscription's frames and message types, so state that it
+    // keeps persists from frame to frame: a counter in a mutable lambda counts
+    // 1, 2, 3.
+    //
+    // A subscribe that throws returns no handle: json::type_error when a frame
+    // cannot be made (a string that is not UTF-8), or whatever the transport's
+    // send threw. Each of its message types is then left as if the subscribe
+    // had never been made, whatever other subscribes (nested or concurrent) and
+    // cancel() did in the meantime, and its own callback is released with what
+    // it captured. A callback that a subscribe replaces or releases is
+    // destroyed after the client's lock is released, so the destructor of what
+    // it captured may use the client.
+
     // Typed market-data subscriptions.
     CoinbaseSubscriptionHandle subscribe_ticker(
         const std::vector<std::string>& product_ids,
@@ -262,14 +283,25 @@ public:
 private:
     friend class CoinbaseSubscriptionHandle;
 
-    // Core subscribe: register raw_handler under each message_type, send the
-    // subscribe frame (optimistic), return a handle. extra_top_level merges
-    // auth fields into the subscribe frame (user channel).
+    // Called with each frame of the message types it is installed under.
+    using RawHandler    = std::function<void(const json&)>;
+    // One subscribe's handler, shared by each of its message types.
+    using RawHandlerPtr = std::shared_ptr<const RawHandler>;
+
+    // Core subscribe: makes the subscribe frame and the unsubscribe frame (kept
+    // by the handle) before anything is installed, appends raw_handler, as one
+    // shared handler, to the handlers of each message_type, sends the
+    // subscribe frame (optimistic), and returns a handle. extra_top_level
+    // merges auth fields into the subscribe frame (user channel). When the
+    // installation or the send throws, it takes its handler out of each type
+    // again, wherever it is in the type's list, and rethrows; when it returns,
+    // it drops the handlers installed before its own, which it replaces. A
+    // handler that it lets go of is destroyed after mu_ is released.
     CoinbaseSubscriptionHandle subscribe_raw(
         const std::string&              channel,
         const std::vector<std::string>& product_ids,
         const std::vector<std::string>& message_types,
-        const std::function<void(const json&)>& raw_handler,
+        RawHandler                      raw_handler,
         const json&                     extra_top_level = json::object());
 
     void remove_handlers(const std::vector<std::string>& message_types,
@@ -285,7 +317,14 @@ private:
     std::mutex               mu_;
     std::atomic<bool>        connected_{false};
     std::vector<std::string> send_queue_;
-    std::unordered_map<std::string, std::function<void(const json&)>> handlers_;
+    // For each message type, the handlers that subscribes installed there and
+    // that are still in play, oldest first; the type's frames go to the last.
+    // A subscribe that throws takes only its own handler out, so the type is
+    // left as if that subscribe had never been made, whatever other subscribes
+    // did in the meantime; one that returns drops the handlers before its own.
+    // No list is empty, and when no subscribe is under way each list holds one
+    // handler.
+    std::unordered_map<std::string, std::list<RawHandlerPtr>> handlers_;
 
     ErrorCallback         on_error_;
     SubscriptionsCallback on_subscriptions_;
