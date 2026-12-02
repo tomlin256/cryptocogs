@@ -9,8 +9,13 @@
 
 #include "exchange/common/ws_client.hpp"
 
+#include <exception>
 #include <optional>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace exchange::ws {
 
@@ -45,10 +50,7 @@ void ExchangeWsClient::init() {
         if (auto self = weak_self.lock()) self->on_open_handler();
     });
     conn_->set_on_close([weak_self](std::string reason) {
-        if (auto self = weak_self.lock()) {
-            self->connected_.store(false);
-            if (self->disconnect_cb_) self->disconnect_cb_(std::move(reason));
-        }
+        if (auto self = weak_self.lock()) self->on_close_handler(std::move(reason));
     });
     conn_->set_on_error([weak_self](const std::string& reason) {
         if (auto self = weak_self.lock())
@@ -68,26 +70,17 @@ void ExchangeWsClient::cancel_subscription(const std::string& route_key,
         std::lock_guard<std::mutex> lk(subs_mu_);
         subscriptions_.erase(route_key);
     }
-    enqueue_or_send(unsub_json);
+    enqueue_or_send(unsub_json, std::nullopt);
 }
 
-void ExchangeWsClient::register_and_send(const int64_t id,
-                                         std::function<void(const json&)> handler,
-                                         const std::string& frame,
-                                         std::shared_ptr<std::condition_variable> wake) {
-    if (wake) {
-        handler = [wake = std::move(wake), answer = std::move(handler)](const json& j) {
-            wake->notify_one();
-            answer(j);
-        };
-    }
+void ExchangeWsClient::register_and_send(const int64_t id, PendingRequest request, const std::string& frame) {
     const std::string key = pending_key(id);
     {
         const std::lock_guard<std::mutex> lk(pending_mu_);
-        pending_.insert_or_assign(key, std::move(handler));
+        pending_.insert_or_assign(key, std::move(request));
     }
     try {
-        enqueue_or_send(frame);
+        enqueue_or_send(frame, key);
     } catch (...) {
         const std::lock_guard<std::mutex> lk(pending_mu_);
         pending_.erase(key);
@@ -102,38 +95,136 @@ bool ExchangeWsClient::answered_within(const int64_t id,
     // Destroyed when this function returns, after the lock is released: what a
     // subscription's callback captured is the caller's, and its destructor may
     // use this client.
-    std::function<void(const json&)> given_up;
+    PendingMap::node_type given_up;
     {
         std::unique_lock<std::mutex> lk(pending_mu_);
         if (wake.wait_for(lk, timeout, [&] { return !pending_.contains(key); }))
             return true;
-        // The handler is there: the wait's last look found it under this hold.
-        const auto it = pending_.find(key);
-        given_up      = std::move(it->second);
-        pending_.erase(it);
+        // The request is there: the wait's last look found it under this hold.
+        given_up = pending_.extract(key);
     }
     return false;
 }
 
-void ExchangeWsClient::enqueue_or_send(const std::string& msg) {
-    std::lock_guard<std::mutex> lk(queue_mu_);
-    if (connected_.load()) {
-        conn_->send(msg);
-    } else {
-        send_queue_.push_back(msg);
+void ExchangeWsClient::fail_request(const PendingRequest& request, const std::string_view error) {
+    if (request.wake)
+        request.wake->notify_one();
+    // This runs in the transport's open and close callbacks, which an exception must not leave.
+    try {
+        request.fail(std::string(error));
+    } catch (const std::exception& e) {
+        error_handler_->on_connection_error(std::string("fail handler threw: ").append(e.what()));
+    } catch (...) {
+        error_handler_->on_connection_error("non-std::exception thrown by a fail handler");
     }
 }
 
+void ExchangeWsClient::enqueue_or_send(const std::string& frame, const std::optional<std::string_view> key) {
+    // Queues frame. The caller holds queue_mu_ and has read connected_ false where no flush can set it before the frame
+    // is queued: under queue_mu_, under which the flush sets it and takes the backlog, or under send_mu_, which the
+    // flush takes first. So the next flush sends the frame.
+    const auto queue = [&] { send_queue_.push_back({frame, key ? std::optional<std::string>(*key) : std::nullopt}); };
+
+    // A closed connection queues the frame under queue_mu_ alone, so that a request made from the close callback never
+    // waits for a send: the transport may run that callback inside a send, or while a send waits for a lock that the
+    // transport holds around it.
+    if (!connected_.load()) {
+        const std::lock_guard<std::mutex> lk(queue_mu_);
+        if (!connected_.load()) {
+            queue();
+            return;
+        }
+    }
+    // Otherwise the decision and the send are one hold of send_mu_. After init(), only the flush sets connected_, under
+    // send_mu_ (the close only clears it), so no flush comes between them, and a false read here stays false while
+    // send_mu_ is held. A close may come between them, and that close has settled the frame's request, which was
+    // registered before connected_ was read. The frame then goes where the transport sends it: nowhere while the
+    // connection is closed, or on a new connection that the transport has opened of its own accord before this client's
+    // flush runs.
+    const std::lock_guard<std::mutex> lk(send_mu_);
+    if (!connected_.load()) {
+        const std::lock_guard<std::mutex> q(queue_mu_);
+        queue();
+        return;
+    }
+    conn_->send(frame);
+}
+
 void ExchangeWsClient::on_open_handler() {
-    // Flush the backlog while holding queue_mu_ (review L1): a concurrent
-    // enqueue_or_send that sees connected_==true must block here and send AFTER
-    // the backlog, not race ahead of it. enqueue_or_send already sends under the
-    // same lock, so this introduces no new lock-ordering risk.
-    std::lock_guard<std::mutex> lk(queue_mu_);
-    connected_.store(true);
-    for (const auto& msg : send_queue_)
-        conn_->send(msg);
-    send_queue_.clear();
+    // A frame whose send threw: the error, and its request if that was still in
+    // pending_. Declared before the lock, so that each such request is failed,
+    // and destroyed, after send_mu_ is released.
+    struct Unsent {
+        std::string           error;
+        PendingMap::node_type request;
+    };
+    std::vector<Unsent> unsent;
+
+    const auto waiting = [this](const std::string& key) {
+        const std::lock_guard<std::mutex> lk(pending_mu_);
+        return pending_.contains(key);
+    };
+    const auto take = [this](const std::optional<std::string>& key) {
+        PendingMap::node_type request;
+        if (key) {
+            const std::lock_guard<std::mutex> lk(pending_mu_);
+            request = pending_.extract(*key);
+        }
+        return request;
+    };
+
+    {
+        // send_mu_ is taken first and held until the backlog has been sent: an
+        // enqueue_or_send that sees connected_ set waits for it, and sends after
+        // the backlog.
+        const std::lock_guard<std::mutex> lk(send_mu_);
+        // Every frame leaves the queue before the first is sent. A frame queued
+        // from here on, by a request made from a close that the transport runs
+        // inside one of these sends, waits for the next open.
+        std::vector<QueuedFrame> backlog;
+        {
+            const std::lock_guard<std::mutex> q(queue_mu_);
+            connected_.store(true);
+            backlog.swap(send_queue_);
+        }
+        for (const QueuedFrame& queued : backlog) {
+            // A request that a close has failed, or that execute or subscribe has given up, is not sent.
+            if (queued.key && !waiting(*queued.key))
+                continue;
+            // A send that throws has sent nothing (IWsConnection::send), so its request will get no answer.
+            try {
+                conn_->send(queued.frame);
+            } catch (const std::exception& e) {
+                unsent.push_back({std::string("send failed: ").append(e.what()), take(queued.key)});
+            } catch (...) {
+                unsent.push_back({"send failed: non-std::exception thrown by IWsConnection::send", take(queued.key)});
+            }
+        }
+    }
+
+    for (const Unsent& u : unsent) {
+        if (u.request)
+            fail_request(u.request.mapped(), u.error);
+        error_handler_->on_connection_error(u.error);
+    }
+}
+
+void ExchangeWsClient::on_close_handler(std::string reason) {
+    // Cleared first, so that a request made from here on, by a released callback's destructor or by the disconnect
+    // callback, is queued under queue_mu_ alone and never waits for send_mu_: a transport may run this inside a send,
+    // which holds send_mu_, or while a send that holds it waits for a lock that the transport holds around this.
+    connected_.store(false);
+    PendingMap settled;
+    {
+        const std::lock_guard<std::mutex> lk(pending_mu_);
+        settled.swap(pending_);
+    }
+    for (const auto& entry : settled)
+        fail_request(entry.second, "connection closed");
+    // Destroyed before the disconnect callback runs, after pending_mu_ is released: what a subscription's callback
+    // captured is the caller's, and its destructor may use this client.
+    settled.clear();
+    if (disconnect_cb_) disconnect_cb_(std::move(reason));
 }
 
 void ExchangeWsClient::on_raw_message(const std::string& raw) {
@@ -184,16 +275,17 @@ void ExchangeWsClient::on_raw_message(const std::string& raw) {
         case FrameKind::MethodResponse: {
             if (!desc.correlation_id.has_value()) break;
             const auto& cid = *desc.correlation_id;
-            std::function<void(const json&)> handler;
+            PendingMap::node_type taken;
             {
                 std::lock_guard<std::mutex> lk(pending_mu_);
-                auto it = pending_.find(cid);
-                if (it != pending_.end()) {
-                    handler = std::move(it->second);
-                    pending_.erase(it);
-                }
+                taken = pending_.extract(cid);
             }
-            if (handler) safe_invoke(handler);
+            if (taken) {
+                const PendingRequest& request = taken.mapped();
+                if (request.wake)
+                    request.wake->notify_one();
+                safe_invoke(request.answer);
+            }
             break;
         }
         case FrameKind::PushMessage: {

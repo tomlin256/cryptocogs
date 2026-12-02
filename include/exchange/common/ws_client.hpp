@@ -34,6 +34,8 @@
 #include <future>
 #include <map>
 #include <mutex>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 namespace exchange::ws {
@@ -66,6 +68,19 @@ public:
     // returns it, waiting if need be for it to be read. When it has not, execute
     // returns ok=false with "request timed out" and gives the request up: an
     // answer that arrives later reaches no handler.
+    //
+    // When the connection closes before the answer arrives, the request is
+    // settled at once with ok=false and "connection closed", and an answer that
+    // arrives later reaches no handler. The venue may still act on a request
+    // whose frame had been sent, or was being sent: a transport that opens a new
+    // connection of its own accord before that frame goes out sends it there,
+    // where its answer reaches no handler. A request made while the connection is
+    // closed is queued, and its frame is sent when the connection opens, unless
+    // the request has been settled or given up by then. When that send throws,
+    // the venue never received the frame: the request is settled with ok=false
+    // and "send failed: " followed by the exception's text, the error handler's
+    // on_connection_error is told the same, and the frames queued after it are
+    // still sent.
 
     template<typename Req>
     std::future<WsResponse<typename Req::response_type>>
@@ -96,6 +111,17 @@ public:
     // installs nothing. The venue may still make the subscription. Nothing here
     // unsubscribes it, so it lasts until the connection closes, and its pushes
     // reach whichever callback holds its route key, if any.
+    //
+    // A close before the acknowledgement arrives, and a queued frame whose send
+    // throws when the connection opens, settle a subscribe as they settle a
+    // method call (see execute): with ok=false, "connection closed" or "send
+    // failed: ...", and an inactive handle; the callback is released with what
+    // it captured and never called. After a close the venue may still make a
+    // subscription whose frame had been sent, which ends with that connection,
+    // or was being sent, which a transport that opens a new connection of its
+    // own accord before the frame goes out sends there: nothing here
+    // unsubscribes that one, so it lasts until that connection closes, and its
+    // pushes reach whichever callback holds its route key, if any.
 
     template<typename Req>
     std::future<std::pair<WsResponse<typename Req::response_type>, SubscriptionHandle>>
@@ -108,7 +134,15 @@ public:
               std::function<void(typename Req::push_type)> callback,
               std::chrono::milliseconds timeout = std::chrono::milliseconds{5000});
 
-    // Register a callback invoked when the WebSocket connection closes.
+    // Register a callback invoked when the WebSocket connection closes, after
+    // every request still waiting has been settled with "connection closed".
+    // It runs in the transport's close callback, which may run inside a send of
+    // this client. A request that it makes with execute_async or
+    // subscribe_async, and a cancel(), are queued, and sent when the connection
+    // opens again. An execute or a subscribe made there waits out its timeout,
+    // since the connection cannot open again before the close callback returns,
+    // and holds the transport's thread meanwhile. The same holds for the
+    // destructor of what a callback that the close releases captured.
     void set_on_disconnect(std::function<void(std::string)> cb);
 
     // Called by SubscriptionHandle::cancel() to remove the push callback
@@ -117,6 +151,32 @@ public:
                              const std::string& unsub_json);
 
 private:
+    // A request that waits for its answer. A call that takes it out of pending_
+    // to settle it notifies wake, if set, and then runs answer or fail, after it
+    // has released pending_mu_. answered_within, and register_and_send when the
+    // send throws, take it out without settling it and tell their caller
+    // instead. What a subscription's callback captured is the caller's, and its
+    // destructor may use this client, so a request is destroyed after
+    // pending_mu_ is released. The one exception is register_and_send's catch,
+    // which destroys it under pending_mu_: a subscription's callback outlives
+    // that, because send_subscribe, which called register_and_send, still
+    // holds it.
+    struct PendingRequest {
+        std::function<void(const json&)>         answer;  // runs with the answer to the request
+        std::function<void(std::string)>         fail;    // runs with the error when no answer will come
+        std::shared_ptr<std::condition_variable> wake;    // execute and subscribe wait on it; null otherwise
+    };
+
+    // Requests keyed by the correlation id of their answers.
+    using PendingMap = std::map<std::string, PendingRequest>;
+
+    // A frame that waits for the connection to open, with the pending_ key of
+    // its request; an unsubscribe frame has none.
+    struct QueuedFrame {
+        std::string                frame;
+        std::optional<std::string> key;
+    };
+
     std::shared_ptr<IWsConnection>   conn_;
     MessageIdentifier                identifier_;
     std::shared_ptr<IWsErrorHandler> error_handler_;
@@ -124,13 +184,22 @@ private:
     std::atomic<int64_t>             next_req_id_{1};
     std::atomic<bool>                connected_{false};
 
+    // send_mu_ is held while a frame is sent, and by the flush from before it
+    // sets connected_ until it has sent the backlog, so that no frame overtakes
+    // the backlog. queue_mu_ guards send_queue_ and the decision to queue a
+    // frame, and is never held while a frame is sent: a request made from the
+    // close callback, which a transport may run inside a send, or while a send
+    // waits for a lock that the transport holds around that callback, finds
+    // connected_ cleared and queues under queue_mu_ alone. Where locks nest,
+    // the order is send_mu_, queue_mu_, pending_mu_.
+    std::mutex               send_mu_;
     std::mutex               queue_mu_;
-    std::vector<std::string> send_queue_;
+    std::vector<QueuedFrame> send_queue_;
 
-    // Pending method-call / subscribe-ack handlers keyed by string correlation id.
+    // The requests that wait for their answers, keyed by string correlation id.
     // Kraken stringifies its int64_t req_id; Binance uses its id string directly.
-    std::mutex                                              pending_mu_;
-    std::map<std::string, std::function<void(const json&)>> pending_;
+    std::mutex pending_mu_;
+    PendingMap pending_;
 
     std::mutex                                              subs_mu_;
     std::map<std::string, std::function<void(const json&)>> subscriptions_;
@@ -146,8 +215,8 @@ private:
     };
 
     // The bodies of execute_async and subscribe_async, which also return the id
-    // that execute and subscribe need to give the request up. wake is passed on
-    // to register_and_send.
+    // that execute and subscribe need to give the request up. Each makes the
+    // request's answer and fail handlers, and registers them with wake.
     template<typename Req>
     Sent<WsResponse<typename Req::response_type>>
     send_request(Req req, std::shared_ptr<std::condition_variable> wake);
@@ -158,28 +227,53 @@ private:
                    std::function<void(typename Req::push_type)> callback,
                    std::shared_ptr<std::condition_variable> wake);
 
-    // Registers handler as the answer to request id, then sends or queues
-    // frame. When wake is not null, the handler notifies it before anything
-    // else: execute and subscribe wait on it. A send that throws removes the
-    // handler again before the exception reaches the caller.
-    void register_and_send(int64_t id,
-                           std::function<void(const json&)> handler,
-                           const std::string& frame,
-                           std::shared_ptr<std::condition_variable> wake);
+    // Registers request as the one that waits for the answer to id, then sends
+    // frame, or queues it with the request's key. A send that throws removes
+    // the request again before the exception reaches the caller.
+    void register_and_send(int64_t id, PendingRequest request, const std::string& frame);
 
-    // Waits on wake, up to timeout, for an answer to take the handler of request
-    // id, and returns true once one has: the thread that took it sets the
-    // request's future. Otherwise removes the handler, so that no later answer
-    // reaches it, and returns false; the handler, with what it captured, is
-    // destroyed after pending_mu_ is released. The wait's last look and the
-    // removal are one hold of pending_mu_, under which an answer takes its
-    // handler, so an answer either takes the handler first or finds nothing.
+    // Waits on wake, up to timeout, for another call to take request id out of
+    // pending_, and returns true once one has: that call sets the request's
+    // future. Otherwise removes the request, so that no later answer reaches
+    // it, and returns false; the request, with what it captured, is destroyed
+    // after pending_mu_ is released. The wait's last look and the removal are
+    // one hold of pending_mu_, under which every other call takes a request,
+    // so the request is either taken first or found by nothing.
     bool answered_within(int64_t id,
                          std::condition_variable& wake,
                          std::chrono::milliseconds timeout);
 
-    void enqueue_or_send(const std::string& msg);
+    // Notifies request's wake, if set, then runs its fail handler with error.
+    // The caller has taken request out of pending_ and released pending_mu_.
+    // A throw from the handler is reported to the error handler.
+    void fail_request(const PendingRequest& request, std::string_view error);
+
+    // Sends frame when the connection is open, and queues it with key otherwise.
+    // When connected_ reads false it decides under queue_mu_ alone, so that it
+    // never waits for a send. Otherwise it decides and sends under one hold of
+    // send_mu_, so that no flush comes between the two.
+    void enqueue_or_send(const std::string& frame, std::optional<std::string_view> key);
+
+    // Runs when the connection opens. Under send_mu_, so that no request
+    // overtakes the backlog, it sets connected_ and takes the queued frames off
+    // the queue, both under queue_mu_, and then sends them in order with
+    // queue_mu_ released; none is sent twice. A frame whose request is no
+    // longer in pending_ is dropped. A frame whose send throws has not been
+    // sent: its request is taken out of pending_, and the flush goes on. Once
+    // send_mu_ is released, each such request fails with "send failed: ..."
+    // and the error handler is told; an unsubscribe frame's failure is only
+    // told. A throw from a send does not escape.
     void on_open_handler();
+
+    // Runs when the connection closes. It clears connected_ first, so that a
+    // request made from here on, by a released callback's destructor or by
+    // the disconnect callback, is queued under queue_mu_ alone. Then it takes
+    // every request out of pending_, fails it with "connection closed" and
+    // destroys it, after releasing pending_mu_, and runs the disconnect
+    // callback. It takes no other lock: a transport may run it inside a send,
+    // or while a send waits for a lock that the transport holds around it.
+    void on_close_handler(std::string reason);
+
     void on_raw_message(const std::string& raw);
 };
 

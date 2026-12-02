@@ -24,9 +24,12 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <future>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <tuple>
 #include <utility>
@@ -1463,4 +1466,493 @@ TEST(RequestThatTimesOut, ReleasedCallbackMayUseTheClient) {
     EXPECT_FALSE(ack.ok);
     EXPECT_FALSE(*threw);
     EXPECT_EQ(conn->sent().size(), 2u);                       // the subscribe, then the destructor's request
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A request whose connection closes: the close settles every request still
+// waiting for its answer, with ok=false and "connection closed", and removes
+// it, so that an answer that arrives later reaches nothing; then it runs the
+// disconnect callback. A request whose frame is still queued is settled the
+// same way, and its frame is never sent. A request made from the close, by a
+// released callback's destructor or by the disconnect callback, is queued
+// without waiting for any send, also when the transport reports the close
+// inside a send or while another thread's send waits for the transport.
+// ─────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// A transport that reports a close inside its send number `close_on` (counted from 1), as ixwebsocket does when its write to
+// the socket fails. The frame is recorded first, so the test can see that it reached the transport.
+class CloseInSendConnection : public MockWsConnection {
+public:
+    explicit CloseInSendConnection(const int close_on) : close_on_(close_on) {}
+
+    void send(const std::string& msg) override {
+        MockWsConnection::send(msg);
+        if (++calls_ == close_on_)
+            fire_close("closed in send");
+    }
+
+private:
+    const int close_on_;
+    int       calls_{0};
+};
+
+// A transport whose send records the frame and then takes a lock of its own, as ixwebsocket's does when a write fails: it
+// then waits for the lock under which ixwebsocket runs the close callback on its own thread. A test that holds that lock
+// (hold_transport_lock) while it reports the close stands for that thread.
+class LockInSendConnection : public MockWsConnection {
+public:
+    void send(const std::string& msg) override {
+        MockWsConnection::send(msg);
+        const std::lock_guard<std::mutex> lock(transport_mu_);
+    }
+
+    std::unique_lock<std::mutex> hold_transport_lock() { return std::unique_lock<std::mutex>(transport_mu_); }
+
+private:
+    std::mutex transport_mu_;
+};
+
+// The id in a frame of ProbeRequest or ProbeSubscribe.
+int64_t id_of(const std::string_view frame) { return json::parse(frame).at("id").get<int64_t>(); }
+
+}  // namespace
+
+// A close settles a request that waits for its answer: execute_async's future is ready at once, with ok=false and
+// "connection closed". After the connection opens again, nothing is sent again, and the answer to its id reaches no handler.
+TEST(RequestWhoseConnectionCloses, ExecuteAsyncIsSettled) {
+    probe_answers() = 0;
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    const ProbeRequest req;
+    auto fut = client->execute_async(req);
+    ASSERT_EQ(conn->sent().size(), 1u);
+    conn->fire_close();
+    ASSERT_EQ(fut.wait_for(0s), std::future_status::ready);
+    const auto resp = fut.get();
+    EXPECT_FALSE(resp.ok);
+    EXPECT_EQ(resp.error.value_or(""), "connection closed");
+
+    conn->fire_open();
+    EXPECT_EQ(conn->sent().size(), 1u);
+    conn->inject_message(answer_to(*req.seen_id));
+    EXPECT_EQ(probe_answers().load(), 0);
+}
+
+// The same for subscribe_async: its future is ready at once, with ok=false, "connection closed" and an inactive handle, and
+// the callback, with what it captured, is released. After the connection opens again, an acknowledgement of its id and a
+// push reach nothing.
+TEST(RequestWhoseConnectionCloses, SubscribeAsyncIsSettled) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    const ProbeSubscribe sub;
+    auto captured = std::make_shared<int>(0);
+    const std::weak_ptr<int> watch = captured;
+    int pushes = 0;
+    auto fut = client->subscribe_async(sub, [token = std::move(captured), &pushes](ProbePush) { ++pushes; });
+    ASSERT_EQ(conn->sent().size(), 1u);
+    conn->fire_close();
+    ASSERT_EQ(fut.wait_for(0s), std::future_status::ready);
+    auto [ack, handle] = fut.get();
+    EXPECT_FALSE(ack.ok);
+    EXPECT_EQ(ack.error.value_or(""), "connection closed");
+    EXPECT_FALSE(handle.is_active());
+    EXPECT_TRUE(watch.expired());
+
+    conn->fire_open();
+    conn->inject_message(answer_to(*sub.seen_id));
+    conn->inject_message(probe_push());
+    EXPECT_EQ(pushes, 0);
+    EXPECT_FALSE(handle.is_active());
+}
+
+// A close from another thread ends the wait of execute at once: it is given an hour, and a wait that only its timeout could
+// end would outlast the test preset's 120 s.
+TEST(RequestWhoseConnectionCloses, CloseEndsTheWaitOfExecute) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    std::thread closer([&conn] {
+        if (conn->wait_for_sent(1))
+            conn->fire_close();
+    });
+    const auto resp = client->execute(ProbeRequest{}, std::chrono::hours{1});
+    conn->release_waiters();                                  // so that a run in which nothing was sent cannot hang in join()
+    closer.join();
+
+    EXPECT_FALSE(resp.ok);
+    EXPECT_EQ(resp.error.value_or(""), "connection closed");
+}
+
+// The same for subscribe: it returns ok=false, "connection closed" and an inactive handle at once.
+TEST(RequestWhoseConnectionCloses, CloseEndsTheWaitOfSubscribe) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    std::thread closer([&conn] {
+        if (conn->wait_for_sent(1))
+            conn->fire_close();
+    });
+    auto [ack, handle] = client->subscribe(ProbeSubscribe{}, [](ProbePush) {}, std::chrono::hours{1});
+    conn->release_waiters();                                  // so that a run in which nothing was sent cannot hang in join()
+    closer.join();
+
+    EXPECT_FALSE(ack.ok);
+    EXPECT_EQ(ack.error.value_or(""), "connection closed");
+    EXPECT_FALSE(handle.is_active());
+}
+
+// The callback of a subscribe that a close settles is destroyed after the client lets go of its locks: a capture whose
+// destructor makes a request of the same client makes it. The connection is closed, so the request is queued, and the next
+// open sends it.
+TEST(RequestWhoseConnectionCloses, ReleasedCallbackMayUseTheClient) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    const auto threw = std::make_shared<bool>(false);
+    auto fut = client->subscribe_async(
+        ProbeSubscribe{}, LargeCallback{std::make_shared<RequestOnDestruction>(client, threw)});
+    conn->fire_close();
+    ASSERT_EQ(fut.wait_for(0s), std::future_status::ready);
+    EXPECT_EQ(fut.get().first.error.value_or(""), "connection closed");
+    EXPECT_FALSE(*threw);
+    EXPECT_EQ(conn->sent().size(), 1u);                       // the subscribe; the destructor's request is queued
+
+    conn->fire_open();
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 2u);
+    EXPECT_TRUE(json::parse(sent[1]).contains("text"));       // a ProbeRequest's frame: the destructor's request
+}
+
+// The close settles every request before it runs the disconnect callback: the callback finds the future ready. A request
+// that the callback makes is not settled by that close: it is queued, and sent when the connection opens again.
+TEST(RequestWhoseConnectionCloses, DisconnectCallbackRunsAfterTheSettling) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    auto fut = client->execute_async(ProbeRequest{});
+    bool ready_in_callback = false;
+    std::future<exchange::ws::WsResponse<ProbeResponse>> made_in_callback;
+    client->set_on_disconnect([&](const std::string&) {
+        ready_in_callback = fut.wait_for(0s) == std::future_status::ready;
+        made_in_callback  = client->execute_async(ProbeRequest{});
+    });
+    conn->fire_close();
+    EXPECT_TRUE(ready_in_callback);
+    ASSERT_TRUE(made_in_callback.valid());
+    EXPECT_EQ(made_in_callback.wait_for(0s), std::future_status::timeout);
+
+    conn->fire_open();
+    EXPECT_EQ(conn->sent().size(), 2u);                       // the first request, then the callback's
+}
+
+// A request made before the connection opens is queued. A close settles it with "connection closed", and the next open does
+// not send its frame.
+TEST(RequestWhoseConnectionCloses, QueuedRequestIsSettledAndNeverSent) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+
+    auto fut = client->execute_async(ProbeRequest{});
+    conn->fire_close();
+    ASSERT_EQ(fut.wait_for(0s), std::future_status::ready);
+    const auto resp = fut.get();
+    EXPECT_FALSE(resp.ok);
+    EXPECT_EQ(resp.error.value_or(""), "connection closed");
+
+    conn->fire_open();
+    EXPECT_TRUE(conn->sent().empty());
+}
+
+// A transport that reports a close inside its send: the request being sent is settled with "connection closed", and nothing
+// deadlocks, since the close takes no lock that the client holds while it sends.
+TEST(RequestWhoseConnectionCloses, CloseInsideTheSendSettlesItsRequest) {
+    auto conn   = std::make_shared<CloseInSendConnection>(1);
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    auto fut = client->execute_async(ProbeRequest{});
+    ASSERT_EQ(fut.wait_for(0s), std::future_status::ready);
+    const auto resp = fut.get();
+    EXPECT_FALSE(resp.ok);
+    EXPECT_EQ(resp.error.value_or(""), "connection closed");
+    EXPECT_EQ(conn->sent().size(), 1u);
+}
+
+// A close that the transport reports inside the send of a request also settles a subscribe that waits for its
+// acknowledgement. Its callback is released inside that send, and a capture whose destructor makes a request of the same
+// client makes it: the connection is closed, so the request is queued without waiting for the send that is still under
+// way, and sent when the connection opens again.
+TEST(RequestWhoseConnectionCloses, CallbackReleasedInsideARequestsSendMayUseTheClient) {
+    auto conn   = std::make_shared<CloseInSendConnection>(2);
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    const auto threw = std::make_shared<bool>(false);
+    auto sub = client->subscribe_async(
+        ProbeSubscribe{}, LargeCallback{std::make_shared<RequestOnDestruction>(client, threw)});
+    auto req = client->execute_async(ProbeRequest{});        // its send reports the close
+    ASSERT_EQ(sub.wait_for(0s), std::future_status::ready);
+    EXPECT_EQ(sub.get().first.error.value_or(""), "connection closed");
+    ASSERT_EQ(req.wait_for(0s), std::future_status::ready);
+    EXPECT_EQ(req.get().error.value_or(""), "connection closed");
+    EXPECT_FALSE(*threw);
+    EXPECT_EQ(conn->sent().size(), 2u);                       // the subscribe and the request; the destructor's is queued
+
+    conn->fire_open();
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 3u);
+    EXPECT_TRUE(json::parse(sent[2]).contains("text"));       // a ProbeRequest's frame: the destructor's request
+}
+
+// The same when the close comes inside a send of the flush: a subscribe and a request are queued before the connection
+// opens, and the send of the request reports the close. The callback is released inside that send, and the request that
+// its capture makes is queued without waiting for the flush, and sent when the connection opens again.
+TEST(RequestWhoseConnectionCloses, CallbackReleasedInsideTheFlushMayUseTheClient) {
+    auto conn   = std::make_shared<CloseInSendConnection>(2);
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+
+    const auto threw = std::make_shared<bool>(false);
+    auto sub = client->subscribe_async(
+        ProbeSubscribe{}, LargeCallback{std::make_shared<RequestOnDestruction>(client, threw)});
+    auto req = client->execute_async(ProbeRequest{});
+    conn->fire_open();                                        // the send of the request reports the close
+    ASSERT_EQ(sub.wait_for(0s), std::future_status::ready);
+    EXPECT_EQ(sub.get().first.error.value_or(""), "connection closed");
+    ASSERT_EQ(req.wait_for(0s), std::future_status::ready);
+    EXPECT_EQ(req.get().error.value_or(""), "connection closed");
+    EXPECT_FALSE(*threw);
+    EXPECT_EQ(conn->sent().size(), 2u);                       // the subscribe and the request; the destructor's is queued
+
+    conn->fire_open();
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 3u);
+    EXPECT_TRUE(json::parse(sent[2]).contains("text"));       // a ProbeRequest's frame: the destructor's request
+}
+
+// A close that the transport reports on its own thread while another thread's send waits for a lock that the transport
+// holds while it runs the close callback, as ixwebsocket does when that send's write fails. The close settles a subscribe
+// that waits for its acknowledgement, and its callback's capture makes a request of the client when it is destroyed. That
+// request is queued without waiting for the send, so nothing deadlocks, and it is sent when the connection opens again.
+TEST(RequestWhoseConnectionCloses, CallbackReleasedWhileAnotherThreadSendsMayUseTheClient) {
+    auto conn   = std::make_shared<LockInSendConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    const auto threw = std::make_shared<bool>(false);
+    auto sub = client->subscribe_async(
+        ProbeSubscribe{}, LargeCallback{std::make_shared<RequestOnDestruction>(client, threw)});
+    std::future<exchange::ws::WsResponse<ProbeResponse>> sending;
+    auto transport = conn->hold_transport_lock();
+    std::thread sender([&client, &sending] { sending = client->execute_async(ProbeRequest{}); });
+    if (conn->wait_for_sent(2))                               // the sender's send waits for the transport's lock
+        conn->fire_close();                                   // reported under that lock, as the transport does
+    transport.unlock();
+    sender.join();
+
+    ASSERT_EQ(sub.wait_for(0s), std::future_status::ready);
+    EXPECT_EQ(sub.get().first.error.value_or(""), "connection closed");
+    ASSERT_TRUE(sending.valid());
+    ASSERT_EQ(sending.wait_for(0s), std::future_status::ready);
+    EXPECT_EQ(sending.get().error.value_or(""), "connection closed");
+    EXPECT_FALSE(*threw);
+    EXPECT_EQ(conn->sent().size(), 2u);                       // the subscribe and the request; the destructor's is queued
+
+    conn->fire_open();
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 3u);
+    EXPECT_TRUE(json::parse(sent[2]).contains("text"));       // a ProbeRequest's frame: the destructor's request
+}
+
+// The same with a disconnect callback that makes a request: the close runs it while another thread's send waits for the
+// transport's lock. The request is queued without waiting for that send, and sent when the connection opens again.
+TEST(RequestWhoseConnectionCloses, DisconnectCallbackMayRequestWhileAnotherThreadSends) {
+    auto conn   = std::make_shared<LockInSendConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    // Not const: the callback captures it by copy, and a const capture would make the closure's implicit move constructor
+    // copy it, which can throw (bugprone-exception-escape).
+    ProbeRequest from_callback;
+    client->set_on_disconnect([&client, from_callback](const std::string&) {
+        std::ignore = client->execute_async(from_callback);
+    });
+    std::future<exchange::ws::WsResponse<ProbeResponse>> sending;
+    auto transport = conn->hold_transport_lock();
+    std::thread sender([&client, &sending] { sending = client->execute_async(ProbeRequest{}); });
+    if (conn->wait_for_sent(1))                               // the sender's send waits for the transport's lock
+        conn->fire_close();                                   // reported under that lock, as the transport does
+    transport.unlock();
+    sender.join();
+
+    ASSERT_TRUE(sending.valid());
+    ASSERT_EQ(sending.wait_for(0s), std::future_status::ready);
+    EXPECT_EQ(sending.get().error.value_or(""), "connection closed");
+    EXPECT_EQ(conn->sent().size(), 1u);                       // the callback's request is queued
+
+    conn->fire_open();
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 2u);
+    EXPECT_EQ(id_of(sent[1]), *from_callback.seen_id);
+}
+
+// A disconnect callback that makes a request, when the transport reports the close inside the send of another request: the
+// callback's request is queued without waiting for that send, and sent when the connection opens again.
+TEST(RequestWhoseConnectionCloses, DisconnectCallbackMayRequestInsideASend) {
+    auto conn   = std::make_shared<CloseInSendConnection>(1);
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    // Not const: the callback captures it by copy, and a const capture would make the closure's implicit move constructor
+    // copy it, which can throw (bugprone-exception-escape).
+    ProbeRequest from_callback;
+    client->set_on_disconnect([&client, from_callback](const std::string&) {
+        std::ignore = client->execute_async(from_callback);
+    });
+    auto fut = client->execute_async(ProbeRequest{});        // its send reports the close
+    ASSERT_EQ(fut.wait_for(0s), std::future_status::ready);
+    EXPECT_EQ(fut.get().error.value_or(""), "connection closed");
+    EXPECT_EQ(conn->sent().size(), 1u);                       // the callback's request is queued
+
+    conn->fire_open();
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 2u);
+    EXPECT_EQ(id_of(sent[1]), *from_callback.seen_id);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The flush of the queue when the connection opens: each queued frame is sent
+// at most once, in order, and ahead of any request made after the open. A
+// frame whose request is no longer waiting is dropped. A frame whose send
+// throws fails its request with "send failed: ", the error handler is told,
+// and the flush goes on with the next frame.
+// ─────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// A transport whose send number `throw_on` (counted from 1) throws, having sent nothing; every other send succeeds.
+class NthSendThrowsConnection : public MockWsConnection {
+public:
+    explicit NthSendThrowsConnection(const int throw_on) : throw_on_(throw_on) {}
+
+    void send(const std::string& msg) override {
+        if (++calls_ == throw_on_)
+            throw std::runtime_error("write refused");
+        MockWsConnection::send(msg);
+    }
+
+private:
+    const int throw_on_;
+    int       calls_{0};
+};
+
+}  // namespace
+
+// A request made before the connection opens, which execute gave up when its wait timed out: the open does not send its
+// frame.
+TEST(FlushOfTheQueue, GivenUpRequestIsNotSent) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+
+    const auto resp = client->execute(ProbeRequest{}, 0ms);
+    EXPECT_EQ(resp.error.value_or(""), "request timed out");
+
+    conn->fire_open();
+    EXPECT_TRUE(conn->sent().empty());
+}
+
+// Three requests made before the connection opens, and the second send throws: the open throws nothing, the first and the
+// third frame are sent, once each and in order, and the second request alone fails, with "send failed: " and the
+// exception's text, which the error handler is told once. Another open, while the first and the third still wait, sends
+// nothing more, and they are answered as usual.
+TEST(FlushOfTheQueue, SendThatThrowsFailsOnlyItsRequest) {
+    probe_answers() = 0;
+    auto conn   = std::make_shared<NthSendThrowsConnection>(2);
+    auto eh     = std::make_shared<RecordingErrorHandler>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier, eh);
+
+    const ProbeRequest first;
+    const ProbeRequest second;
+    const ProbeRequest third;
+    auto fut1 = client->execute_async(first);
+    auto fut2 = client->execute_async(second);
+    auto fut3 = client->execute_async(third);
+    EXPECT_NO_THROW(conn->fire_open());
+
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 2u);
+    EXPECT_EQ(id_of(sent[0]), *first.seen_id);
+    EXPECT_EQ(id_of(sent[1]), *third.seen_id);
+    ASSERT_EQ(fut2.wait_for(0s), std::future_status::ready);
+    const auto failed = fut2.get();
+    EXPECT_FALSE(failed.ok);
+    EXPECT_EQ(failed.error.value_or(""), "send failed: write refused");
+    ASSERT_EQ(eh->connection_errors.size(), 1u);
+    EXPECT_EQ(eh->connection_errors[0], "send failed: write refused");
+
+    conn->fire_open();
+    EXPECT_EQ(conn->sent().size(), 2u);
+
+    conn->inject_message(answer_to(*first.seen_id));
+    conn->inject_message(answer_to(*third.seen_id));
+    EXPECT_TRUE(fut1.get().ok);
+    EXPECT_TRUE(fut3.get().ok);
+    EXPECT_EQ(probe_answers().load(), 2);
+}
+
+// After a flush in which a send threw, a request is sent at once, after the frames of the backlog.
+TEST(FlushOfTheQueue, NewRequestIsSentAfterTheBacklog) {
+    auto conn   = std::make_shared<NthSendThrowsConnection>(2);
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+
+    const ProbeRequest first;
+    const ProbeRequest second;
+    const ProbeRequest third;
+    std::ignore = client->execute_async(first);
+    std::ignore = client->execute_async(second);
+    std::ignore = client->execute_async(third);
+    EXPECT_NO_THROW(conn->fire_open());
+
+    const ProbeRequest next;
+    std::ignore = client->execute_async(next);
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 3u);
+    EXPECT_EQ(id_of(sent[0]), *first.seen_id);
+    EXPECT_EQ(id_of(sent[1]), *third.seen_id);
+    EXPECT_EQ(id_of(sent[2]), *next.seen_id);
+}
+
+// An unsubscribe frame queued while the connection is closed, whose send throws when the connection opens: the error handler
+// is told, and the flush goes on with the frame queued after it.
+TEST(FlushOfTheQueue, UnsubscribeThatThrowsIsReported) {
+    auto conn   = std::make_shared<NthSendThrowsConnection>(2);
+    auto eh     = std::make_shared<RecordingErrorHandler>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier, eh);
+    conn->fire_open();
+
+    const ProbeSubscribe sub;
+    auto fut = client->subscribe_async(sub, [](ProbePush) {});
+    conn->inject_message(answer_to(*sub.seen_id));
+    auto [ack, handle] = fut.get();
+    ASSERT_TRUE(ack.ok);
+
+    conn->fire_close();
+    handle.cancel();                                          // queued: the connection is closed
+    const ProbeRequest req;
+    std::ignore = client->execute_async(req);
+    EXPECT_NO_THROW(conn->fire_open());
+
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 2u);                               // the subscribe, then the request
+    EXPECT_EQ(id_of(sent[1]), *req.seen_id);
+    ASSERT_EQ(eh->connection_errors.size(), 1u);
+    EXPECT_EQ(eh->connection_errors[0], "send failed: write refused");
 }
