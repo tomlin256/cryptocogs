@@ -510,7 +510,7 @@ Defaults stand if you approve the plan as written.
      the second was not settled when `disconnect()` returned in 1 of 800 runs at `8feef1e` (whose `IxWsConnection` is
      `2a032a6`'s), and in 1 of 800 with the change, which does not change this (`disconnect()` still reports the close only when
      ixwebsocket delivers it). A fix: `IxWsConnection::disconnect()` reports the close of the open connection itself when ixwebsocket
-     has not, after `stop()` has returned.
+     has not, after `stop()` has returned. It is [#105](https://github.com/tomlin256/cryptocogs/issues/105).
 - **D7. How the client finds a frame of a connection that has closed** (*The change*). *Default:* a count of closes, which the
   close moves under `pending_mu_` as it takes the requests out and before it clears `connected_`; `register_and_send` reads it
   under the same lock as it registers the request, and `cancel_subscription` as it begins, and each hands it to
@@ -657,4 +657,9 @@ ws-callback-destroyed-under-the-lock (`2a032a6`) on `ccedf4c`. It lands after th
 
 ## Outcome
 
-Nothing yet.
+**Step 0** (`387efa3`). The plan is committed and pushed, with plan ws-callback-destroyed-under-the-lock, whose Outcome records
+the suite run before the push (790 of 790) and [#106](https://github.com/tomlin256/cryptocogs/issues/106), found then. #98 has a
+comment with this plan's path, why the window is common on an abnormal close and needs no stall (the measured table), the
+change, what was measured with it, the issue of D6 and the release. The issue of D6 is
+[#105](https://github.com/tomlin256/cryptocogs/issues/105) (`bug`, `transport`; milestone 7), read back with `gh issue view`.
+Each text was audited before it was posted.
