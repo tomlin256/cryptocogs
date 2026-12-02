@@ -8,7 +8,8 @@
 // =============================================================================
 
 // Tests of MockWsConnection's thread-safe outbound log: sent(), wait_for_sent() and release_waiters() (plan
-// tsan-races-in-the-tests, #27).
+// tsan-races-in-the-tests, #27), and of its numbered connections: send() records a frame that names the open connection and
+// refuses any other.
 //
 // The mock is shared by the Kraken, Binance, Coinbase and Crypto.com WebSocket suites, and Execute.BlocksUntilResponse
 // reads it from a second thread, so what it promises about threads is itself tested. Nothing here sleeps: every wait is
@@ -20,6 +21,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <future>
 #include <string>
 #include <thread>
@@ -27,24 +29,26 @@
 
 TEST(MockWsConnection, SentReturnsTheMessagesInOrderAsACopy) {
     MockWsConnection conn;
-    conn.send("a");
-    conn.send("b");
-    conn.send("c");
+    conn.fire_open();
+    EXPECT_TRUE(conn.send("a", 1));
+    EXPECT_TRUE(conn.send("b", 1));
+    EXPECT_TRUE(conn.send("c", 1));
 
     // Binding a reference to the returned temporary keeps that copy alive. Were sent() to return a reference to the log
     // itself, this would follow the log, and the size below would be 4.
     const auto& snapshot = conn.sent();
     EXPECT_EQ(snapshot, (std::vector<std::string>{"a", "b", "c"}));
 
-    conn.send("d");
+    EXPECT_TRUE(conn.send("d", 1));
     EXPECT_EQ(snapshot.size(), 3u) << "a copy taken earlier must not follow the log";
     EXPECT_EQ(conn.sent().size(), 4u);
 }
 
 TEST(MockWsConnection, WaitForSentReturnsAtOnceWhenAlreadySatisfied) {
     MockWsConnection conn;
-    conn.send("a");
-    conn.send("b");
+    conn.fire_open();
+    EXPECT_TRUE(conn.send("a", 1));
+    EXPECT_TRUE(conn.send("b", 1));
 
     EXPECT_TRUE(conn.wait_for_sent(2));
     EXPECT_TRUE(conn.wait_for_sent(1));
@@ -57,6 +61,7 @@ TEST(MockWsConnection, WaitForSentWakesWhenAnotherThreadSends) {
     // that, which makes that order the usual one. A correct mock passes every round in either order.
     for (int round = 0; round < 50; ++round) {
         MockWsConnection conn;
+        conn.fire_open();
         std::promise<void> about_to_wait;
         const std::future<void> heard = about_to_wait.get_future();
         bool woke = false;
@@ -66,7 +71,7 @@ TEST(MockWsConnection, WaitForSentWakesWhenAnotherThreadSends) {
             woke = conn.wait_for_sent(1);
         });
         heard.wait();
-        conn.send("x");
+        EXPECT_TRUE(conn.send("x", 1));
         waiter.join();
 
         EXPECT_TRUE(woke) << "round " << round;
@@ -93,7 +98,8 @@ TEST(MockWsConnection, ReleaseWaitersWakesWithFalse) {
 
     // A waiter that comes after the release does not block either: true if its count was already reached, false if not.
     MockWsConnection conn;
-    conn.send("a");
+    conn.fire_open();
+    EXPECT_TRUE(conn.send("a", 1));
     conn.release_waiters();
     EXPECT_TRUE(conn.wait_for_sent(1));
     EXPECT_FALSE(conn.wait_for_sent(2));
@@ -103,13 +109,14 @@ TEST(MockWsConnection, ConcurrentSendsLoseNothingAndKeepEachThreadsOrder) {
     constexpr int threads = 4;
     constexpr int per_thread = 100;
     MockWsConnection conn;
+    conn.fire_open();
 
     std::vector<std::thread> senders;
     senders.reserve(static_cast<std::size_t>(threads));
     for (int t = 0; t < threads; ++t) {
         senders.emplace_back([&conn, t] {
             for (int k = 0; k < per_thread; ++k) {
-                conn.send(std::to_string(t) + ":" + std::to_string(k));
+                EXPECT_TRUE(conn.send(std::to_string(t) + ":" + std::to_string(k), 1));
             }
         });
     }
@@ -132,4 +139,46 @@ TEST(MockWsConnection, ConcurrentSendsLoseNothingAndKeepEachThreadsOrder) {
     for (int t = 0; t < threads; ++t) {
         EXPECT_EQ(next[static_cast<std::size_t>(t)], per_thread) << "thread " << t;
     }
+}
+
+// Connections are numbered as IWsConnection says: 0 before the first opens, then 1, 2, and so on, the last open one's after a
+// close. A frame that names the open connection is sent; any other is refused, and recorded as refused.
+TEST(MockWsConnection, SendRefusesAFrameForAConnectionThatIsNotOpen) {
+    MockWsConnection conn;
+    EXPECT_EQ(conn.connection(), 0u);
+    EXPECT_FALSE(conn.send("before any open", 0));
+    conn.fire_open();
+    EXPECT_EQ(conn.connection(), 1u);
+    EXPECT_TRUE(conn.send("first", 1));
+    EXPECT_FALSE(conn.send("for a connection not yet open", 2));
+    conn.fire_close();
+    EXPECT_EQ(conn.connection(), 1u);
+    EXPECT_FALSE(conn.send("after the close", 1));
+    conn.fire_open();
+    EXPECT_EQ(conn.connection(), 2u);
+    EXPECT_FALSE(conn.send("for the connection that closed", 1));
+    EXPECT_TRUE(conn.send("second", 2));
+
+    EXPECT_EQ(conn.sent(), (std::vector<std::string>{"first", "second"}));
+    EXPECT_EQ(conn.refused(), (std::vector<std::string>{"before any open", "for a connection not yet open", "after the close",
+                                                        "for the connection that closed"}));
+}
+
+// open_next() opens the next connection before its open callback runs, as ixwebsocket does; a frame for it is sent at once,
+// and the callback, which run_open_callback() runs, reads the connection's number.
+TEST(MockWsConnection, OpenNextNumbersTheConnectionBeforeItsCallbackRuns) {
+    MockWsConnection conn;
+    std::uint64_t    read_in_callback = 0;
+    bool             called           = false;
+    conn.set_on_open([&conn, &read_in_callback, &called] {
+        called           = true;
+        read_in_callback = conn.connection();
+    });
+    conn.open_next();
+    EXPECT_FALSE(called);
+    EXPECT_EQ(conn.connection(), 1u);
+    EXPECT_TRUE(conn.send("before the callback", 1));
+    conn.run_open_callback();
+    EXPECT_TRUE(called);
+    EXPECT_EQ(read_in_callback, 1u);
 }

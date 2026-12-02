@@ -320,7 +320,8 @@ pattern from (and a commit for the non-obvious ones). `<name>` is your slug.
   JSON back. See `test_binance_client.cpp` (`8b63fa9`).
 - **WS**: drive `MockWsConnection` (`tests/unit/mock_ws_connection.hpp`, shared):
   `fire_open()`, inspect `sent()` (a copy of the outbound messages, taken under a lock), `inject_message(raw)`, `fire_close()`.
-  See `test_binance_ws_client.cpp` (`b833587`, `d9592c7`).
+  Like a real transport, it refuses a frame for a connection that is not open (`refused()` lists them), so a test that sends
+  on it directly calls `fire_open()` first. See `test_binance_ws_client.cpp` (`b833587`, `d9592c7`).
 - **Signing**: if no official signature vector exists, recompute the expectation
   with the same primitives and pin the *construction* (the `test_binance_client`
   precedent) — and say so in a comment.
@@ -346,6 +347,10 @@ These apply to every adapter and are easy to miss:
 - **All WS tests use `MockWsConnection`** — no sockets, no sleeps. Drive timing
   with synchronous step injection (a real wall-clock wait is acceptable *only*
   in a live CLI example, never a test).
+- **A connection decorator forwards all of `IWsConnection`**, as `HeartbeatResponder`
+  does, `connection()` and `send(msg, connection)` included; a frame of its own (a
+  heartbeat's answer) names the connection that `connection()` gives in the message
+  callback.
 - **Both CLI examples build when the flag is `ON` and vanish when it is `OFF`.**
 - **`ctest --output-on-failure` is green before any checklist item is "done".**
 - **Don't touch `exchange_common` or the other adapters.** A new exchange is

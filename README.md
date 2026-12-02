@@ -818,6 +818,15 @@ auto sub_fut = client->subscribe_async(sub, callback);  // a std::future of the 
 auto [ack, handle] = sub_fut.get();
 ```
 
+### WebSocket — the transport
+
+`exchange::ws::IxWsConnection` (`exchange/common/ix_ws_connection.hpp`) is the transport over ixwebsocket. When a connection
+closes, it opens the next of its own accord, with ixwebsocket's retry policy, each with an `ix::WebSocket` of its own, so that
+nothing written for one connection goes out on the next. A transport of your own implements `exchange::ws::IWsConnection`
+(`exchange/common/ws.hpp`, whose comments give the contract): it numbers its connections (`connection()`), and
+`send(msg, connection)` sends a frame on the connection it names, or returns `false` having sent nothing once that connection
+is no longer open.
+
 ### WebSocket — subscription channels
 
 | Channel | Request type | Push message | Auth required |

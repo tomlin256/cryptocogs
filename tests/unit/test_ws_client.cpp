@@ -1174,7 +1174,7 @@ std::string probe_push(const std::string_view route = "probe") { return json{{"r
 // A transport whose send throws, having sent nothing.
 class ThrowingSendConnection : public MockWsConnection {
 public:
-    void send(const std::string&) override { throw std::runtime_error("send failed"); }
+    bool send(const std::string&, std::uint64_t) override { throw std::runtime_error("send failed"); }
 };
 
 }  // namespace
@@ -1309,11 +1309,13 @@ namespace {
 // A transport that answers each request inside its send, so that the answer has arrived before the client starts to wait.
 class AnswerInSendConnection : public MockWsConnection {
 public:
-    void send(const std::string& msg) override {
-        MockWsConnection::send(msg);
+    bool send(const std::string& msg, const std::uint64_t connection) override {
+        if (!MockWsConnection::send(msg, connection))
+            return false;
         const json frame = json::parse(msg);
         if (frame.contains("id"))
             inject_message(answer_to(frame.at("id").get<int64_t>()));
+        return true;
     }
 };
 
@@ -1490,10 +1492,11 @@ class CloseInSendConnection : public MockWsConnection {
 public:
     explicit CloseInSendConnection(const int close_on) : close_on_(close_on) {}
 
-    void send(const std::string& msg) override {
-        MockWsConnection::send(msg);
+    bool send(const std::string& msg, const std::uint64_t connection) override {
+        const bool sent = MockWsConnection::send(msg, connection);
         if (++calls_ == close_on_)
             fire_close("closed in send");
+        return sent;
     }
 
 private:
@@ -1506,9 +1509,10 @@ private:
 // (hold_transport_lock) while it reports the close stands for that thread.
 class LockInSendConnection : public MockWsConnection {
 public:
-    void send(const std::string& msg) override {
-        MockWsConnection::send(msg);
+    bool send(const std::string& msg, const std::uint64_t connection) override {
+        const bool                        sent = MockWsConnection::send(msg, connection);
         const std::lock_guard<std::mutex> lock(transport_mu_);
+        return sent;
     }
 
     std::unique_lock<std::mutex> hold_transport_lock() { return std::unique_lock<std::mutex>(transport_mu_); }
@@ -1877,10 +1881,10 @@ struct SubscribeOnDestruction {
 // A transport whose send of an unsubscribe frame throws, having sent nothing; every other send goes through.
 class UnsubscribeThatThrowsConnection : public MockWsConnection {
 public:
-    void send(const std::string& msg) override {
+    bool send(const std::string& msg, const std::uint64_t connection) override {
         if (json::parse(msg).contains("unsubscribe"))
             throw std::runtime_error("write refused");
-        MockWsConnection::send(msg);
+        return MockWsConnection::send(msg, connection);
     }
 };
 
@@ -2063,10 +2067,10 @@ class NthSendThrowsConnection : public MockWsConnection {
 public:
     explicit NthSendThrowsConnection(const int throw_on) : throw_on_(throw_on) {}
 
-    void send(const std::string& msg) override {
+    bool send(const std::string& msg, const std::uint64_t connection) override {
         if (++calls_ == throw_on_)
             throw std::runtime_error("write refused");
-        MockWsConnection::send(msg);
+        return MockWsConnection::send(msg, connection);
     }
 
 private:
@@ -2175,4 +2179,156 @@ TEST(FlushOfTheQueue, UnsubscribeThatThrowsIsReported) {
     EXPECT_EQ(id_of(sent[1]), *req.seen_id);
     ASSERT_EQ(eh->connection_errors.size(), 1u);
     EXPECT_EQ(eh->connection_errors[0], "send failed: write refused");
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A frame for a connection that has closed: each frame names the connection
+// that the last open flushed (IWsConnection::send), so the frame of a request
+// that a close has settled is not sent on the connection that the transport
+// opens next, even when that connection is open before the frame reaches the
+// transport. A frame queued while the connection is closed goes out on the
+// connection that opens.
+// ─────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// A transport that, inside its send number `reopen_on` (counted from 1) and before the frame reaches its check, reports a
+// close, opens the next connection and runs that connection's open callback on a thread of its own: ixwebsocket's order when
+// a send meets a connection that has dropped and it reconnects of its own accord, with the sending thread held up for as long
+// as the reconnect takes. The open callback waits for the send that is still under way; join_reopen() waits for it.
+class ReopenInSendConnection : public MockWsConnection {
+public:
+    explicit ReopenInSendConnection(const int reopen_on) : reopen_on_(reopen_on) {}
+    ReopenInSendConnection(const ReopenInSendConnection&)            = delete;
+    ReopenInSendConnection& operator=(const ReopenInSendConnection&) = delete;
+    ReopenInSendConnection(ReopenInSendConnection&&)                 = delete;
+    ReopenInSendConnection& operator=(ReopenInSendConnection&&)      = delete;
+    ~ReopenInSendConnection() override { join_reopen(); }
+
+    bool send(const std::string& msg, const std::uint64_t connection) override {
+        if (++calls_ == reopen_on_) {
+            fire_close("closed in send");
+            open_next();
+            reopen_ = std::thread([this] { run_open_callback(); });
+        }
+        return MockWsConnection::send(msg, connection);
+    }
+
+    void join_reopen() {
+        if (reopen_.joinable())
+            reopen_.join();
+    }
+
+private:
+    const int        reopen_on_;
+    std::atomic<int> calls_{0};
+    std::thread      reopen_;
+};
+
+// A transport whose next connection(), once reopen_when_asked() has armed it, first reports a close and opens the next
+// connection, as if both had happened in the instant before the number was read: a client that read the number when it sends,
+// after it has decided to send, would name the new connection.
+class ReopenWhenAskedConnection : public MockWsConnection {
+public:
+    void reopen_when_asked() {
+        reopen_ = [this] {
+            fire_close("closed as the number was read");
+            open_next();
+        };
+    }
+
+    std::uint64_t connection() const override {
+        if (const auto reopen = std::exchange(reopen_, nullptr))
+            reopen();
+        return MockWsConnection::connection();
+    }
+
+private:
+    // mutable: connection() is const in IWsConnection, and its one side effect here is to run the armed reopen, once.
+    mutable std::function<void()> reopen_;
+};
+
+}  // namespace
+
+// The frame of a request whose send reaches the transport after a close and the next open names the connection that closed:
+// the transport refuses it, and it is sent on neither. That close has settled the request with "connection closed", and the
+// error handler is told nothing. The next connection's open sends nothing of it, and a request made after the open is sent on
+// the next connection.
+TEST(FrameForAClosedConnection, IsNotSentOnTheNextConnection) {
+    auto conn   = std::make_shared<ReopenInSendConnection>(1);
+    auto eh     = std::make_shared<RecordingErrorHandler>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier, eh);
+    conn->fire_open();
+
+    const ProbeRequest stale;
+    auto fut = client->execute_async(stale);                 // its send meets the close and the next open
+    conn->join_reopen();                                      // connection 2's open, which waited for that send, has run
+    ASSERT_EQ(fut.wait_for(0s), std::future_status::ready);
+    EXPECT_EQ(fut.get().error.value_or(""), "connection closed");
+    EXPECT_TRUE(conn->sent().empty());
+    const auto refused = conn->refused();
+    ASSERT_EQ(refused.size(), 1u);
+    EXPECT_EQ(id_of(refused[0]), *stale.seen_id);
+    EXPECT_TRUE(eh->connection_errors.empty());
+
+    const ProbeRequest next;
+    std::ignore = client->execute_async(next);
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 1u);
+    EXPECT_EQ(id_of(sent[0]), *next.seen_id);
+}
+
+// A request that the disconnect callback of that close makes is queued, and the next connection's open sends it there: the
+// open reads the number of the connection that has opened, and its flush names that connection.
+TEST(FrameForAClosedConnection, QueuedFrameIsSentOnTheConnectionThatOpens) {
+    auto conn   = std::make_shared<ReopenInSendConnection>(1);
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    // Not const: the callback captures it by copy, and a const capture would make the closure's implicit move constructor
+    // copy it, which can throw (bugprone-exception-escape).
+    ProbeRequest from_callback;
+    client->set_on_disconnect([&client, from_callback](const std::string&) {
+        std::ignore = client->execute_async(from_callback);
+    });
+    std::ignore = client->execute_async(ProbeRequest{});      // its send meets the close and the next open
+    conn->join_reopen();
+
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 1u);
+    EXPECT_EQ(id_of(sent[0]), *from_callback.seen_id);
+    EXPECT_EQ(conn->refused().size(), 1u);
+}
+
+// The client reads the connection's number at the open, never when it sends: armed after the open, a transport whose number
+// changes as it is read is not asked, and the request's frame goes out on the connection that the open named. Were the
+// number read at the send, after the decision to send, the frame of a request that the close has just settled would name the
+// next connection, and go out there.
+TEST(FrameForAClosedConnection, NamesTheConnectionThatTheOpenRead) {
+    auto conn   = std::make_shared<ReopenWhenAskedConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+    conn->reopen_when_asked();
+
+    const ProbeRequest req;
+    auto fut = client->execute_async(req);
+    EXPECT_EQ(fut.wait_for(0s), std::future_status::timeout);  // no close: it waits for its answer
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 1u);
+    EXPECT_EQ(id_of(sent[0]), *req.seen_id);
+    EXPECT_EQ(conn->connection(), 2u);                        // armed until now: this read ran the reopen
+}
+
+// A client made on a connection that is already open sends on that connection: init() reads its number, as an open would.
+TEST(FrameForAClosedConnection, ClientMadeOnAnOpenConnectionSendsOnIt) {
+    auto conn = std::make_shared<MockWsConnection>();
+    conn->connect();
+    conn->fire_open();                                        // connection 1, before any client is there to hear it
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+
+    const ProbeRequest req;
+    std::ignore     = client->execute_async(req);
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 1u);
+    EXPECT_EQ(id_of(sent[0]), *req.seen_id);
 }

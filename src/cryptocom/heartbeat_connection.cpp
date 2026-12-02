@@ -11,6 +11,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cstdint>
+#include <tuple>
 #include <utility>
 
 namespace exchange::cryptocom::ws {
@@ -52,8 +54,10 @@ void HeartbeatResponder::Relay::on_message(const std::string& raw) const {
         json reply;
         reply["id"]     = j.contains("id") ? j.at("id") : json(nullptr);
         reply["method"] = "public/respond-heartbeat";
+        // On the connection that connection() names while this callback runs (the header says which that is). One that has
+        // closed refuses the answer, which is all a heartbeat of a closed connection needs.
         if (const auto conn = inner.lock())
-            conn->send(reply.dump());
+            std::ignore = conn->send(reply.dump(), conn->connection());
         return;
     }
     if (forward)
@@ -64,10 +68,14 @@ HeartbeatResponder::HeartbeatResponder(std::shared_ptr<IWsConnection> inner)
     : inner_(std::move(inner))
 {}
 
-void HeartbeatResponder::connect()              { inner_->connect(); }
-void HeartbeatResponder::disconnect()           { inner_->disconnect(); }
-bool HeartbeatResponder::is_connected() const   { return inner_->is_connected(); }
-void HeartbeatResponder::send(const std::string& msg) { inner_->send(msg); }
+void HeartbeatResponder::connect()                  { inner_->connect(); }
+void HeartbeatResponder::disconnect()               { inner_->disconnect(); }
+bool HeartbeatResponder::is_connected() const       { return inner_->is_connected(); }
+std::uint64_t HeartbeatResponder::connection() const { return inner_->connection(); }
+
+bool HeartbeatResponder::send(const std::string& msg, const std::uint64_t connection) {
+    return inner_->send(msg, connection);
+}
 
 void HeartbeatResponder::set_on_message(MessageCb cb) {
     const auto relay = std::make_shared<const Relay>(Relay{inner_, std::move(cb)});

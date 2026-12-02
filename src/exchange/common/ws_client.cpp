@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -38,8 +39,13 @@ void ExchangeWsClient::init() {
     if (!error_handler_)
         error_handler_ = std::make_shared<RateLimitedWsErrorHandler>();
 
-    if (conn_->is_connected())
+    // A connection that is already open has had its open callback before this client could see it: its frames name it from
+    // here on, as a flush would have made them.
+    if (conn_->is_connected()) {
+        const std::lock_guard<std::mutex> lk(send_mu_);
+        connection_ = conn_->connection();
         connected_.store(true);
+    }
 
     auto weak_self = std::weak_ptr<ExchangeWsClient>(shared_from_this());
 
@@ -69,21 +75,29 @@ void ExchangeWsClient::cancel_subscription(const std::string& route_key,
     // Destroyed when this function ends, after enqueue_or_send and with no lock held: what the subscription's callback
     // captured is the caller's, and its destructor may use this client.
     SubscriptionMap::node_type cancelled;
+    // The count of closes as the cancel begins: when a close comes before the unsubscribe frame is sent or queued, it is
+    // neither, since the subscription ended with that connection.
+    const std::uint64_t closes_seen = closes_.load();
     {
         const std::lock_guard<std::mutex> lk(subs_mu_);
         cancelled = subscriptions_.extract(route_key);
     }
-    enqueue_or_send(unsub_json, std::nullopt);
+    enqueue_or_send(unsub_json, std::nullopt, closes_seen);
 }
 
 void ExchangeWsClient::register_and_send(const int64_t id, PendingRequest request, const std::string& frame) {
     const std::string key = pending_key(id);
+    // Read in the hold of pending_mu_ that registers the request: a close moves the count in the hold that takes the
+    // requests out, so the count has moved exactly when a close has come since the registration, and that close took the
+    // request out if it was still waiting.
+    std::uint64_t closes_seen = 0;
     {
         const std::lock_guard<std::mutex> lk(pending_mu_);
         pending_.insert_or_assign(key, std::move(request));
+        closes_seen = closes_.load();
     }
     try {
-        enqueue_or_send(frame, key);
+        enqueue_or_send(frame, key, closes_seen);
     } catch (...) {
         const std::lock_guard<std::mutex> lk(pending_mu_);
         pending_.erase(key);
@@ -122,11 +136,19 @@ void ExchangeWsClient::fail_request(const PendingRequest& request, const std::st
     }
 }
 
-void ExchangeWsClient::enqueue_or_send(const std::string& frame, const std::optional<std::string_view> key) {
+void ExchangeWsClient::enqueue_or_send(const std::string& frame, const std::optional<std::string_view> key,
+                                       const std::uint64_t closes_seen) {
     // Queues frame. The caller holds queue_mu_ and has read connected_ false where no flush can set it before the frame
     // is queued: under queue_mu_, under which the flush sets it and takes the backlog, or under send_mu_, which the
     // flush takes first. So the next flush sends the frame.
     const auto queue = [&] { send_queue_.push_back({frame, key ? std::optional<std::string>(*key) : std::nullopt}); };
+
+    // True once a close has come since the frame was decided (closes_seen is the count then): the frame is of a
+    // connection that has closed, and goes out on no other, sent or queued. That close has settled the frame's request if
+    // it was still waiting, and an unsubscribe's subscription ended with that connection. The close moves the count before
+    // it clears connected_, so a read here that comes after a read of connected_ cleared by that close finds the count
+    // moved.
+    const auto of_a_closed_connection = [&] { return closes_.load() != closes_seen; };
 
     // A closed connection queues the frame under queue_mu_ alone, so that a request made from the close callback never
     // waits for a send: the transport may run that callback inside a send, or while a send waits for a lock that the
@@ -134,23 +156,30 @@ void ExchangeWsClient::enqueue_or_send(const std::string& frame, const std::opti
     if (!connected_.load()) {
         const std::lock_guard<std::mutex> lk(queue_mu_);
         if (!connected_.load()) {
-            queue();
+            if (!of_a_closed_connection())
+                queue();
             return;
         }
     }
     // Otherwise the decision and the send are one hold of send_mu_. After init(), only the flush sets connected_, under
     // send_mu_ (the close only clears it), so no flush comes between them, and a false read here stays false while
-    // send_mu_ is held. A close may come between them, and that close has settled the frame's request, which was
-    // registered before connected_ was read. The frame then goes where the transport sends it: nowhere while the
-    // connection is closed, or on a new connection that the transport has opened of its own accord before this client's
-    // flush runs.
+    // send_mu_ is held.
     const std::lock_guard<std::mutex> lk(send_mu_);
     if (!connected_.load()) {
         const std::lock_guard<std::mutex> q(queue_mu_);
-        queue();
+        if (!of_a_closed_connection())
+            queue();
         return;
     }
-    conn_->send(frame);
+    // A close may have come, and the next connection opened and flushed, since connected_ was first read above: the
+    // count has then moved, and connection_ names the next connection, so the frame is not sent. When the count has not
+    // moved, no close has come since the frame was decided, and no open comes while send_mu_ is held, so connection_
+    // names the connection that was open when the frame was decided, or the first to open after, as for a queued frame.
+    // A close that comes after this point leaves connection_ naming the closed connection, and the transport then sends
+    // the frame nowhere.
+    if (of_a_closed_connection())
+        return;
+    std::ignore = conn_->send(frame, connection_);
 }
 
 void ExchangeWsClient::on_open_handler() {
@@ -181,6 +210,9 @@ void ExchangeWsClient::on_open_handler() {
         // enqueue_or_send that sees connected_ set waits for it, and sends after
         // the backlog.
         const std::lock_guard<std::mutex> lk(send_mu_);
+        // The connection that has opened: this open callback reads its number
+        // (IWsConnection::connection), and every frame names it until the next.
+        connection_ = conn_->connection();
         // Every frame leaves the queue before the first is sent. A frame queued
         // from here on, by a request made from a close that the transport runs
         // inside one of these sends, waits for the next open.
@@ -194,9 +226,11 @@ void ExchangeWsClient::on_open_handler() {
             // A request that a close has failed, or that execute or subscribe has given up, is not sent.
             if (queued.key && !waiting(*queued.key))
                 continue;
-            // A send that throws has sent nothing (IWsConnection::send), so its request will get no answer.
+            // A send that throws has sent nothing (IWsConnection::send), so its request will get no answer. One that the
+            // transport refuses has sent nothing either: the connection has closed during the flush, and its close settles
+            // the request.
             try {
-                conn_->send(queued.frame);
+                std::ignore = conn_->send(queued.frame, connection_);
             } catch (const std::exception& e) {
                 unsent.push_back({std::string("send failed: ").append(e.what()), take(queued.key)});
             } catch (...) {
@@ -213,13 +247,19 @@ void ExchangeWsClient::on_open_handler() {
 }
 
 void ExchangeWsClient::on_close_handler(std::string reason) {
-    // Cleared first, so that a request made from here on, by a released callback's destructor or by the disconnect
-    // callback, is queued under queue_mu_ alone and never waits for send_mu_: a transport may run this inside a send,
-    // which holds send_mu_, or while a send that holds it waits for a lock that the transport holds around this.
-    connected_.store(false);
+    // One hold of pending_mu_, before anything else, moves the count of closes, clears connected_ and takes every request
+    // out. Registration reads the count under the same lock, so a request's count has moved exactly when a close has come
+    // since it was registered, and that close has settled it if nothing else had. The count moves before connected_ is
+    // cleared, so a sender that reads connected_ as this close left it reads the moved count, and a frame decided before
+    // this close is not queued for the next open. connected_ is cleared before anything runs that may make a request, a
+    // released callback's destructor or the disconnect callback, so that such a request is queued under queue_mu_ alone
+    // and never waits for send_mu_: a transport may run this inside a send, which holds send_mu_, or while a send that
+    // holds it waits for a lock that the transport holds around this.
     PendingMap settled;
     {
         const std::lock_guard<std::mutex> lk(pending_mu_);
+        closes_.fetch_add(1);
+        connected_.store(false);
         settled.swap(pending_);
     }
     for (const auto& entry : settled)

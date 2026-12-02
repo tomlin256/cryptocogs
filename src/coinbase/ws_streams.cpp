@@ -15,6 +15,7 @@
 #include <list>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -302,8 +303,9 @@ void CoinbaseStreamClient::on_open_handler() {
         connected_.store(true);
         queued.swap(send_queue_);
     }
+    // On the connection that has opened, as enqueue_or_send() names it.
     for (const auto& m : queued)
-        conn_->send(m);
+        std::ignore = conn_->send(m, conn_->connection());
 }
 
 void CoinbaseStreamClient::enqueue_or_send(const std::string& payload) {
@@ -314,7 +316,12 @@ void CoinbaseStreamClient::enqueue_or_send(const std::string& payload) {
             return;
         }
     }
-    conn_->send(payload);
+    // Names the connection that is open as the frame is sent, whose number is read here: this client's callbacks and handles
+    // outlive a reconnect, and its subscriptions are optimistic, so a subscribe decided while one connection was open is better
+    // made on the next than nowhere. A frame sent as that connection fails (the transport refuses it, or writes it into the
+    // dying connection and returns false) is lost, as any frame written into a failing connection is, and is not carried to
+    // the next one. That connection's subscriptions end with it; nothing here makes them again.
+    std::ignore = conn_->send(payload, conn_->connection());
 }
 
 void CoinbaseStreamClient::on_raw_message(const std::string& raw) {

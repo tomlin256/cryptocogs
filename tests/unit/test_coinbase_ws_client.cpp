@@ -338,11 +338,9 @@ public:
         during_send_ = std::move(during_send);
     }
 
-    void send(const std::string& msg) override {
-        if (!fail_next_) {
-            MockWsConnection::send(msg);
-            return;
-        }
+    bool send(const std::string& msg, const std::uint64_t connection) override {
+        if (!fail_next_)
+            return MockWsConnection::send(msg, connection);
         fail_next_             = false;
         const auto during_send = std::exchange(during_send_, nullptr);
         if (during_send)
@@ -771,7 +769,7 @@ public:
         gate_cv_.notify_all();
     }
 
-    void send(const std::string& msg) override {
+    bool send(const std::string& msg, const std::uint64_t connection) override {
         Gate outcome = Gate::Send;
         {
             std::unique_lock<std::mutex> lock(gate_mu_);
@@ -784,7 +782,7 @@ public:
         }
         if (outcome == Gate::Throw)
             throw std::runtime_error("send failed");
-        MockWsConnection::send(msg);
+        return MockWsConnection::send(msg, connection);
     }
 
 private:
@@ -965,4 +963,60 @@ TEST(CoinbaseWsClient, CallbackKeepsItsStateFromFrameToFrame) {
     conn->inject_message(last_match.dump());
     conn->inject_message(std::string(wf::MATCH_JSON));
     EXPECT_EQ(counts, (std::vector<int>{1, 2, 3}));
+}
+
+// ── The connection a frame goes out on ────────────────────────────────────────
+
+namespace {
+
+// A transport whose next connection(), once reopen_when_asked() has armed it, first reports a close and opens the next
+// connection, as if both had happened in the instant between the client's decision to send and its send. It records the
+// connection that each frame it sent named.
+class ReopenWhenAskedConnection : public MockWsConnection {
+public:
+    void reopen_when_asked() {
+        reopen_ = [this] {
+            fire_close("closed as the number was read");
+            open_next();
+        };
+    }
+
+    std::uint64_t connection() const override {
+        if (const auto reopen = std::exchange(reopen_, nullptr))
+            reopen();
+        return MockWsConnection::connection();
+    }
+
+    bool send(const std::string& msg, const std::uint64_t connection) override {
+        const bool sent = MockWsConnection::send(msg, connection);
+        if (sent)
+            named_.push_back(connection);
+        return sent;
+    }
+
+    const std::vector<std::uint64_t>& named() const { return named_; }
+
+private:
+    // mutable: connection() is const in IWsConnection, and its one side effect here is to run the armed reopen, once.
+    mutable std::function<void()> reopen_;
+    std::vector<std::uint64_t>    named_;
+};
+
+} // namespace
+
+// A subscribe decided while connection 1 is open, and sent once the next connection has opened, goes out on that next one:
+// the client reads the number at the send. Its subscriptions are optimistic and its handles outlive a reconnect, so the frame
+// is better made there than nowhere.
+TEST(CoinbaseWsClient, FrameGoesOutOnTheConnectionOpenAtTheSend) {
+    auto conn   = std::make_shared<ReopenWhenAskedConnection>();
+    auto client = make_coinbase_stream_client(conn);
+    conn->fire_open();
+    conn->reopen_when_asked();
+
+    const auto handle = client->subscribe_ticker({"BTC-USD"}, [](const CoinbaseTickerEvent&) {});
+    EXPECT_TRUE(handle.is_active());
+    ASSERT_EQ(conn->sent().size(), 1u);
+    EXPECT_EQ(json::parse(conn->sent()[0]).at("type"), "subscribe");
+    EXPECT_EQ(conn->named(), std::vector<std::uint64_t>{2});
+    EXPECT_TRUE(conn->refused().empty());
 }

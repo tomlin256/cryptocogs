@@ -72,15 +72,16 @@ public:
     // When the connection closes before the answer arrives, the request is
     // settled at once with ok=false and "connection closed", and an answer that
     // arrives later reaches no handler. The venue may still act on a request
-    // whose frame had been sent, or was being sent: a transport that opens a new
-    // connection of its own accord before that frame goes out sends it there,
-    // where its answer reaches no handler. A request made while the connection is
-    // closed is queued, and its frame is sent when the connection opens, unless
-    // the request has been settled or given up by then. When that send throws,
-    // the venue never received the frame: the request is settled with ok=false
-    // and "send failed: " followed by the exception's text, the error handler's
-    // on_connection_error is told the same, and the frames queued after it are
-    // still sent.
+    // whose frame had been sent, or was being sent, on the connection that
+    // closed. A request's frame goes out only on the connection that was open
+    // when the request was made, never on a later one (IWsConnection::send),
+    // and not at all once a close has settled the request. A request made
+    // while the connection is closed is queued, and its frame is sent on the
+    // connection that opens next, unless the request has been settled or given
+    // up by then. When that send throws, the venue never received the frame:
+    // the request is settled with ok=false and "send failed: " followed by the
+    // exception's text, the error handler's on_connection_error is told the
+    // same, and the frames queued after it are still sent.
 
     template<typename Req>
     std::future<WsResponse<typename Req::response_type>>
@@ -117,11 +118,9 @@ public:
     // method call (see execute): with ok=false, "connection closed" or "send
     // failed: ...", and an inactive handle; the callback is released with what
     // it captured and never called. After a close the venue may still make a
-    // subscription whose frame had been sent, which ends with that connection,
-    // or was being sent, which a transport that opens a new connection of its
-    // own accord before the frame goes out sends there: nothing here
-    // unsubscribes that one, so it lasts until that connection closes, and its
-    // pushes reach whichever callback holds its route key, if any.
+    // subscription whose frame had been sent, or was being sent, on the
+    // connection that closed; it ends with that connection, since no frame goes
+    // out on a later connection than the one it was sent on.
 
     template<typename Req>
     std::future<std::pair<WsResponse<typename Req::response_type>, SubscriptionHandle>>
@@ -149,7 +148,10 @@ public:
     // out of the subscriptions, sends the unsubscribe frame or queues it until
     // the connection opens, and then destroys the callback, also when the send
     // throws, with no lock of this client held: what it captured is the
-    // caller's, and its destructor may use this client.
+    // caller's, and its destructor may use this client. A cancel() made while
+    // a connection is open sends its frame on that connection only: when the
+    // connection closes first, the frame is neither sent nor queued, since the
+    // subscription ended with it.
     void cancel_subscription(const std::string& route_key,
                              const std::string& unsub_json);
 
@@ -198,6 +200,21 @@ private:
     std::mutex               send_mu_;
     std::mutex               queue_mu_;
     std::vector<QueuedFrame> send_queue_;
+
+    // The number of the connection that the last flush opened (or that init()
+    // found open), which every send names, so that the transport refuses a
+    // frame once that connection has closed. Guarded by send_mu_. It is read
+    // from the transport only at the open, never at a send: a send that read it
+    // there could take the number of a connection that has opened since its
+    // frame was decided.
+    std::uint64_t connection_{0};
+
+    // The closes so far. The close moves it under pending_mu_, in the hold in
+    // which it clears connected_ and takes the requests out; a request reads it
+    // under pending_mu_ as it is registered, and a cancel() as it begins. A
+    // frame whose count has moved since it was decided is of a connection that
+    // has closed, and goes out on no other (enqueue_or_send).
+    std::atomic<std::uint64_t> closes_{0};
 
     // The requests that wait for their answers, keyed by string correlation id.
     // Kraken stringifies its int64_t req_id; Binance uses its id string directly.
@@ -260,30 +277,41 @@ private:
     // A throw from the handler is reported to the error handler.
     void fail_request(const PendingRequest& request, std::string_view error);
 
-    // Sends frame when the connection is open, and queues it with key otherwise.
-    // When connected_ reads false it decides under queue_mu_ alone, so that it
-    // never waits for a send. Otherwise it decides and sends under one hold of
-    // send_mu_, so that no flush comes between the two.
-    void enqueue_or_send(const std::string& frame, std::optional<std::string_view> key);
+    // Sends frame on connection_ when the connection is open, and queues it with
+    // key otherwise. When connected_ reads false it decides under queue_mu_
+    // alone, so that it never waits for a send. Otherwise it decides and sends
+    // under one hold of send_mu_, so that no flush comes between the two. A
+    // frame is neither sent nor queued once closes_ has moved from closes_seen,
+    // the count when it was decided: a close has come since, which ended the
+    // connection that the frame was for, and connection_ may name one opened
+    // since. So a frame decided while a connection was open goes out on it or
+    // on none, and one decided while none was is queued for the next open. A
+    // frame that the transport refuses, because connection_ has closed since,
+    // is sent nowhere; that close settles its request.
+    void enqueue_or_send(const std::string& frame, std::optional<std::string_view> key, std::uint64_t closes_seen);
 
     // Runs when the connection opens. Under send_mu_, so that no request
-    // overtakes the backlog, it sets connected_ and takes the queued frames off
-    // the queue, both under queue_mu_, and then sends them in order with
-    // queue_mu_ released; none is sent twice. A frame whose request is no
-    // longer in pending_ is dropped. A frame whose send throws has not been
-    // sent: its request is taken out of pending_, and the flush goes on. Once
-    // send_mu_ is released, each such request fails with "send failed: ..."
-    // and the error handler is told; an unsubscribe frame's failure is only
-    // told. A throw from a send does not escape.
+    // overtakes the backlog, it reads the number of the connection that has
+    // opened into connection_; then it sets connected_ and takes the queued
+    // frames off the queue, both under queue_mu_, and sends them in order on
+    // that connection with queue_mu_ released; none is sent twice. A frame
+    // whose request is no longer in pending_ is dropped. A frame whose send
+    // throws has not been sent: its request is taken out of pending_, and the
+    // flush goes on. Once send_mu_ is released, each such request fails with
+    // "send failed: ..." and the error handler is told; an unsubscribe frame's
+    // failure is only told. A throw from a send does not escape. A frame that
+    // the transport refuses, because the connection has closed during the
+    // flush, is sent nowhere; that close settles its request.
     void on_open_handler();
 
-    // Runs when the connection closes. It clears connected_ first, so that a
-    // request made from here on, by a released callback's destructor or by
-    // the disconnect callback, is queued under queue_mu_ alone. Then it takes
-    // every request out of pending_, fails it with "connection closed" and
-    // destroys it, after releasing pending_mu_, and runs the disconnect
-    // callback. It takes no other lock: a transport may run it inside a send,
-    // or while a send waits for a lock that the transport holds around it.
+    // Runs when the connection closes. In one hold of pending_mu_ it moves
+    // closes_, clears connected_, so that a request made from here on, by a
+    // released callback's destructor or by the disconnect callback, is queued
+    // under queue_mu_ alone, and takes every request out of pending_. Then it
+    // fails each with "connection closed" and destroys it, after releasing
+    // pending_mu_, and runs the disconnect callback. It takes no other lock: a
+    // transport may run it inside a send, or while a send waits for a lock
+    // that the transport holds around it.
     void on_close_handler(std::string reason);
 
     void on_raw_message(const std::string& raw);

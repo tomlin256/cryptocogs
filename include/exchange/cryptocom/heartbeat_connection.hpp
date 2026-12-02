@@ -24,6 +24,7 @@
 
 #include "exchange/common/ws.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -39,11 +40,17 @@ public:
     void connect() override;
     void disconnect() override;
     bool is_connected() const override;
-    void send(const std::string& msg) override;
+    std::uint64_t connection() const override;
+    bool send(const std::string& msg, std::uint64_t connection) override;
 
     // Installs an intercepting handler on the inner connection: a
     // "public/heartbeat" frame is answered + swallowed; everything else is
-    // forwarded to cb. The other callbacks forward straight through.
+    // forwarded to cb. The other callbacks forward straight through. The
+    // answer names the connection that connection() gives while the message
+    // callback runs. Over IxWsConnection that is the connection the heartbeat
+    // came on, since the next one opens only after that callback has
+    // returned; if it has closed meanwhile, the answer is refused, and sent
+    // nowhere.
     //
     // A heartbeat is a JSON object whose "method" is that string. A frame that
     // does not parse, is not an object, or has a "method" that is missing or not a
