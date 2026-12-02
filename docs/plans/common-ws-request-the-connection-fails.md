@@ -1,7 +1,8 @@
 # A WebSocket request that the connection fails is settled, and its frame is sent at most once
 
 **Status:** Approved as written (2026-12-02), so D1 to D6 stand at their defaults. **Done (2026-12-02).** #94 and #92 are
-closed; #95, #97 and #98, which the work opened, are open. Not released yet: the fix ships in v5.0.0 (D1).
+closed. Of the issues the work opened, #95 (plan ws-callback-destroyed-under-the-lock) and #98 (plan
+common-ws-frame-on-the-next-connection) are closed, and #97 is open. Not released yet: the fix ships in v5.0.0 (D1).
 
 Closes [#94](https://github.com/tomlin256/cryptocogs/issues/94) and [#92](https://github.com/tomlin256/cryptocogs/issues/92).
 
