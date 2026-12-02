@@ -1,6 +1,7 @@
 # A WebSocket client destroys the callbacks it lets go of after its lock
 
-**Status:** Approved as written (2026-12-02), so D1 to D5 stand at their defaults.
+**Status:** Approved as written (2026-12-02), so D1 to D5 stand at their defaults. **Done (2026-12-02).** #95 and #96 are
+closed; #101, #102, #103, #104 and #106, which the work opened, are open. Not released yet: the fix ships in v5.0.0 (D1).
 
 Closes [#95](https://github.com/tomlin256/cryptocogs/issues/95) and [#96](https://github.com/tomlin256/cryptocogs/issues/96).
 
@@ -443,3 +444,36 @@ issues of D5 and the release. The issues of D5 are [#101](https://github.com/tom
 [#104](https://github.com/tomlin256/cryptocogs/issues/104) (`bug`, `common`) and
 [#103](https://github.com/tomlin256/cryptocogs/issues/103) (`bug`, `coinbase`), none in a milestone, read back with
 `gh issue view`. Each text was audited before it was posted.
+
+**Step 1** (`d9e90f0`). Before the change the five checkpoint trees had 790, 910, 790, 793 and 792 tests, in the order of the
+table below. The prototype, `2a032a6`, was cherry-picked onto `main` unchanged: the staged diff had the prototype's patch id, and
+after the commit `git diff 2a032a6` of its ten files showed nothing. Each tree was then built and its whole suite run:
+
+| Tree | Units compiled | Warnings | Suite |
+|---|---|---|---|
+| `debug-macos-arm64` (Apple clang 21) | 36 | 0 | 802/802 |
+| `bench-macos-arm64`, with the clang-tidy gate | 40 | 0 | 922/922 |
+| `release-linux-arm64` (GCC 13.3) | 36 | 0 | 802/802 |
+| `asan-linux-arm64` | 36 | 0 | 805/805 |
+| `tsan-linux-arm64` | 36 | 0 | 804/804 |
+
+Each suite has its count from before plus the twelve. `bench-macos-arm64` ran its 922 in one `ctest` call at `-j8`, the gate's
+120 among them, and the gate reports nothing; `test_claude_md_budget` passes with the helper's name added. The Linux trees were
+built at `-j4` after the Mac ones and never alongside them, and the sanitizer trees ran with CI's options and reported nothing.
+CI on `d9e90f0` finished green: `CMake on a single platform` (run 46972624295) and `clang-tidy` (run 46972624303).
+
+How the prototype was made: two agents built this plan's prototype and plan common-ws-frame-on-the-next-connection's, each in a
+worktree of its own, the second on the first, and a third, which wrote neither, reviewed both; the lead checked each finding
+against the code. The review of this one found that its comments promised an order of frames that #99 breaks for Coinbase, and
+that no callback runs under a lock, which a transport that delivers a frame inside its send breaks (*D5*'s fourth issue); that
+the Coinbase observers are copied for every frame (*D5*'s third); that no test covered a `cancel()` whose send throws; and that
+the tests' helpers were written twice. All were corrected before Step 0.
+
+**Step 2.** This record; `debug-macos-arm64`'s suite ran before the push, 817 of 817 with plan
+common-ws-frame-on-the-next-connection's change. #95 and #96 were closed by hand after their closing comments, which say what
+changed, what a caller sees, the answers to D2 to D4, the release and the issues of D5. The branches of the two prototypes and
+of the review were deleted once `git cherry` showed both prototypes on `main`; the review's held earlier drafts of both. Not in
+the plan's list: the status line of plan coinbase-subscribe-that-throws, which said that #96 is open, now says that it is
+closed.
+
+Left for later: the nightly sanitizers run, the first build of these tests with GCC 15 under ThreadSanitizer.

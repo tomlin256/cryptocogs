@@ -1,7 +1,8 @@
 # A Coinbase subscribe that throws leaves each message type's callback as it was
 
-**Status:** Approved as written (2026-12-02), so D1 to D3 stand at their defaults. **Done (2026-12-02).** #91 is closed; #96,
-#99 and #100, which the work opened, are open. Not released yet: the fix ships in v5.0.0 (D1).
+**Status:** Approved as written (2026-12-02), so D1 to D3 stand at their defaults. **Done (2026-12-02).** #91 is closed. Of the
+issues the work opened, #96 is closed (plan ws-callback-destroyed-under-the-lock), and #99 and #100 are open. Not released yet:
+the fix ships in v5.0.0 (D1).
 
 Closes [#91](https://github.com/tomlin256/cryptocogs/issues/91).
 
