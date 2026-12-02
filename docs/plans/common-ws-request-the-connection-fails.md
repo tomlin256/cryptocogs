@@ -342,19 +342,21 @@ Defaults stand if you approve the plan as written.
      `common`; milestone 7. `cancel_subscription` erases the subscription's callback from `subscriptions_` under `subs_mu_`. When
      that callback holds the last reference to an object whose destructor cancels another subscription of the client, the second
      cancel takes `subs_mu_` again and the thread deadlocks. Measured at `74af164` with a scratch harness: `cancel()` never
-     returns (killed by `timeout 10`). The same defect in `CoinbaseStreamClient` is an issue of plan
-     coinbase-subscribe-that-throws.
+     returns (killed by `timeout 10`). The same defect in `CoinbaseStreamClient` is
+     [#96](https://github.com/tomlin256/cryptocogs/issues/96), an issue of plan coinbase-subscribe-that-throws. It is
+     [#95](https://github.com/tomlin256/cryptocogs/issues/95).
   2. *Common WS client: each push runs a fresh copy of the subscription's callback.* Labels `bug`, `common`; no milestone (none
      of the milestones is about dispatch). `on_raw_message` copies the callback out of `subscriptions_` for every push and calls
      the copy, so state that the callback keeps does not persist, and each push copies what it captured (an allocation, since the
      wrapper around the caller's callback does not fit `std::function`'s buffer). Measured at `74af164` with a scratch harness: a
      `mutable` counter in a subscription's callback reads 1 on each of three pushes. Plan coinbase-subscribe-that-throws makes
-     Coinbase's callback one object whose state persists, so the two clients would differ until this is fixed.
+     Coinbase's callback one object whose state persists, so the two clients would differ until this is fixed. It is
+     [#97](https://github.com/tomlin256/cryptocogs/issues/97).
   3. *Common WS client: a frame that is being sent when the connection closes can go out on the transport's next connection,
      after its request was settled.* Labels `bug`, `common`; milestone 7. What D5 describes, and its alternative as the fix:
      `IWsConnection` tells the client which connection a send went to, or refuses a frame meant for an earlier one. Shown by the
      review's model transport; the plan's change makes the request's outcome `"connection closed"`, where at `74af164` the request
-     was answered on the new connection.
+     was answered on the new connection. It is [#98](https://github.com/tomlin256/cryptocogs/issues/98).
 
 ## Steps
 
@@ -449,4 +451,10 @@ The prototype is one commit on a worktree branch made from `74af164`, whose diff
 
 ## Outcome
 
-Nothing yet.
+**Step 0** (`ffb4076`). The plan is committed and pushed, with plan coinbase-subscribe-that-throws. The push changes
+documentation only and starts no CI run, so `debug-macos-arm64` was built first (it compiled nothing) and its suite run: 759 of
+759. #94 and #92 each have a comment with this plan's path, what was measured, the change, the answers to D2 to D5, the issues
+of D6 and the release. The issues of D6 are [#95](https://github.com/tomlin256/cryptocogs/issues/95),
+[#97](https://github.com/tomlin256/cryptocogs/issues/97) and [#98](https://github.com/tomlin256/cryptocogs/issues/98) (`bug`,
+`common`; #95 and #98 in milestone 7, #97 in none), read back with `gh issue view`. Each text was audited before it was posted.
+The prototype's worktree was removed after its commit was checked to be on its branch.
