@@ -1,6 +1,7 @@
 # A WebSocket frame goes out only on the connection it was sent for
 
-**Status:** Approved as written (2026-12-02), so D1 to D7 stand at their defaults.
+**Status:** Approved as written (2026-12-02), so D1 to D7 stand at their defaults. **Done (2026-12-02).** #98 is closed;
+#105, which the work opened, is open. Not released yet: the change ships in v5.0.0 (D1).
 
 Closes [#98](https://github.com/tomlin256/cryptocogs/issues/98).
 
@@ -663,3 +664,37 @@ comment with this plan's path, why the window is common on an abnormal close and
 change, what was measured with it, the issue of D6 and the release. The issue of D6 is
 [#105](https://github.com/tomlin256/cryptocogs/issues/105) (`bug`, `transport`; milestone 7), read back with `gh issue view`.
 Each text was audited before it was posted.
+
+**Step 1** (`54a7e65`). Before the change the five checkpoint trees had 802, 922, 802, 805 and 804 tests, in the order of the
+table below (plan ws-callback-destroyed-under-the-lock's twelve among them). The prototype, `5cf086e`, was cherry-picked onto
+`main` unchanged: the staged diff had the prototype's patch id, and after the commit `git diff 5cf086e` of its seventeen files
+showed nothing. Each tree was then built and its whole suite run:
+
+| Tree | Units compiled | Warnings | Suite |
+|---|---|---|---|
+| `debug-macos-arm64` (Apple clang 21) | 36 | 0 | 817/817 |
+| `bench-macos-arm64`, with the clang-tidy gate | 40 | 0 | 937/937 |
+| `release-linux-arm64` (GCC 13.3) | 36 | 0 | 817/817 |
+| `asan-linux-arm64` | 36 | 0 | 820/820 |
+| `tsan-linux-arm64` | 36 | 0 | 819/819 |
+
+Each suite has its count from before plus the fifteen. `bench-macos-arm64` ran its 937 in one `ctest` call at `-j8`, the gate's
+120 among them, and the gate reports nothing. The Linux trees were built at `-j4` after the Mac ones and never alongside them,
+and the sanitizer trees ran with CI's options and reported nothing.
+
+How the prototype was made: an agent built it in a worktree of its own, on plan ws-callback-destroyed-under-the-lock's
+prototype, and a reviewer that wrote neither reviewed it; the lead checked each finding against the code and ixwebsocket's
+source. The review found that a sender held up before `send_mu_` while the next connection opened could put a settled
+request's frame on that connection, that a `connect()` during `disconnect()` could make two threads join one, that two tests
+were missing, a claim about Coinbase that did not hold, and comment nits. A re-check of the fixes found that the first, a
+lookup of the request under `send_mu_`, left an unsubscribe held there to go out on the next connection and cost about 9.5 ns
+where a count of closes costs less than 1 (*D7*), and that two `disconnect()`s at once could stop one `ix::WebSocket` twice
+(`disconnect_mu_`). All were corrected before Step 0.
+
+**Step 2.** This record; `debug-macos-arm64`'s suite ran before the push, 817 of 817. #98 was closed by hand after its closing
+comment, which says what changed, what a caller sees, the answers to D2 to D5 and D7, the release and the issue of D6. Not in
+the plan's list: the status line of plan common-ws-request-the-connection-fails, which said that #95 and #98 are open, now says
+that they are closed.
+
+Left for later: the CI runs on `54a7e65`, which were queued when this was written, and the nightly sanitizers run, the first
+build of these tests with GCC 15 under ThreadSanitizer.
