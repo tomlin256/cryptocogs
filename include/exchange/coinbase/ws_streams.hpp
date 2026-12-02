@@ -181,9 +181,15 @@ public:
 
     bool is_active() const;  // defined in src/coinbase/ws_streams.cpp
 
-    // The callbacks that cancel() removes are destroyed while the client holds
-    // its lock, so what they captured must not use the client in its
-    // destructor (cryptocogs#96).
+    // The callbacks that cancel() removes are destroyed once the unsubscribe
+    // frame has been sent or queued, with no lock of the client held: the
+    // destructor of what they captured may use the client (cancel another
+    // subscription, subscribe). A frame that it sends follows the unsubscribe
+    // frame, except while the open's flush is sending a backlog that holds the
+    // unsubscribe frame: a frame made then goes out first (cryptocogs#99).
+    // When the send throws, cancel() throws the transport's exception: the
+    // handle is inactive and the callbacks removed, and they are destroyed as
+    // the exception leaves, with no lock held.
     void cancel();
 
 private:
@@ -223,7 +229,9 @@ public:
     void connect();
     void disconnect();
 
-    // Optional observers.
+    // Optional observers. Each setter replaces the callback set before, which
+    // is destroyed after the client's lock is released, so the destructor of
+    // what it captured may use the client.
     void set_on_error(ErrorCallback cb);
     void set_on_subscriptions(SubscriptionsCallback cb);
 
@@ -304,6 +312,9 @@ private:
         RawHandler                      raw_handler,
         const json&                     extra_top_level = json::object());
 
+    // cancel()'s body: takes the handlers of each message type out of
+    // handlers_, sends unsub_json or queues it until the open, and then
+    // destroys the handlers, also when the send throws, after mu_ is released.
     void remove_handlers(const std::vector<std::string>& message_types,
                          const std::string& unsub_json);
 
@@ -323,7 +334,9 @@ private:
     // left as if that subscribe had never been made, whatever other subscribes
     // did in the meantime; one that returns drops the handlers before its own.
     // No list is empty, and when no subscribe is under way each list holds one
-    // handler.
+    // handler. A handler that leaves a list, by a subscribe or a cancel(), is
+    // destroyed after mu_ is released: the destructor of what a callback
+    // captured may use the client.
     std::unordered_map<std::string, std::list<RawHandlerPtr>> handlers_;
 
     ErrorCallback         on_error_;

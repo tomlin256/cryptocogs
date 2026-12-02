@@ -11,13 +11,15 @@
 // shared MockWsConnection — no sockets, no sleeps: pre-open queuing, typed
 // type-keyed dispatch, the signed user-channel subscribe frame, subscriptions/
 // error routing, malformed-frame handling, idempotent cancel(), a subscribe that
-// throws, concurrent subscribes of one message type, and the one callback
-// object of a subscription.
+// throws, concurrent subscribes of one message type, the one callback object of
+// a subscription, and the callbacks that cancel() and the observers' setters
+// let go of, which are destroyed after the client's lock.
 
 #include "exchange/coinbase/ws_streams.hpp"
 #include "assert_has_value.hpp"
 #include "mock_ws_connection.hpp"
 #include "coinbase_ws_example_json.hpp"
+#include "on_destruction.hpp"
 
 #include <gtest/gtest.h>
 
@@ -27,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <numeric>
@@ -375,15 +378,16 @@ struct SubscribeOnDestruction {
     }
 };
 
-// A ticker callback that holds a SubscribeOnDestruction. It is too large for the buffer inside std::function (libc++'s holds
-// three pointers), so a moved std::function hands it on and keeps no copy: the handler that the client installs holds the
-// only one.
+// A callback of any of the client's kinds (a subscription's, the error or the subscriptions observer) that holds an object
+// whose destructor uses the client, a SubscribeOnDestruction or another. It is too large for the buffer inside std::function
+// (libc++'s holds three pointers), so a moved std::function hands it on and keeps no copy: the client holds the only one.
 struct LargeCallback {
-    std::shared_ptr<SubscribeOnDestruction> capture;
-    std::array<std::int64_t, 8>             padding{};
+    std::shared_ptr<void>       capture;
+    std::array<std::int64_t, 8> padding{};
 
-    explicit LargeCallback(std::shared_ptr<SubscribeOnDestruction> c) : capture(std::move(c)) {}
-    void operator()(const CoinbaseTickerEvent&) const {}
+    explicit LargeCallback(std::shared_ptr<void> c) : capture(std::move(c)) {}
+    template<typename Event>
+    void operator()(const Event&) const {}
 };
 
 }  // namespace
@@ -558,6 +562,178 @@ TEST(CoinbaseWsClient, ReplacedCallbackMayUseTheClient) {
     EXPECT_FALSE(*threw);
     ASSERT_EQ(conn->sent().size(), 3u);                        // both ticker subscribes, then the destructor's
     EXPECT_EQ(json::parse(conn->sent()[2]).at("channels"), json::array({"heartbeat"}));
+}
+
+// ── Callbacks that the client lets go of ──────────────────────────────────────
+//
+// set_on_error and set_on_subscriptions replace the callback set before, and
+// cancel() removes its subscription's callback. The client destroys what it
+// lets go of after it has released its lock, so the destructor of what a
+// callback captured may use the client (cancel another subscription,
+// subscribe), on the thread that lets go of it and while another thread uses
+// the client. A cancel() whose send throws destroys it as the exception leaves.
+
+// set_on_error destroys the callback it replaces with no lock of the client held: its capture waits, when it is destroyed, for a
+// lock of the caller's that another thread holds while it subscribes on the same client, and both end. The subscribe is sent,
+// and the new callback receives the next error frame.
+TEST(CoinbaseWsClient, ReplacedErrorCallbackMayWaitForAThreadThatUsesTheClient) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = make_coinbase_stream_client(conn);
+    conn->fire_open();
+
+    const auto caller_lock = std::make_shared<std::mutex>();
+    const auto destroying  = std::make_shared<std::promise<void>>();
+    const auto threw       = std::make_shared<bool>(false);
+    client->set_on_error(LargeCallback{std::make_shared<LockOnDestruction>(caller_lock, destroying, threw)});
+    int errors = 0;
+    let_go_while_another_thread_uses_the_client(
+        caller_lock, destroying,
+        [&client, &errors] { client->set_on_error([&errors](const CoinbaseErrorEvent&) { ++errors; }); },
+        [&client] { std::ignore = client->subscribe_heartbeat({"BTC-USD"}, [](const CoinbaseHeartbeatEvent&) {}); });
+
+    EXPECT_FALSE(*threw);
+    ASSERT_EQ(conn->sent().size(), 1u);                        // the other thread's subscribe
+    EXPECT_EQ(json::parse(conn->sent()[0]).at("channels"), json::array({"heartbeat"}));
+    conn->inject_message(std::string(wf::ERROR_JSON));
+    EXPECT_EQ(errors, 1);
+}
+
+// The same for set_on_subscriptions: the new callback receives the next subscriptions frame.
+TEST(CoinbaseWsClient, ReplacedSubscriptionsCallbackMayWaitForAThreadThatUsesTheClient) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = make_coinbase_stream_client(conn);
+    conn->fire_open();
+
+    const auto caller_lock = std::make_shared<std::mutex>();
+    const auto destroying  = std::make_shared<std::promise<void>>();
+    const auto threw       = std::make_shared<bool>(false);
+    client->set_on_subscriptions(LargeCallback{std::make_shared<LockOnDestruction>(caller_lock, destroying, threw)});
+    int confirmations = 0;
+    let_go_while_another_thread_uses_the_client(
+        caller_lock, destroying,
+        [&client, &confirmations] { client->set_on_subscriptions([&confirmations](const json&) { ++confirmations; }); },
+        [&client] { std::ignore = client->subscribe_heartbeat({"BTC-USD"}, [](const CoinbaseHeartbeatEvent&) {}); });
+
+    EXPECT_FALSE(*threw);
+    ASSERT_EQ(conn->sent().size(), 1u);                        // the other thread's subscribe
+    EXPECT_EQ(json::parse(conn->sent()[0]).at("channels"), json::array({"heartbeat"}));
+    conn->inject_message(std::string(wf::SUBSCRIPTIONS_JSON));
+    EXPECT_EQ(confirmations, 1);
+}
+
+// A cancel() whose callback's capture cancels another subscription of the same client when it is destroyed: the callback is
+// destroyed after the client lets go of its lock, so that cancel() goes through. Both unsubscribe frames are sent, the
+// cancelled subscription's first, and a frame of the other subscription reaches nothing.
+TEST(CoinbaseCancel, CallbackMayCancelAnother) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = make_coinbase_stream_client(conn);
+    conn->fire_open();
+
+    int        heartbeats = 0;
+    const auto heartbeat =
+        client->subscribe_heartbeat({"BTC-USD"}, [&heartbeats](const CoinbaseHeartbeatEvent&) { ++heartbeats; });
+    const auto threw  = std::make_shared<bool>(false);
+    auto       ticker = client->subscribe_ticker({"BTC-USD"}, LargeCallback{cancel_on_destruction(heartbeat, threw)});
+    ticker.cancel();
+
+    EXPECT_FALSE(*threw);
+    EXPECT_FALSE(heartbeat.is_active());
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 4u);                                // the two subscribes, then the two unsubscribes
+    EXPECT_EQ(json::parse(sent[2]).at("type"), "unsubscribe");
+    EXPECT_EQ(json::parse(sent[2]).at("channels"), json::array({"ticker"}));
+    EXPECT_EQ(json::parse(sent[3]).at("type"), "unsubscribe");
+    EXPECT_EQ(json::parse(sent[3]).at("channels"), json::array({"heartbeat"}));
+    conn->inject_message(std::string(wf::HEARTBEAT_JSON));
+    EXPECT_EQ(heartbeats, 0);
+}
+
+// A cancel() whose callback's capture subscribes on the same client when it is destroyed: the subscribe goes through, and its
+// frame follows the unsubscribe.
+TEST(CoinbaseCancel, CallbackMaySubscribe) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = make_coinbase_stream_client(conn);
+    conn->fire_open();
+
+    const auto threw = std::make_shared<bool>(false);
+    auto ticker =
+        client->subscribe_ticker({"BTC-USD"}, LargeCallback{std::make_shared<SubscribeOnDestruction>(client, threw)});
+    ticker.cancel();
+
+    EXPECT_FALSE(*threw);
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 3u);                                // the ticker's subscribe and unsubscribe, then the destructor's
+    EXPECT_EQ(json::parse(sent[1]).at("type"), "unsubscribe");
+    EXPECT_EQ(json::parse(sent[2]).at("type"), "subscribe");
+    EXPECT_EQ(json::parse(sent[2]).at("channels"), json::array({"heartbeat"}));
+}
+
+// A cancel() whose callback's capture waits, when it is destroyed, for a lock of the caller's that another thread holds while it
+// subscribes on the same client. The client holds no lock while it destroys the callback, so the other thread's subscribe goes
+// through and lets the caller's lock go, and the destructor then takes it. The subscribe follows the unsubscribe.
+TEST(CoinbaseCancel, CallbackMayWaitForAThreadThatUsesTheClient) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = make_coinbase_stream_client(conn);
+    conn->fire_open();
+
+    const auto caller_lock = std::make_shared<std::mutex>();
+    const auto destroying  = std::make_shared<std::promise<void>>();
+    const auto threw       = std::make_shared<bool>(false);
+    auto ticker = client->subscribe_ticker(
+        {"BTC-USD"}, LargeCallback{std::make_shared<LockOnDestruction>(caller_lock, destroying, threw)});
+    let_go_while_another_thread_uses_the_client(
+        caller_lock, destroying, [&ticker] { ticker.cancel(); },
+        [&client] { std::ignore = client->subscribe_heartbeat({"BTC-USD"}, [](const CoinbaseHeartbeatEvent&) {}); });
+
+    EXPECT_FALSE(*threw);
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 3u);                                // the ticker's subscribe and unsubscribe, then the other thread's
+    EXPECT_EQ(json::parse(sent[1]).at("type"), "unsubscribe");
+    EXPECT_EQ(json::parse(sent[2]).at("channels"), json::array({"heartbeat"}));
+}
+
+// A cancel() of a channel of two message types (level2: snapshot and l2update) takes the callback out of both: neither frame
+// reaches it afterwards.
+TEST(CoinbaseCancel, RemovesEveryMessageTypeOfTheChannel) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = make_coinbase_stream_client(conn);
+    conn->fire_open();
+
+    int  calls  = 0;
+    auto level2 = client->subscribe_level2(
+        {"BTC-USD"}, [&calls](const CoinbaseL2Snapshot&) { ++calls; }, [&calls](const CoinbaseL2Update&) { ++calls; });
+    level2.cancel();
+    conn->inject_message(std::string(wf::SNAPSHOT_JSON));
+    conn->inject_message(std::string(wf::L2UPDATE_JSON));
+    EXPECT_EQ(calls, 0);
+}
+
+// A cancel() whose send of the unsubscribe frame throws: the transport's exception reaches the caller, and by the time it is
+// caught the callback has been taken out and destroyed with what it captured. The handle is inactive, and a ticker frame
+// reaches nothing.
+TEST(CoinbaseCancel, SendThatThrowsReleasesTheCallback) {
+    auto conn   = std::make_shared<FailingSendConnection>();
+    auto client = make_coinbase_stream_client(conn);
+    conn->fire_open();
+
+    auto                     captured = std::make_shared<int>(0);
+    const std::weak_ptr<int> watch    = captured;
+    int                      calls    = 0;
+    auto ticker = client->subscribe_ticker(
+        {"BTC-USD"}, [token = std::move(captured), &calls](const CoinbaseTickerEvent&) { ++calls; });
+    conn->fail_next_send();
+    bool released_when_caught = false;
+    try {
+        ticker.cancel();
+        ADD_FAILURE() << "cancel() did not throw";
+    } catch (const std::runtime_error& e) {
+        EXPECT_STREQ(e.what(), "send failed");
+        released_when_caught = watch.expired();
+    }
+    EXPECT_TRUE(released_when_caught);
+    EXPECT_FALSE(ticker.is_active());
+    conn->inject_message(std::string(wf::TICKER_JSON));
+    EXPECT_EQ(calls, 0);
 }
 
 // ── Concurrent subscribes of one message type ─────────────────────────────────

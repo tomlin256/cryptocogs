@@ -16,6 +16,7 @@
 #include "assert_has_value.hpp"
 #include "exchange/kraken/ws_client.hpp"
 #include "mock_ws_connection.hpp"
+#include "on_destruction.hpp"
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -24,6 +25,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -1134,22 +1136,23 @@ struct ProbeRequest : exchange::ws::TypedWsRequest<ProbeResponse> {
     }
 };
 
-// The subscribe request of the probe; its pushes carry "route":"probe".
+// The subscribe request of the probe, on `route`; the pushes of that route carry "route" and its name.
 struct ProbeSubscribe : exchange::ws::WsRequestBase {
     using push_type     = ProbePush;
     using response_type = ProbeResponse;
 
     std::shared_ptr<int64_t> seen_id = std::make_shared<int64_t>(0);
     bool                     refuse{false};
+    std::string              route{"probe"};
 
-    std::string route_key() const { return "probe"; }
+    std::string route_key() const { return route; }
     json to_json() const {
         *seen_id = req_id;
         if (refuse)
             throw std::invalid_argument("ProbeSubscribe refused");
-        return json{{"id", req_id}, {"subscribe", "probe"}};
+        return json{{"id", req_id}, {"subscribe", route}};
     }
-    json unsubscribe_json() const { return json{{"unsubscribe", "probe"}}; }
+    json unsubscribe_json() const { return json{{"unsubscribe", route}}; }
 };
 
 // A frame with an integer "id" answers that request; one with a string "route" is a push on that route.
@@ -1166,7 +1169,7 @@ exchange::ws::FrameDescriptor probe_identifier(const json& j) {
 }
 
 std::string answer_to(const int64_t id) { return json{{"id", id}}.dump(); }
-std::string probe_push() { return json{{"route", "probe"}}.dump(); }
+std::string probe_push(const std::string_view route = "probe") { return json{{"route", std::string(route)}}.dump(); }
 
 // A transport whose send throws, having sent nothing.
 class ThrowingSendConnection : public MockWsConnection {
@@ -1336,14 +1339,14 @@ struct RequestOnDestruction {
     }
 };
 
-// A subscription callback that holds a RequestOnDestruction. It is too large for the buffer inside std::function (libc++'s holds
-// three pointers), so a moved std::function hands it on and keeps no copy: the handler that the client registers holds the
-// only one.
+// A subscription callback that holds an object whose destructor uses the client, a RequestOnDestruction or another. It is too
+// large for the buffer inside std::function (libc++'s holds three pointers), so a moved std::function hands it on and keeps no
+// copy: the client's copies are the only ones.
 struct LargeCallback {
-    std::shared_ptr<RequestOnDestruction> capture;
-    std::array<std::int64_t, 8>           padding{};
+    std::shared_ptr<void>       capture;
+    std::array<std::int64_t, 8> padding{};
 
-    explicit LargeCallback(std::shared_ptr<RequestOnDestruction> c) : capture(std::move(c)) {}
+    explicit LargeCallback(std::shared_ptr<void> c) : capture(std::move(c)) {}
     void operator()(ProbePush) const {}
 };
 
@@ -1826,6 +1829,223 @@ TEST(RequestWhoseConnectionCloses, DisconnectCallbackMayRequestInsideASend) {
     const auto sent = conn->sent();
     ASSERT_EQ(sent.size(), 2u);
     EXPECT_EQ(id_of(sent[1]), *from_callback.seen_id);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A subscription that is cancelled, or whose callback the acknowledgement of a
+// later subscribe with the same route key replaces: the client destroys the
+// callback after it has let go of its locks, so the destructor of what the
+// callback captured may use the client (cancel another subscription,
+// subscribe, make a request), on the thread that cancels and while another
+// thread uses the client. A cancel() whose send throws destroys it as the
+// exception leaves.
+// ─────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// What subscribe_async returns for a ProbeSubscribe.
+using ProbeSubscribed = std::future<std::pair<exchange::ws::WsResponse<ProbeResponse>, exchange::ws::SubscriptionHandle>>;
+
+// Subscribes on the route "renewed" of the client when it is destroyed, and keeps that subscribe's future in `made`. A
+// destructor must not throw, so a subscribe that throws sets `threw`.
+struct SubscribeOnDestruction {
+    std::weak_ptr<exchange::ws::ExchangeWsClient> client;
+    std::shared_ptr<ProbeSubscribed>              made;
+    std::shared_ptr<bool>                         threw;
+
+    SubscribeOnDestruction(std::weak_ptr<exchange::ws::ExchangeWsClient> c, std::shared_ptr<ProbeSubscribed> m,
+                           std::shared_ptr<bool> t)
+        : client(std::move(c)), made(std::move(m)), threw(std::move(t)) {}
+    SubscribeOnDestruction(const SubscribeOnDestruction&)            = delete;
+    SubscribeOnDestruction& operator=(const SubscribeOnDestruction&) = delete;
+    SubscribeOnDestruction(SubscribeOnDestruction&&)                 = delete;
+    SubscribeOnDestruction& operator=(SubscribeOnDestruction&&)      = delete;
+
+    ~SubscribeOnDestruction() {
+        try {
+            if (const auto c = client.lock()) {
+                ProbeSubscribe renewed;
+                renewed.route = "renewed";
+                *made = c->subscribe_async(std::move(renewed), [](ProbePush) {});
+            }
+        } catch (...) {
+            *threw = true;
+        }
+    }
+};
+
+// A transport whose send of an unsubscribe frame throws, having sent nothing; every other send goes through.
+class UnsubscribeThatThrowsConnection : public MockWsConnection {
+public:
+    void send(const std::string& msg) override {
+        if (json::parse(msg).contains("unsubscribe"))
+            throw std::runtime_error("write refused");
+        MockWsConnection::send(msg);
+    }
+};
+
+// Subscribes on `route` with `callback`, acknowledges the subscribe, and returns its handle.
+exchange::ws::SubscriptionHandle subscribe_acknowledged(exchange::ws::ExchangeWsClient& client, MockWsConnection& conn,
+                                                        std::string route, std::function<void(ProbePush)> callback) {
+    ProbeSubscribe sub;
+    sub.route = std::move(route);
+    auto subscribed = client.subscribe_async(sub, std::move(callback));
+    conn.inject_message(answer_to(*sub.seen_id));
+    return subscribed.get().second;
+}
+
+}  // namespace
+
+// A cancel() whose callback's capture cancels another subscription of the same client when it is destroyed: the callback is
+// destroyed after the client lets go of its lock, so that cancel() goes through. Both unsubscribe frames are sent, the
+// cancelled subscription's first, and a push of the other subscription reaches nothing.
+TEST(CancelledSubscription, CallbackMayCancelAnother) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    int        other_pushes = 0;
+    const auto other = subscribe_acknowledged(*client, *conn, "other", [&other_pushes](ProbePush) { ++other_pushes; });
+    const auto threw = std::make_shared<bool>(false);
+    auto cancelled   = subscribe_acknowledged(*client, *conn, "cancelled", LargeCallback{cancel_on_destruction(other, threw)});
+    cancelled.cancel();
+
+    EXPECT_FALSE(*threw);
+    EXPECT_FALSE(other.is_active());
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 4u);                               // the two subscribes, then the two unsubscribes
+    EXPECT_EQ(json::parse(sent[2]), json::parse(R"({"unsubscribe":"cancelled"})"));
+    EXPECT_EQ(json::parse(sent[3]), json::parse(R"({"unsubscribe":"other"})"));
+    conn->inject_message(probe_push("other"));
+    EXPECT_EQ(other_pushes, 0);
+}
+
+// A cancel() whose callback's capture subscribes when it is destroyed, on a transport that acknowledges inside its send: the
+// acknowledgement installs the new callback under the client's lock, which the cancel() has let go of. The subscribe's frame
+// follows the unsubscribe, the subscribe is acknowledged, and its handle is active.
+TEST(CancelledSubscription, CallbackMaySubscribe) {
+    auto conn   = std::make_shared<AnswerInSendConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    const auto threw = std::make_shared<bool>(false);
+    const auto made  = std::make_shared<ProbeSubscribed>();
+    ProbeSubscribe sub;
+    sub.route = "cancelled";
+    auto [ack, cancelled] = client->subscribe(
+        std::move(sub), LargeCallback{std::make_shared<SubscribeOnDestruction>(client, made, threw)}, 0ms);
+    ASSERT_TRUE(ack.ok);
+    cancelled.cancel();
+
+    EXPECT_FALSE(*threw);
+    ASSERT_TRUE(made->valid());
+    ASSERT_EQ(made->wait_for(0s), std::future_status::ready);
+    auto [renewed_ack, renewed] = made->get();
+    EXPECT_TRUE(renewed_ack.ok);
+    EXPECT_TRUE(renewed.is_active());
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 3u);                               // the subscribe, its unsubscribe, then the destructor's subscribe
+    EXPECT_EQ(json::parse(sent[1]), json::parse(R"({"unsubscribe":"cancelled"})"));
+    EXPECT_EQ(json::parse(sent[2]).at("subscribe"), "renewed");
+}
+
+// A cancel() on one thread while the transport reports a close on another, as ixwebsocket does on its I/O thread under a lock
+// of its own that a send whose write fails waits for; the test holds that lock (LockInSendConnection) while it reports the
+// close. The cancelled callback's capture makes a request when it is destroyed. The close settles a subscribe that waits for
+// its acknowledgement, and its callback's capture cancels a third subscription when it is destroyed. The client destroys
+// neither callback under its lock, so neither thread waits for the other: the third subscription's unsubscribe and the request
+// are queued, and sent when the connection opens again.
+TEST(CancelledSubscription, CallbackMayRequestWhileAnotherThreadCloses) {
+    auto conn   = std::make_shared<LockInSendConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    const auto threw = std::make_shared<bool>(false);
+    const auto other = subscribe_acknowledged(*client, *conn, "other", [](ProbePush) {});
+    auto cancelled   = subscribe_acknowledged(*client, *conn, "cancelled",
+                                              LargeCallback{std::make_shared<RequestOnDestruction>(client, threw)});
+    ProbeSubscribe unanswered;
+    unanswered.route = "unanswered";
+    auto waiting = client->subscribe_async(std::move(unanswered), LargeCallback{cancel_on_destruction(other, threw)});
+
+    auto transport = conn->hold_transport_lock();
+    std::thread canceller([&cancelled] { cancelled.cancel(); });
+    if (conn->wait_for_sent(4))                               // the canceller's send waits for the transport's lock
+        conn->fire_close();                                   // reported under that lock, as the transport does
+    transport.unlock();
+    canceller.join();
+
+    EXPECT_FALSE(*threw);
+    ASSERT_EQ(waiting.wait_for(0s), std::future_status::ready);
+    EXPECT_EQ(waiting.get().first.error.value_or(""), "connection closed");
+    EXPECT_FALSE(other.is_active());
+
+    conn->fire_open();
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 6u);                               // three subscribes and the unsubscribe; then the two queued
+    EXPECT_EQ(json::parse(sent[3]), json::parse(R"({"unsubscribe":"cancelled"})"));
+    EXPECT_EQ(json::parse(sent[4]), json::parse(R"({"unsubscribe":"other"})"));
+    EXPECT_TRUE(json::parse(sent[5]).contains("text"));       // a ProbeRequest's frame: the destructor's request
+}
+
+// A cancel() whose send of the unsubscribe frame throws: the transport's exception reaches the caller, and by the time it is
+// caught the callback has been taken out and destroyed with what it captured. The handle is inactive, and a push of its route
+// reaches nothing.
+TEST(CancelledSubscription, SendThatThrowsReleasesTheCallback) {
+    auto conn   = std::make_shared<UnsubscribeThatThrowsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    auto                     captured = std::make_shared<int>(0);
+    const std::weak_ptr<int> watch    = captured;
+    int                      pushes   = 0;
+    auto handle = subscribe_acknowledged(*client, *conn, "probe",
+                                         [token = std::move(captured), &pushes](ProbePush) { ++pushes; });
+    bool released_when_caught = false;
+    try {
+        handle.cancel();
+        ADD_FAILURE() << "cancel() did not throw";
+    } catch (const std::runtime_error& e) {
+        EXPECT_STREQ(e.what(), "write refused");
+        released_when_caught = watch.expired();
+    }
+    EXPECT_TRUE(released_when_caught);
+    EXPECT_FALSE(handle.is_active());
+    conn->inject_message(probe_push());
+    EXPECT_EQ(pushes, 0);
+}
+
+// The acknowledgement of a subscribe whose route key holds the callback of an earlier subscription replaces that callback, and
+// destroys it with no lock of the client held: its capture waits, when it is destroyed, for a lock of the caller's that another
+// thread holds while it cancels a subscription of the same client, and both end. The other subscription's unsubscribe is
+// sent, and the new callback receives the route's next push.
+TEST(ReplacedSubscription, CallbackMayWaitForAThreadThatUsesTheClient) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    auto       other       = subscribe_acknowledged(*client, *conn, "other", [](ProbePush) {});
+    const auto caller_lock = std::make_shared<std::mutex>();
+    const auto destroying  = std::make_shared<std::promise<void>>();
+    const auto threw       = std::make_shared<bool>(false);
+    std::ignore = subscribe_acknowledged(*client, *conn, "probe",
+                                         LargeCallback{std::make_shared<LockOnDestruction>(caller_lock, destroying, threw)});
+    int                  pushes = 0;
+    const ProbeSubscribe replacing;
+    auto                 subscribed = client->subscribe_async(replacing, [&pushes](ProbePush) { ++pushes; });
+    let_go_while_another_thread_uses_the_client(
+        caller_lock, destroying,
+        [&conn, &replacing] { conn->inject_message(answer_to(*replacing.seen_id)); },   // replaces the callback
+        [&other] { other.cancel(); });
+
+    EXPECT_FALSE(*threw);
+    EXPECT_TRUE(subscribed.get().second.is_active());
+    EXPECT_FALSE(other.is_active());
+    const auto sent = conn->sent();
+    ASSERT_EQ(sent.size(), 4u);                               // the three subscribes, then the other's unsubscribe
+    EXPECT_EQ(json::parse(sent[3]), json::parse(R"({"unsubscribe":"other"})"));
+    conn->inject_message(probe_push());
+    EXPECT_EQ(pushes, 1);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
