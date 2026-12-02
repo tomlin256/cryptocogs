@@ -66,7 +66,13 @@ public:
     virtual bool is_connected() const         = 0;
 
     // Sends msg, or throws having sent nothing: ExchangeWsClient relies on that
-    // when it removes the handler of a request whose send threw.
+    // when it removes the handler of a request whose send threw, and when it
+    // settles with "send failed" a request whose queued frame's send threw as
+    // the connection opened. A transport may run the close callback inside
+    // send, or on its own thread while a send waits for a lock that the
+    // transport holds around that callback, as ixwebsocket does when a write
+    // fails: while it sends, ExchangeWsClient holds no lock that its close
+    // callback, or a request made from that callback, needs.
     virtual void send(const std::string& msg) = 0;
 
     virtual void set_on_message(MessageCb cb) = 0;

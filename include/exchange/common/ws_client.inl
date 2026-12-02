@@ -79,7 +79,14 @@ ExchangeWsClient::send_request(Req req, std::shared_ptr<std::condition_variable>
         }
     };
 
-    register_and_send(id, std::move(on_answer), frame, std::move(wake));
+    auto on_fail = [prom](std::string error) {
+        WsResponse<Resp> err;
+        err.ok    = false;
+        err.error = std::move(error);
+        prom->set_value(std::move(err));
+    };
+
+    register_and_send(id, {std::move(on_answer), std::move(on_fail), std::move(wake)}, frame);
     return {id, std::move(fut)};
 }
 
@@ -166,7 +173,15 @@ ExchangeWsClient::send_subscribe(Req req,
         prom->set_value({std::move(ws), std::move(handle)});
     };
 
-    register_and_send(id, std::move(on_ack), frame, std::move(wake));
+    // No subscription is installed, and the handle is inactive.
+    auto on_fail = [prom](std::string error) {
+        WsResponse<AckType> ws;
+        ws.ok    = false;
+        ws.error = std::move(error);
+        prom->set_value({std::move(ws), SubscriptionHandle{}});
+    };
+
+    register_and_send(id, {std::move(on_ack), std::move(on_fail), std::move(wake)}, frame);
     return {id, std::move(fut)};
 }
 
