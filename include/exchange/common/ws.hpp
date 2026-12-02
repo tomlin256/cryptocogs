@@ -51,6 +51,15 @@ using json = nlohmann::json;
 class ExchangeWsClient;
 
 // ── Transport interface ──────────────────────────────────────────────────────
+//
+// A transport has one connection open at a time, and may open another after
+// one closes: of its own accord, as IxWsConnection does, or on connect(). It
+// numbers them, and every frame names the connection that it is for: a
+// transport sends it on that connection or on none, so a frame meant for a
+// connection that has closed never goes out on the next one. A transport of
+// your own implements this interface: IxWsConnection (ix_ws_connection.hpp)
+// is one, and HeartbeatResponder (cryptocom/heartbeat_connection.hpp) one that
+// wraps another.
 
 class IWsConnection {
 public:
@@ -65,15 +74,30 @@ public:
     virtual void disconnect()                 = 0;
     virtual bool is_connected() const         = 0;
 
-    // Sends msg, or throws having sent nothing: ExchangeWsClient relies on that
-    // when it removes the handler of a request whose send threw, and when it
-    // settles with "send failed" a request whose queued frame's send threw as
-    // the connection opened. A transport may run the close callback inside
+    // The number of the connection that is open, or of the last one that was:
+    // 0 before any has opened, then 1, 2, and so on. It changes before the
+    // open callback of the connection that it names runs, so the open callback
+    // reads the number of its own connection. ExchangeWsClient reads it there,
+    // and names that connection in every frame it sends until the next open.
+    virtual std::uint64_t connection() const = 0;
+
+    // Sends msg on the connection numbered `connection` and returns true. A
+    // frame handed to a connection is lost if that connection closes before
+    // it has been written. Returns false when that connection is not open, or
+    // stops being open during the send: nothing of the frame goes out on any
+    // other connection, ever, though a write that fails part way may have put
+    // some of it on that one; that connection has closed or is closing, and
+    // its close callback has run or will run, or disconnect() has ended it.
+    // Throws, having sent nothing, when the frame cannot be sent for any other
+    // reason, the connection staying open: ExchangeWsClient relies on
+    // that when it removes the handler of a request whose send threw, and when
+    // it settles with "send failed" a request whose queued frame's send threw
+    // as the connection opened. A transport may run the close callback inside
     // send, or on its own thread while a send waits for a lock that the
     // transport holds around that callback, as ixwebsocket does when a write
     // fails: while it sends, ExchangeWsClient holds no lock that its close
     // callback, or a request made from that callback, needs.
-    virtual void send(const std::string& msg) = 0;
+    virtual bool send(const std::string& msg, std::uint64_t connection) = 0;
 
     virtual void set_on_message(MessageCb cb) = 0;
     virtual void set_on_open(OpenCb cb)       = 0;
@@ -133,11 +157,15 @@ public:
 
     // Remove the push callback and send the pre-built unsubscribe frame.
     // Idempotent — safe to call from any thread, including after the client
-    // is destroyed (the weak_ptr guards against use-after-free). The callback
-    // is destroyed once the frame has been sent or queued, with no lock of the
-    // client held: the destructor of what it captured may use the client
-    // (cancel another subscription, subscribe, make a request), and a frame
-    // that it sends follows the unsubscribe frame. When the send throws,
+    // is destroyed (the weak_ptr guards against use-after-free). The frame
+    // goes out on the connection that is open when cancel() is called, or,
+    // when none is, it is queued for the next to open, and it never goes out
+    // on a later one: when that connection closes before the frame goes out,
+    // the frame is dropped, since the subscription ended with it. The callback
+    // is destroyed once the frame has been sent, queued or dropped, with no
+    // lock of the client held: the destructor of what it captured may use the
+    // client (cancel another subscription, subscribe, make a request), and a
+    // frame that it sends follows the unsubscribe frame. When the send throws,
     // cancel() throws the transport's exception: the handle is inactive and
     // the callback removed, and the callback is destroyed as the exception
     // leaves, with no lock held.

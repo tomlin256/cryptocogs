@@ -231,6 +231,7 @@ TEST(CryptoComWsEvents, UserBalance_Synthetic) {
 
 TEST(CryptoComHeartbeat, AnswersAndSwallows) {
     auto inner = std::make_shared<MockWsConnection>();
+    inner->fire_open();                   // a heartbeat comes on an open connection, which the answer names
     HeartbeatResponder hb{inner};
 
     std::vector<std::string> forwarded;
@@ -257,9 +258,14 @@ TEST(CryptoComHeartbeat, ForwardsTransportMethods) {
     EXPECT_FALSE(hb.is_connected());
     hb.connect();
     EXPECT_TRUE(hb.is_connected());
-    hb.send("hello");
+    EXPECT_EQ(hb.connection(), 0u);
+    inner->fire_open();
+    EXPECT_EQ(hb.connection(), 1u);
+    EXPECT_TRUE(hb.send("hello", 1));
+    EXPECT_FALSE(hb.send("stale", 0));
     ASSERT_EQ(inner->sent().size(), 1u);
     EXPECT_EQ(inner->sent()[0], "hello");
+    EXPECT_EQ(inner->refused(), std::vector<std::string>{"stale"});
     hb.disconnect();
     EXPECT_FALSE(hb.is_connected());
 }
@@ -283,6 +289,7 @@ struct HeartbeatOutcome {
 
 HeartbeatOutcome feed_a_responder(const std::string& frame) {
     auto inner = std::make_shared<MockWsConnection>();
+    inner->fire_open();                   // open, so that an answer would be sent, and seen in `sent`
     HeartbeatResponder hb{inner};
     HeartbeatOutcome   out;
     hb.set_on_message([&out](const std::string& raw) { out.forwarded.push_back(raw); });
@@ -397,6 +404,7 @@ TEST(CryptoComHeartbeat, ForwardsAFrameAfterAStackResponderIsDestroyed) {
 TEST(CryptoComHeartbeat, AnswersAHeartbeatAfterTheResponderIsDestroyed) {
     const CallbackProbe probe;
     auto inner = std::make_shared<MockWsConnection>();
+    inner->fire_open();
     auto hb    = std::make_shared<HeartbeatResponder>(inner);
     hb->set_on_message(probe_forward());
     hb.reset();
