@@ -1,7 +1,8 @@
 # The install prefix holds only cryptocogs
 
 **Status:** Approved as written (2026-11-30), so D1 stands at its default. **Done (2026-11-30).** #21 is closed; so is #89, which
-the work opened (plan tomlplusplus-install-switch). Not released yet.
+the work opened (plan tomlplusplus-install-switch). Released in
+[v5.0.0](https://github.com/tomlin256/cryptocogs/releases/tag/v5.0.0) (2026-12-03).
 
 Closes [#21](https://github.com/tomlin256/cryptocogs/issues/21).
 

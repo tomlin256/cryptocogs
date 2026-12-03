@@ -1,8 +1,7 @@
 # `common/rest.hpp` declares no request templates
 
 **Status:** Approved as written (2026-11-30), so D1 to D3 stand at their defaults. **Done (2026-11-30).** #76 is closed; #90, which
-the work opened, is open. Not released yet: `main` carries the break under version 4.0.0, and the next release from it is v5.0.0
-(D1).
+the work opened, is open. Released in [v5.0.0](https://github.com/tomlin256/cryptocogs/releases/tag/v5.0.0) (2026-12-03).
 
 Closes [#76](https://github.com/tomlin256/cryptocogs/issues/76).
 
