@@ -1,8 +1,8 @@
 # A WebSocket request that times out leaves nothing behind
 
 **Status:** Approved as written (2026-12-01), so D1 to D4 stand at their defaults. **Done (2026-12-01).** #93 is closed; #94,
-which the work opened, is closed too (plan common-ws-request-the-connection-fails). Not released yet: the fix ships in v5.0.0
-(D1).
+which the work opened, is closed too (plan common-ws-request-the-connection-fails). Released in
+[v5.0.0](https://github.com/tomlin256/cryptocogs/releases/tag/v5.0.0) (2026-12-03).
 
 Closes [#93](https://github.com/tomlin256/cryptocogs/issues/93).
 

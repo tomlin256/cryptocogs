@@ -1,7 +1,8 @@
 # A WebSocket client destroys the callbacks it lets go of after its lock
 
 **Status:** Approved as written (2026-12-02), so D1 to D5 stand at their defaults. **Done (2026-12-02).** #95 and #96 are
-closed; #101, #102, #103, #104 and #106, which the work opened, are open. Not released yet: the fix ships in v5.0.0 (D1).
+closed; #101, #102, #103, #104 and #106, which the work opened, are open. Released in
+[v5.0.0](https://github.com/tomlin256/cryptocogs/releases/tag/v5.0.0) (2026-12-03).
 
 Closes [#95](https://github.com/tomlin256/cryptocogs/issues/95) and [#96](https://github.com/tomlin256/cryptocogs/issues/96).
 

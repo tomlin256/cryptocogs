@@ -1,7 +1,7 @@
 # toml++ needs no install switch
 
-**Status:** Approved as written (2026-11-30), so D1 stands at its default. **Done (2026-11-30).** #89 is closed. Not released
-yet.
+**Status:** Approved as written (2026-11-30), so D1 stands at its default. **Done (2026-11-30).** #89 is closed. Released in
+[v5.0.0](https://github.com/tomlin256/cryptocogs/releases/tag/v5.0.0) (2026-12-03).
 
 Closes [#89](https://github.com/tomlin256/cryptocogs/issues/89).
 
