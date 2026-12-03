@@ -322,11 +322,11 @@ TEST(Execute, TimesOutAndReturnsError) {
 // Group: subscribe (three-phase lifecycle)
 // ─────────────────────────────────────────────────────────────────────────────
 
-// The request goes into subscribe_async as std::move(sub_req) (or, in Cancel.RemovesPushCallback, as a temporary), not as a copy of a
-// named local. The tests do not use it again, and with -Werror GCC 15 rejects the copy in a ThreadSanitizer build (the sanitizers
-// workflow, -O2): the destructor of the local, whose std::optional<std::string> token is never engaged, is reported with
-// -Wmaybe-uninitialized, one of GCC's false positives with std::optional (PR 109561, PR 121173). Clang and GCC 13 do not report it,
-// so a copy put back goes unnoticed except in that job.
+// In this file a Kraken subscribe request goes into subscribe_async as std::move of a named local, or as a temporary, never as a
+// copy. No test uses it again, and with -Werror GCC 15 can reject a copy in a ThreadSanitizer build (the sanitizers workflow,
+// -O2): the destructor of the local, whose std::optional<std::string> token is never engaged, is reported with
+// -Wmaybe-uninitialized, one of GCC's false positives with std::optional (PR 109561, PR 121173). Which copies it reports depends on
+// what it inlines, and Clang and GCC 13 report none, so a copy put back can go unnoticed until that job.
 
 TEST(Subscribe, PushCallbackNotFiredBeforeAck) {
     auto [client, conn] = make_test_client();
@@ -418,7 +418,7 @@ TEST(Subscribe, HandleIsInactiveAfterFailedAck) {
     exchange::kraken::ws::TickerSubscribeRequest sub_req;
 
     auto fut = client->subscribe_async(
-        sub_req, [](const exchange::kraken::ws::TickerMessage&) {}
+        std::move(sub_req), [](const exchange::kraken::ws::TickerMessage&) {}
     );
 
     int64_t id = json::parse(conn->sent()[0])["req_id"].get<int64_t>();
@@ -434,7 +434,7 @@ TEST(Subscribe, HandleIsActiveAfterSuccessfulAck) {
     exchange::kraken::ws::TickerSubscribeRequest sub_req;
 
     auto fut = client->subscribe_async(
-        sub_req, [](const exchange::kraken::ws::TickerMessage&) {}
+        std::move(sub_req), [](const exchange::kraken::ws::TickerMessage&) {}
     );
 
     int64_t id = json::parse(conn->sent()[0])["req_id"].get<int64_t>();
@@ -482,7 +482,7 @@ TEST(Cancel, SendsUnsubscribeRequest) {
     sub_req.symbols = std::vector<std::string>{"BTC/USD"};
 
     auto fut = client->subscribe_async(
-        sub_req, [](const exchange::kraken::ws::TickerMessage&) {}
+        std::move(sub_req), [](const exchange::kraken::ws::TickerMessage&) {}
     );
 
     int64_t id = json::parse(conn->sent()[0])["req_id"].get<int64_t>();
@@ -565,7 +565,7 @@ TEST(Cancel, IsIdempotent) {
     exchange::kraken::ws::TickerSubscribeRequest sub_req;
 
     auto fut = client->subscribe_async(
-        sub_req, [](const exchange::kraken::ws::TickerMessage&) {}
+        std::move(sub_req), [](const exchange::kraken::ws::TickerMessage&) {}
     );
 
     int64_t id = json::parse(conn->sent()[0])["req_id"].get<int64_t>();
@@ -784,7 +784,7 @@ TEST(WsErrorHandler, NotInvokedOnValidPushFrame) {
     // Subscribe so the push callback is installed.
     exchange::kraken::ws::TickerSubscribeRequest sub_req;
     sub_req.symbols = std::vector<std::string>{"BTC/USD"};
-    auto fut = client->subscribe_async(sub_req, [](const exchange::kraken::ws::TickerMessage&) {});
+    auto fut = client->subscribe_async(std::move(sub_req), [](const exchange::kraken::ws::TickerMessage&) {});
     int64_t id = json::parse(conn->sent()[0])["req_id"].get<int64_t>();
     conn->inject_message(make_subscribe_ack(id));
     EXPECT_TRUE(fut.get().first.ok);
@@ -1077,7 +1077,7 @@ TEST(WsErrorIsolation, ThrowingPushCallbackIsContained) {
     sub_req.symbols = std::vector<std::string>{"BTC/USD"};
 
     auto fut = client->subscribe_async(
-        sub_req,
+        std::move(sub_req),
         [](const exchange::kraken::ws::TickerMessage&) {
             throw std::runtime_error("push callback boom");
         });
