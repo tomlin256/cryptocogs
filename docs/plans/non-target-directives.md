@@ -1,6 +1,6 @@
 # Options go to targets: no directory-wide directive for CMake 4.5 to report
 
-**Status:** Approved as written (2026-12-05), so D1 to D4 stand at their defaults.
+**Status:** Approved as written (2026-12-05), so D1 to D4 stand at their defaults. Steps 0 and 1 are done (Outcome).
 
 Closes [#107](https://github.com/tomlin256/cryptocogs/issues/107).
 
@@ -194,4 +194,49 @@ released.
 
 ## Outcome
 
-Not started.
+**Step 0** (`1cd5482`). The plan is committed as approved; #107 was filed before it.
+
+**Step 1** (`4265ab5`). On the Mac (Apple clang 21, CMake 4.4.5), offline:
+
+- **The compare.** Before the change, `debug-macos-arm64` (with the benchmarks on) and `asan-macos-arm64` had 184 and 159 compile
+  commands and 68 and 64 `link.txt` files. After it, every one of them is the same, byte for byte, in both trees: not even an
+  option's place on a line moved, since no target of this repo, and no dependency's target that the sanitizer reaches here, sets
+  options of its own. Each configure prints #26's two deprecation warnings and nothing else, as before.
+- **The suites.** Full builds of both trees with no warning; `ctest` passes 822 of 822 in `debug-macos-arm64` and 825 of 825 in
+  `asan-macos-arm64` (`ASAN_OPTIONS=symbolize=0 UBSAN_OPTIONS=symbolize=0`), five more than at `e19b272` in each (the same two
+  configurations of `e19b272` and of the change, configured and not built, list 65 and 70, and 68 and 73). On CMake 4.4.5
+  `test_strict_configure` skips with its status line, `test_cmake_diagnostics` runs 5 cases and `test_target_options` 150.
+- **A project that sets `CRYPTOCOGS_SANITIZE=asan` and fetches cryptocogs** (the parent of the Problem section, CMake 4.4.5): its
+  31 compile commands and 7 `link.txt` files are the same before and after; 30 of the commands, cryptocogs's, carry the options,
+  and the parent's own does not.
+
+On Kitware's CMake 4.5.1, with `-Werror=author -Werror=deprecated`:
+
+| Configure | At `e19b272` | After |
+|---|---|---|
+| The parent of the Problem section | 1 error, `src/CMakeLists.txt:7` | exit 0, no report |
+| The same with `CRYPTOCOGS_SANITIZE=asan` | 3 errors, `CMakeLists.txt:104`, `:105` too | exit 0, no report |
+| The top level, the tests and the benchmarks on | 16 errors | 2 errors, #26's deprecations; IXWebSocket's, googletest's and google benchmark's 11 calls are warnings, and no report names a file of this repo |
+| The same with `-Wno-error=deprecated` | | exit 0 |
+| The top level, asan, the benchmarks off | 9 errors | 2 errors, #26's; 3 warnings; with `-Wno-error=deprecated`, exit 0 |
+
+With `tests/CMakeLists.txt`'s include of FetchContent kept, google benchmark's eight calls stayed errors at the top level, which is
+why it goes. A 4.5.1 tree of the top level, configured with `-Wno-error=deprecated` and the benchmarks on, runs the 35 tests that
+need no build, 35 of 35: `test_target_options` 151 cases, `test_non_target_directives` 47 files, its fixtures 8 cases,
+`test_cmake_diagnostics` 8 cases and `test_strict_configure` 7 configures among them.
+
+Hand-made changes to scratch copies of the checkout, each failing the test that pins it, and the unchanged copy passing them all:
+
+| Change | Fails |
+|---|---|
+| `include_directories(.)` in `tests/unit/CMakeLists.txt`; `add_compile_options(-Wall)` at the top of `src/CMakeLists.txt`; `ADD_DEFINITIONS(-DX)` in `cmake/cryptocogs_warnings.cmake`; `link_libraries(m)` in `cmake/cryptocogsConfig.cmake.in`; the scan reading itself | `test_non_target_directives`, naming each file and line |
+| the scan case-blind; `.claude`, then `node_modules`, read; trailing comments read | `test_non_target_directives_fixtures`: the rejects case, then the accepts case |
+| `IN` ignored; `IN` descending into what FetchContent added; a FetchContent directory named in `IN` dropped; a rule on where the sources are in place of the build directory; `LINK` given to static libraries; the function calling `add_compile_options` | `test_target_options`, at the targets each pins (the last also in its strict case on 4.5.1) |
+| the gate's flags spelt `-Werror=autor` | `test_cmake_diagnostics` (4.5.1): CMake rejects the category |
+| no demotion; the demotion after the include; `tests/CMakeLists.txt` including FetchContent again; the version test inverted | `test_strict_configure` (4.5.1), its three strict cases |
+| no top-level condition on the demotion | `test_strict_configure` (4.5.1), its parent case alone |
+| `add_compile_options(-Wall)` back at the end of the root | `test_non_target_directives`, and every strict case of `test_strict_configure` (4.5.1) |
+| the warning flags without `tests/benchmarks`; with no `IN`; `IN` descending into what FetchContent added | `test_warning_option`: the benchmarks' units lack the flags; 50 of 50 dependency units have them; 9 do (backward-cpp's, spdlog's) |
+| the sanitizer's call left out | `test_sanitize_option`: every unit lacks the options |
+
+Nothing deviated from the plan.
