@@ -22,9 +22,10 @@
 # a green test run over a real finding. With the flag the first report aborts the process, so the test fails.
 # ASan aborts on its own and TSan exits non-zero once it has reported, so neither needs it.
 #
-# The options go in front of every FetchContent dependency (see the root CMakeLists.txt), so third-party code is
-# instrumented too. ThreadSanitizer needs that: it only sees synchronisation it can intercept or instrument, so
-# a lock-free handshake inside uninstrumented code reads as a race on our side.
+# The options go to every target of the tree, the FetchContent dependencies' included (the root CMakeLists.txt gives
+# them, once its last target is made), so third-party code is instrumented too. ThreadSanitizer needs that: it only
+# sees synchronisation it can intercept or instrument, so a lock-free handshake inside uninstrumented code reads as
+# a race on our side.
 
 # cryptocogs_sanitizer_flags(<mode> <compile-out> <link-out>)
 #
