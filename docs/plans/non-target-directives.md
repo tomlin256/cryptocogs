@@ -1,6 +1,7 @@
 # Options go to targets: no directory-wide directive for CMake 4.5 to report
 
-**Status:** Approved as written (2026-12-05), so D1 to D4 stand at their defaults. Steps 0 and 1 are done (Outcome).
+**Status:** Approved as written (2026-12-05), so D1 to D4 stand at their defaults. **Done (2026-12-05):** released in
+[v5.0.1](https://github.com/tomlin256/cryptocogs/releases/tag/v5.0.1); #107 is closed. The Outcome has each step.
 
 Closes [#107](https://github.com/tomlin256/cryptocogs/issues/107).
 
@@ -240,3 +241,18 @@ Hand-made changes to scratch copies of the checkout, each failing the test that 
 | the sanitizer's call left out | `test_sanitize_option`: every unit lacks the options |
 
 Nothing deviated from the plan.
+
+**Step 2** (`93d3ed2`, tag `v5.0.1`). The gate before the tag:
+
+- On the Mac: the clang-tidy gate (LLVM 23) on `debug-macos-arm64`, 120 of 120.
+- In `ubuntu-dev` (GCC 13.3, CMake 4.4.5, aarch64), at `-j4`: `debug-linux-arm64` built with no compiler warning, 822 of 822;
+  `asan-linux-arm64` 825 of 825 with CI's `ASAN_OPTIONS` and `UBSAN_OPTIONS`, with nothing to recompile, since no compile line
+  moved; `tsan-linux-arm64` built, and its coverage test, canaries and option tests 9 of 9; the clang-tidy gate
+  (`clang-tidy-23`) 113 of 113.
+- Where it differs from Step 2's text: the Linux gate built `debug-linux-arm64`, the everyday tree, in place of
+  `release-linux-arm64`, and ran only the named tests of the tsan tree; CI's nightly runs the rest.
+
+Then the push, the annotated tag on the bump commit, and the release, Latest, with notes that list every commit since v5.0.0.
+CI on `main` at `93d3ed2`: "CMake on a single platform" (run 47513693231) and "clang-tidy" (run 47513693246) are green.
+
+**Step 3.** This record, a closing comment on #107 and #107 closed.
