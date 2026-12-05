@@ -16,11 +16,11 @@
 # root does not even declare the option there). The flags are never put on a target's INTERFACE or in the cache, for the same
 # reason; test_warning_option holds that.
 #
-# What the function cannot say is where the list is applied, which is the other half of the design. add_compile_options reaches
-# only the targets created after it in that directory and below, and this project fetches its dependencies in two files, so a
-# call in the root either reaches the dependencies or misses src/ (plan warnings-as-errors measured both). Each directory of the
-# project's own targets therefore applies the list at its top, after any dependency it fetches: src/, tests/ (after its last
-# fetch) and tests/benchmarks/. A directory added later does the same, and test_warning_option fails if it does not.
+# What the function cannot say is where the list is applied, which is the other half of the design. The root CMakeLists.txt gives
+# it, once its last target is made, to the targets of src/, tests/ and tests/benchmarks/ and of the directories they add, less the
+# dependencies that FetchContent adds there (cmake/cryptocogs_target_options.cmake): tests/ fetches backward-cpp, spdlog and CLI11
+# itself. A directory of the project's own that the root adds later is named there too, and test_warning_option fails if it is
+# not.
 
 # cryptocogs_warning_flags(<compiler-id> <top-level> <werror> <out>)
 #

@@ -53,7 +53,7 @@ The guard (top of `CMakeLists.txt`; `cmake/cryptocogs_platform.cmake`; top-level
 
 ### Sanitizers
 
-`-DCRYPTOCOGS_SANITIZE=asan` (AddressSanitizer + UBSan) or `tsan` instruments the whole tree, fetched dependencies included (the options are set before the first `FetchContent_MakeAvailable`: `cmake/cryptocogs_sanitize.cmake`). One mode per tree: use the presets.
+`-DCRYPTOCOGS_SANITIZE=asan` (AddressSanitizer + UBSan) or `tsan` instruments the whole tree, fetched dependencies included (`cmake/cryptocogs_sanitize.cmake`; the root gives the options to the targets once the last one is made). One mode per tree: use the presets.
 
 ```bash
 cmake --preset asan-macos-arm64 && cmake --build --preset asan-macos-arm64 -j
@@ -63,7 +63,7 @@ TSAN_OPTIONS=second_deadlock_stack=1 ctest --preset tsan-macos-arm64     # after
 
 In the container (`asan-linux-arm64`, `tsan-linux-arm64`) use CI's options: `ASAN_OPTIONS` plus `detect_leaks=1` (macOS has no LeakSanitizer), `TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1`.
 
-- A sanitizer tree adds `sanitizer_canary_*` and `test_sanitizer_coverage` (every compile unit and link line carries the options); `test_sanitize_flags` and `test_sanitize_option` run in every tree. A red canary means the options no longer reach the compiler or the optimiser deleted the violation (`canary_ubsan.cpp` says how GCC does it). Options set below an `add_subdirectory` leave the canaries green; the compile half of `test_sanitizer_coverage` goes red.
+- A sanitizer tree adds `sanitizer_canary_*` and `test_sanitizer_coverage` (every compile unit and link line carries the options); `test_sanitize_flags` and `test_sanitize_option` run in every tree. A red canary means the options no longer reach the compiler or the optimiser deleted the violation (`canary_ubsan.cpp` says how GCC does it). A target made below the root's `cryptocogs_add_target_options` calls is uninstrumented: the canaries stay green, the compile half of `test_sanitizer_coverage` goes red.
 - UBSan aborts (`-fno-sanitize-recover=undefined`): the first report fails the test. There is no TSan suppression file; adding one needs Rob's OK. Hand-made `-fsanitize=…` trees are unguarded. Proving a leak fix: `docs/dev-recipes.md`.
 
 ### clang-tidy (opt-in)
@@ -86,7 +86,7 @@ cmake --preset debug-macos-arm64 -DCRYPTOCOGS_CLANG_TIDY=     # off again
 Our own targets compile with `-Wall -Wextra -Wpedantic -Werror=deprecated-declarations` and, by default, `-Werror` (`cmake/cryptocogs_warnings.cmake`; plan warnings-as-errors). `CRYPTOCOGS_WARNINGS_AS_ERRORS` is declared at the top level only, so a project that fetches cryptocogs keeps its own flags. `-DCRYPTOCOGS_WARNINGS_AS_ERRORS=OFF` is the way out when a newer compiler's new warning cannot wait (the deprecation error stays); a tree keeps the value it was configured with, so `cmake --preset <tree> -UCRYPTOCOGS_WARNINGS_AS_ERRORS` adopts the default.
 
 - Fix a warning, never silence it. The one exception is a confirmed compiler false positive: silence it at that one site, for that one compiler, with a comment naming the bug. A warning from a dependency's header in our unit is cured by marking the dependency `SYSTEM` in its `FetchContent_Declare`. Turning a warning off for the whole build needs Rob's OK.
-- Each directory of our targets applies the flags itself, as its first act and after any dependency it fetches (`src/`, `tests/`, `tests/benchmarks/`); a fetch added to `tests/CMakeLists.txt` goes above its call. The reasons are in the root `CMakeLists.txt`; `test_warning_option` fails for a directory that misses it, `test_warning_flags` pins the flags.
+- Options go to targets, never to a directory: the root's "Options for targets" block gives the flags `IN src tests tests/benchmarks` (`cmake/cryptocogs_target_options.cmake`), so a new directory of ours is named there and no target is made below it. `test_warning_option` fails for a directory that misses the flags, `test_warning_flags` pins them, and `test_non_target_directives` refuses the seven directives that CMake 4.5 reports (`add_compile_options` and six like it). Only the root includes FetchContent: its demotion of googletest's, IXWebSocket's and google benchmark's directives to warnings holds for the later fetches only while no other file includes it (`test_strict_configure`, CMake 4.5+).
 - The compilers disagree (Apple clang, GCC 13, CI's GCC 15.2): build the whole tree on Apple clang and on GCC before pushing code, in every configuration the workflows build (`release-`, `asan-`, `tsan-linux-…`). Known differences and the container recipe: `docs/dev-recipes.md`.
 
 ### CI (`.github/workflows/`)

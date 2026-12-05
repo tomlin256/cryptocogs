@@ -39,7 +39,23 @@ project(CRYPTOCOGS VERSION 5.0.0 LANGUAGES CXX)
 # with the floor at 4.0: the floor is this project's, not theirs.
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
-include(FetchContent)
+# CMake 4.5 reports a directory-wide option, definition or include path as a non-target-directive, and -Werror=author (or its older
+# spelling -Werror=dev) makes that an error. Three of the fetched dependencies make such calls and are not this project's to
+# change: googletest (include_directories, google/googletest#5176), IXWebSocket (add_definitions) and google benchmark
+# (add_definitions, add_compile_definitions, include_directories). So what this project fetches reports them as warnings, and its
+# own files still get the error. A macro runs with the diagnostics that were in force where it was defined, and
+# FetchContent_MakeAvailable adds a subdirectory through macros that include(FetchContent) defines, so the demotion is in force for
+# this include and not for the later calls. The module has no include guard, so an include defines the macros again for every call
+# after it: no other file of this project includes it, and only the top level demotes, so that a subproject's include cannot
+# carry the demotion to its parent's later calls. Before 4.5 the category does not exist. test_strict_configure holds all of this.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT CMAKE_VERSION VERSION_LESS 4.5)
+    block(SCOPE_FOR DIAGNOSTICS)
+        cmake_diagnostic(DEMOTE CMD_NON_TARGET_DIRECTIVE WARN)
+        include(FetchContent)
+    endblock()
+else()
+    include(FetchContent)
+endif()
 include(GNUInstallDirs)
 
 set(CMAKE_CXX_STANDARD 23)
@@ -89,11 +105,11 @@ option(CRYPTOCOGS_INSTALL "Generate install rules and a CMake package config" ${
 # presets make (build/asan-<os>-<arch>, build/tsan-<os>-<arch>): the options reach every target, so a tree is one
 # mode or none.
 #
-# This sits BEFORE the first FetchContent_MakeAvailable on purpose. A directory's compile and link options are
-# copied into each target as it is created, so they reach the fetched dependencies only if they are set first, and
-# ThreadSanitizer needs the dependencies instrumented too (a hand-rolled handshake inside uninstrumented code reads
-# as a race on our side). A subdirectory added above this block would be quietly uninstrumented:
-# test_sanitizer_coverage (tests/sanitize_checks/) fails, in a sanitizer tree, if any compile unit or executable is.
+# The mode is read and checked here, before anything is fetched, so a mistyped value stops the configure at once. The options
+# are given to the targets at the end of this file ("Options for targets"), the fetched dependencies' included, because
+# ThreadSanitizer needs the dependencies instrumented too (a hand-rolled handshake inside uninstrumented code reads as a race on
+# our side). A target made below that call would be quietly uninstrumented: test_sanitizer_coverage (tests/sanitize_checks/)
+# fails, in a sanitizer tree, if any compile unit or executable is.
 #-------------------------------------------------------------------------------
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/cryptocogs_sanitize.cmake)
@@ -101,8 +117,6 @@ set(CRYPTOCOGS_SANITIZE "OFF" CACHE STRING "Sanitizer: OFF, asan (address + unde
 set_property(CACHE CRYPTOCOGS_SANITIZE PROPERTY STRINGS OFF asan tsan)
 cryptocogs_sanitizer_flags("${CRYPTOCOGS_SANITIZE}" _cryptocogs_sanitize_compile _cryptocogs_sanitize_link)
 if(_cryptocogs_sanitize_compile)
-    add_compile_options(${_cryptocogs_sanitize_compile})
-    add_link_options(${_cryptocogs_sanitize_link})
     message(STATUS "cryptocogs: sanitizer '${CRYPTOCOGS_SANITIZE}' (${_cryptocogs_sanitize_link})")
 endif()
 
@@ -147,12 +161,10 @@ endif()
 # the rule). OFF is the way out for a build that cannot wait for the fix; the deprecation error stays. An existing tree keeps the
 # value it was configured with (the cache holds it): cmake --preset <tree> -UCRYPTOCOGS_WARNINGS_AS_ERRORS adopts the default.
 #
-# This block only works out the list. add_compile_options reaches the targets created after it, in its directory and below, and this
-# project fetches its dependencies in two files (this one and tests/CMakeLists.txt) with add_subdirectory(src) between them, so a
-# call here would either reach the dependencies or miss src/ (plan warnings-as-errors measured both). Each directory of the
-# project's own targets applies the list itself, as its first act and after any dependency it fetches: src/, tests/ and
-# tests/benchmarks/. A directory that the root adds later does the same (one that tests/ adds after its own call inherits the
-# flags from it), and test_warning_option fails if it does not.
+# This block only works out the list. The flags are given at the end of this file ("Options for targets") to the targets of src/,
+# tests/ and tests/benchmarks/ and of the directories they add, which are the project's own, and to no dependency, not even one
+# that tests/ fetches itself. A directory of the project's own that the root adds later is named there too, and
+# test_warning_option fails if it is not.
 #-------------------------------------------------------------------------------
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/cryptocogs_warnings.cmake)
@@ -289,6 +301,32 @@ if(CRYPTOCOGS_BUILD_BENCHMARKS)
 
     add_subdirectory(tests/benchmarks)
   endif()
+endif()
+
+#-------------------------------------------------------------------------------
+# Options for targets
+#
+# The sanitizer options and the warning flags are given to targets, not to a directory: add_compile_options() and
+# add_link_options() are non-target directives, which CMake 4.5 reports and a strict configure (-Werror=author) refuses, and
+# test_non_target_directives holds every CMake file of the checkout to none. One function visits the finished tree
+# (cmake/cryptocogs_target_options.cmake), so this sits after the last target is made, and a target made below it has none of the
+# options: test_warning_option and test_sanitizer_coverage fail on its units.
+#
+# The sanitizer options go to every target of this project's tree, the fetched dependencies' included, whenever a mode is set: at
+# the top level that is the whole build, and a project that fetches cryptocogs and sets CRYPTOCOGS_SANITIZE has cryptocogs's
+# targets and the dependencies that cryptocogs fetches instrumented, and its own targets left to itself. The warning flags go to
+# the targets of src/, tests/ and tests/benchmarks/ and of the directories they add, less the dependencies that FetchContent adds
+# there (tests/ fetches backward-cpp, spdlog and CLI11 itself); below the top level the list is empty and nothing is called. The
+# sanitizer's call comes first, so that a unit carries the sanitizer's options before the warning flags. test_target_options holds
+# the function, and test_sanitize_option, test_sanitizer_coverage and test_warning_option its two uses.
+#-------------------------------------------------------------------------------
+
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/cryptocogs_target_options.cmake)
+if(_cryptocogs_sanitize_compile)
+    cryptocogs_add_target_options(COMPILE ${_cryptocogs_sanitize_compile} LINK ${_cryptocogs_sanitize_link})
+endif()
+if(_cryptocogs_warning_options)
+    cryptocogs_add_target_options(IN src tests tests/benchmarks COMPILE ${_cryptocogs_warning_options})
 endif()
 
 #-------------------------------------------------------------------------------

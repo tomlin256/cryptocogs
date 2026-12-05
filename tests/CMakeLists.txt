@@ -1,5 +1,3 @@
-include(FetchContent)
-
 #-------------------------------------------------------------------------------
 # backward-cpp (stack traces on crash for example programs)
 #
@@ -39,17 +37,6 @@ FetchContent_Declare(
   GIT_TAG        v2.4.2
 )
 FetchContent_MakeAvailable(CLI11)
-
-#-------------------------------------------------------------------------------
-# This project's own warning flags (plan warnings-as-errors)
-#
-# Here, after the last fetch above and before the first target below: add_compile_options reaches only the targets created after
-# it, in this directory and in unit/, so none of the dependencies above gets the flags and every target below does. That is why
-# example_backward is made here and not beside backward-cpp. The root CMakeLists.txt has the reasons, and the rule for a new
-# directory: a fetch added to this file goes above this block.
-#-------------------------------------------------------------------------------
-
-add_compile_options(${_cryptocogs_warning_options})
 
 # Backward-cpp's stack traces for the example programs; the object library is this project's own code (examples/backward_init.cpp).
 add_library(example_backward OBJECT examples/backward_init.cpp)
@@ -163,7 +150,7 @@ endif()
 # The README's C++ (plan readme-snippets-and-venue-sections)
 #
 # Each C++ block of README.md is a copy of a file of readme_snippets/, and test_readme_snippets holds the copies equal. The files
-# are compiled here, with this directory's warning flags, and never run: they would talk to the venues. One OBJECT library per
+# are compiled here, with this project's warning flags, and never run: they would talk to the venues. One OBJECT library per
 # venue, behind that venue's flag, of the files named <venue>_*.cpp, which is the name test_readme_snippets requires, so a new file
 # is compiled without an edit here.
 #-------------------------------------------------------------------------------
@@ -643,4 +630,86 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
                      -DCLI11_SRC=${cli11_SOURCE_DIR}
                      "-DGOOGLEBENCHMARK_SRC=${_cryptocogs_benchmark_src}"
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/warning_checks/check_warning_option.cmake)
+endif()
+
+#-------------------------------------------------------------------------------
+# Options go to targets, and no CMake file calls a non-target directive: plain cmake -P scripts
+#-------------------------------------------------------------------------------
+
+# cmake/cryptocogs_target_options.cmake holds the one function that gives options to the targets of a directory tree, which the root
+# calls for the sanitizer options and the warning flags. This holds it to a stub project that the check writes and configures once:
+# the options reach the targets asked about at every depth and no others, and not a dependency that FetchContent adds below a
+# directory named to it; compile options go to every executable and library and link options only to what links; an INTERFACE
+# library, a custom target and an imported target are left alone; a target made after the call has none; two calls add up; and a
+# wrong call is refused by name. On CMake 4.5 or later it also configures the stub with the strict flags, which proves that the
+# function calls no non-target directive. It compiles nothing and needs no network. Top level only.
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    add_test(NAME test_target_options
+             COMMAND ${CMAKE_COMMAND}
+                     -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+                     -DSCRATCH_ROOT=${CMAKE_CURRENT_BINARY_DIR}/cmake_checks
+                     "-DGENERATOR=${CMAKE_GENERATOR}"
+                     -DCXX=${CMAKE_CXX_COMPILER}
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_checks/check_target_options.cmake)
+endif()
+
+# CMake 4.5 reports add_compile_options() and six like it as non-target directives, and a strict configure (-Werror=author), which a
+# project that fetches cryptocogs may run, makes each report an error; a CMake before 4.5 reports nothing, so a configure on such a
+# host cannot show one. check_non_target_directives.cmake reads the code of every CMakeLists.txt, *.cmake and *.cmake.in of the
+# checkout instead, and a hit names file:line and the command. It asks for at least three files, so that a moved layout cannot pass
+# by reading nothing. test_non_target_directives_fixtures holds the script's own behaviour over trees that it writes at run time:
+# every one of the seven commands in the spellings a call has is found, and the report is exactly those calls, with none for a
+# comment, a string or a target command; a build tree, .git, .claude, .cache and node_modules are not read; and the floor and the
+# usage are refused. Both are plain scripts, so they run in every tree. Top level only, where the checkout they read is this
+# project's own.
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    add_test(NAME test_non_target_directives
+             COMMAND ${CMAKE_COMMAND}
+                     -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+                     -DMIN_FILES=3
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_checks/check_non_target_directives.cmake)
+    add_test(NAME test_non_target_directives_fixtures
+             COMMAND ${CMAKE_COMMAND}
+                     -DSCRATCH_ROOT=${CMAKE_CURRENT_BINARY_DIR}/cmake_checks
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_checks/check_non_target_directives_fixtures.cmake)
+endif()
+
+# The strict configure flags, -Werror=author -Werror=deprecated. On CMake 4.4 or later a probe project shows that they make an author
+# warning and a deprecation fatal; an older CMake ignores -Werror=author without a word, so there the check says so and passes. On
+# CMake 4.5 or later three more probes hold the non-target-directive category that the flags make an error: a directory-wide option
+# is an error under them and silent without them, and a target command is accepted. The probes compile nothing and need no network.
+# Top level only.
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    add_test(NAME test_cmake_diagnostics
+             COMMAND ${CMAKE_COMMAND}
+                     -DSCRATCH_ROOT=${CMAKE_CURRENT_BINARY_DIR}/cmake_checks
+                     "-DGENERATOR=${CMAKE_GENERATOR}"
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_checks/check_cmake_diagnostics.cmake)
+endif()
+
+# A strict configure of the real project. On CMake 4.5 or later, which reports a directory-wide include path as a
+# non-target-directive and makes that an error under -Werror=author, the check configures the root offline into scratch trees, in the
+# default, asan and tsan configurations, the tests on and the benchmarks where this tree has them: each must exit 0 with no CMake
+# Error, googletest's own calls must be the warnings that the root's demotion makes of them, and none may be for a file of this
+# project. With no flags the configure says nothing about the category. A copy of the root with a directive of its own at the end
+# must still get the error, and so must a parent project that adds cryptocogs and then fetches a dependency of its own that makes
+# the same call, since only the top level demotes. Before 4.5 it is skipped and says so. It is given this tree's compiler, generator
+# and dependency sources, as test_warning_option is (the benchmark's sources are named above), so it compiles nothing and needs no
+# network. Top level only.
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    add_test(NAME test_strict_configure
+             COMMAND ${CMAKE_COMMAND}
+                     -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+                     -DSCRATCH_ROOT=${CMAKE_CURRENT_BINARY_DIR}/cmake_checks
+                     "-DGENERATOR=${CMAKE_GENERATOR}"
+                     -DCXX=${CMAKE_CXX_COMPILER}
+                     -DNLOHMANN_JSON_SRC=${nlohmann_json_SOURCE_DIR}
+                     -DTOMLPLUSPLUS_SRC=${tomlplusplus_SOURCE_DIR}
+                     -DIXWEBSOCKET_SRC=${ixwebsocket_SOURCE_DIR}
+                     -DGOOGLETEST_SRC=${googletest_SOURCE_DIR}
+                     -DBACKWARD_SRC=${backward_SOURCE_DIR}
+                     -DSPDLOG_SRC=${spdlog_SOURCE_DIR}
+                     -DCLI11_SRC=${cli11_SOURCE_DIR}
+                     "-DGOOGLEBENCHMARK_SRC=${_cryptocogs_benchmark_src}"
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_checks/check_strict_configure.cmake)
 endif()

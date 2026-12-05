@@ -1,12 +1,4 @@
 #-------------------------------------------------------------------------------
-# This project's own warning flags (plan warnings-as-errors): the first act of the directory, so that every library made below
-# gets them. This directory fetches nothing, so no dependency can. The root CMakeLists.txt has the reasons, and the rule for a new
-# directory.
-#-------------------------------------------------------------------------------
-
-add_compile_options(${_cryptocogs_warning_options})
-
-#-------------------------------------------------------------------------------
 # Common scaffold — the exchange-agnostic code that every adapter shares: the
 # generic ExchangeWsClient and its reconnect machinery, TickPrice, the canonical
 # enums and the credentials-file loader.
