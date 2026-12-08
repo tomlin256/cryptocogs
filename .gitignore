@@ -2,3 +2,5 @@ cmake-build-*
 .idea
 build*
 .cache/
+# The copy of build-tools in cmake/shared/ (docs/dev-recipes.md): build* would match its modules.
+!/cmake/shared/**

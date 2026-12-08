@@ -58,6 +58,16 @@ macOS has no LeakSanitizer, so the proof that a test catches a leak is a Linux r
 3. The old code is reported with its allocation site and the test is red. Put the fixed file back the same way (`git show HEAD:<path> | docker exec -i ubuntu-dev tee …`) and run the script again: it is clean.
 4. Remove the copy when done: `docker exec ubuntu-dev rm -rf /tmp/leakproof`.
 
+## Moving the copy of build-tools
+
+`cmake/shared/` is a copy of [build-tools](https://github.com/tomlin256/build-tools) at the tag that `cmake/shared/MANIFEST` names: the function that gives options to targets, and checks that `tests/CMakeLists.txt` and CI run. It is never edited here; a fix is made and released there. To take a release, from a checkout of build-tools:
+
+```bash
+cmake -DTAG=vX.Y.Z -DDEST=<cryptocogs>/cmake/shared -P <build-tools>/tools/vendor.cmake
+```
+
+Then the full build and tests, and one commit, `build: take build-tools vX.Y.Z`, with the release's notes in its body. `test_build_tools_copy` holds the copy to its `MANIFEST`, and CI holds it to the tag. The module names start with `build`: `.gitignore` re-includes the directory, and a copy of the checkout must exclude `/build*`, not `build*`.
+
 ## Releasing
 
 A release is a `chore: bump version to X.Y.Z` commit (the `project(CRYPTOCOGS VERSION X.Y.Z …)` line of `CMakeLists.txt`, which `test_package_version` derives its table from, and the `GIT_TAG` example in `README.md`; a major also changes the `find_package(cryptocogs N)` lines there), an annotated tag `vX.Y.Z` whose message starts `vX.Y.Z - <summary>`, and a GitHub Release: `gh release create vX.Y.Z --verify-tag --title … --notes-file …`, Markdown notes with a `compare/vPREV...vX.Y.Z` link. A tag alone is not a release. A layout change to a public type is a major (`find_package(cryptocogs N)` is `SameMajorVersion`).
