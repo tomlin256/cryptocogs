@@ -633,58 +633,34 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
 endif()
 
 #-------------------------------------------------------------------------------
-# Options go to targets, and no CMake file calls a non-target directive: plain cmake -P scripts
+# Options go to targets, and no CMake file calls a non-target directive: the checks of the copy of build-tools
 #-------------------------------------------------------------------------------
 
-# cmake/cryptocogs_target_options.cmake holds the one function that gives options to the targets of a directory tree, which the root
-# calls for the sanitizer options and the warning flags. This holds it to a stub project that the check writes and configures once:
-# the options reach the targets asked about at every depth and no others, and not a dependency that FetchContent adds below a
-# directory named to it; compile options go to every executable and library and link options only to what links; an INTERFACE
-# library, a custom target and an imported target are left alone; a target made after the call has none; two calls add up; and a
-# wrong call is refused by name. On CMake 4.5 or later it also configures the stub with the strict flags, which proves that the
-# function calls no non-target directive. It compiles nothing and needs no network. Top level only.
+# cmake/shared/ is a copy of build-tools at a tag. It holds the function that gives options to the targets of a directory tree, which
+# the root calls for the sanitizer options and the warning flags, and the checks below that run over this checkout; build-tools holds
+# their behaviour to its own tests. This holds the copy to its MANIFEST, offline, and CI holds both to the tag
+# (cmake-single-platform.yml). Top level only.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
-    add_test(NAME test_target_options
+    add_test(NAME test_build_tools_copy
              COMMAND ${CMAKE_COMMAND}
-                     -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
-                     -DSCRATCH_ROOT=${CMAKE_CURRENT_BINARY_DIR}/cmake_checks
-                     "-DGENERATOR=${CMAKE_GENERATOR}"
-                     -DCXX=${CMAKE_CXX_COMPILER}
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_checks/check_target_options.cmake)
+                     -DCOPY_DIR=${PROJECT_SOURCE_DIR}/cmake/shared
+                     -P ${PROJECT_SOURCE_DIR}/cmake/shared/checks/check_copy.cmake)
 endif()
 
 # CMake 4.5 reports add_compile_options() and six like it as non-target directives, and a strict configure (-Werror=author), which a
 # project that fetches cryptocogs may run, makes each report an error; a CMake before 4.5 reports nothing, so a configure on such a
-# host cannot show one. check_non_target_directives.cmake reads the code of every CMakeLists.txt, *.cmake and *.cmake.in of the
-# checkout instead, and a hit names file:line and the command. It asks for at least three files, so that a moved layout cannot pass
-# by reading nothing. test_non_target_directives_fixtures holds the script's own behaviour over trees that it writes at run time:
-# every one of the seven commands in the spellings a call has is found, and the report is exactly those calls, with none for a
-# comment, a string or a target command; a build tree, .git, .claude, .cache and node_modules are not read; and the floor and the
-# usage are refused. Both are plain scripts, so they run in every tree. Top level only, where the checkout they read is this
-# project's own.
+# host cannot show one. The copy's check reads the code of every CMakeLists.txt, *.cmake and *.cmake.in of the checkout instead, and
+# a hit names file:line and the command. It asks for at least three files, so that a moved layout cannot pass by reading nothing. Two
+# places write the commands as text and are not read: the copy, which build-tools holds, and check_strict_configure.cmake, which
+# writes them into the projects it configures. A plain script, so it runs in every tree. Top level only, where the checkout it reads
+# is this project's own.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_test(NAME test_non_target_directives
              COMMAND ${CMAKE_COMMAND}
                      -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
                      -DMIN_FILES=3
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_checks/check_non_target_directives.cmake)
-    add_test(NAME test_non_target_directives_fixtures
-             COMMAND ${CMAKE_COMMAND}
-                     -DSCRATCH_ROOT=${CMAKE_CURRENT_BINARY_DIR}/cmake_checks
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_checks/check_non_target_directives_fixtures.cmake)
-endif()
-
-# The strict configure flags, -Werror=author -Werror=deprecated. On CMake 4.4 or later a probe project shows that they make an author
-# warning and a deprecation fatal; an older CMake ignores -Werror=author without a word, so there the check says so and passes. On
-# CMake 4.5 or later three more probes hold the non-target-directive category that the flags make an error: a directory-wide option
-# is an error under them and silent without them, and a target command is accepted. The probes compile nothing and need no network.
-# Top level only.
-if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
-    add_test(NAME test_cmake_diagnostics
-             COMMAND ${CMAKE_COMMAND}
-                     -DSCRATCH_ROOT=${CMAKE_CURRENT_BINARY_DIR}/cmake_checks
-                     "-DGENERATOR=${CMAKE_GENERATOR}"
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_checks/check_cmake_diagnostics.cmake)
+                     "-DEXEMPT=cmake/shared;tests/cmake_checks/check_strict_configure.cmake"
+                     -P ${PROJECT_SOURCE_DIR}/cmake/shared/checks/check_non_target_directives.cmake)
 endif()
 
 # A strict configure of the real project. On CMake 4.5 or later, which reports a directory-wide include path as a

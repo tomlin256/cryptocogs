@@ -9,7 +9,7 @@
 #         -P check_strict_configure.cmake
 #
 # CMake 4.5 reports a directory-wide option, definition or include path as a non-target-directive, and -Werror=author makes that an
-# error (test_cmake_diagnostics holds that, and check_non_target_directives.cmake holds that no file of this project makes one).
+# error (build-tools' test_cmake_diagnostics holds that, and test_non_target_directives that no file of this project makes one).
 # googletest, IXWebSocket and google benchmark make such calls, and are not ours to change, so the root demotes the category to a
 # warning while it includes FetchContent, at the top level only (the comment above that include in CMakeLists.txt says why). This
 # configures the real top-level project, as check_warning_option.cmake does, with the running tree's compiler and generator and the
@@ -32,7 +32,7 @@
 #     for that dependency's file and no other error, and without them it configures. cryptocogs demotes nothing for its parent.
 #
 # Before CMake 4.5 the category does not exist and the check is skipped, with a status line that says so. The directives that it
-# writes into projects are text here, so check_non_target_directives.cmake does not read this file. The name of the call that
+# writes into projects are text here, so test_non_target_directives is told not to read this file. The name of the call that
 # declares a dependency is kept out of this file's text: test_ci_cache_key and test_readme_dependencies read a file that contains
 # the call as one that pins a dependency.
 #
@@ -218,8 +218,8 @@ foreach(mode IN ITEMS OFF asan tsan)
     endforeach()
     if(googletest_reports EQUAL 0)
         string(APPEND failures "\n  ${name}: no CMake Warning (non-target-directive) for a file of googletest, so this proves nothing: "
-                               "either CMake no longer reports the category (test_cmake_diagnostics says whether it does), or the "
-                               "configure no longer reaches googletest")
+                               "either CMake no longer reports the category (build-tools' test_cmake_diagnostics says whether "
+                               "it does), or the configure no longer reaches googletest")
     endif()
 endforeach()
 
@@ -236,7 +236,7 @@ endif()
 # ── a file of this project: still an error ───────────────────────────────────
 # The demotion is for what the root fetches. The root is copied with cmake/, which it includes, and src/, which it always adds, and
 # with a directive of its own at the end; the tests, the benchmarks and the install are off, which leaves nothing else to read.
-# tests/ and tests/benchmarks/ are named to cryptocogs_add_target_options, which refuses a name that is no directory, so they are
+# tests/ and tests/benchmarks/ are named to build_tools_add_target_options, which refuses a name that is no directory, so they are
 # made, empty. Nothing adds them here.
 set(own "${scratch}/own")
 file(MAKE_DIRECTORY "${own}/tests/benchmarks")

@@ -55,6 +55,11 @@ jobs:
         c++ --version | head -1
         echo "id=$(c++ -dumpfullversion)-$(cmake --version | head -1 | tr ' ' '_')" >> "$GITHUB_OUTPUT"
 
+    # cmake/shared/ is a copy of build-tools at a tag. test_build_tools_copy holds it to its MANIFEST; this holds it, and
+    # the MANIFEST, to the tag.
+    - name: The copy of build-tools
+      run: cmake -DCOPY_DIR=cmake/shared -DSCRATCH_DIR="$RUNNER_TEMP" -P cmake/shared/checks/check_copy_tag.cmake
+
     # Cache the FetchContent trees: build/release-linux-x86_64/_deps holds the cloned sources and the dependencies' build
     # outputs. A hit removes the seven git clones, which are most of Configure (nlohmann_json's full history alone takes
     # 15 of its 25 s), and the dependencies' compiles.

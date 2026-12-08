@@ -964,10 +964,11 @@ server of their own on `127.0.0.1`. `ctest --preset <tree> -N` lists what a tree
   against a mock HTTP performer, and the WebSocket client against `MockWsConnection`;
 - the exchange-agnostic unit tests (`TickPrice`, the credentials file, the HTTP client, the
   WebSocket transports), which build with any one exchange on;
-- the repository's own checks, `cmake -P` scripts in `tests/*_checks/`, which hold what the build
+- the repository's checks, `cmake -P` scripts in `tests/*_checks/`, which hold what the build
   files, the workflows, `CLAUDE.md` and this README say to the build and to one another (the
   CMake and libcurl floors, the package version, the build-tree names, the warning and sanitizer
-  wiring, the plan docs, and the Dependencies table below);
+  wiring, the plan docs, and the Dependencies table below), and two from
+  [build-tools](https://github.com/tomlin256/build-tools), a copy of which is in `cmake/shared/`;
 - clang-tidy, when a configure names the tool (above).
 
 Each exchange flag drops only its own unit tests: a tree configured with

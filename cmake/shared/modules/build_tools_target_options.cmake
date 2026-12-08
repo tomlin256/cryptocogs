@@ -1,12 +1,12 @@
-# cryptocogs_target_options.cmake — compile and link options for targets, not for directories.
+# build_tools_target_options.cmake — compile and link options for targets, not for directories.
 #
 # CMake 4.5 reports add_compile_options(), add_link_options(), include_directories(), link_directories(), link_libraries(),
-# add_compile_definitions() and add_definitions() as non-target directives, and a strict configure (-Werror=author, or its older
-# spelling -Werror=dev) makes each report an error. A project that wants an option on every target of a directory tree, a
-# dependency's included, gives the options to the targets themselves, and this is the one place that does it.
-# tests/cmake_checks/check_target_options.cmake (test_target_options) holds it.
+# add_compile_definitions() and add_definitions() as non-target directives, and a strict configure (-Werror=author) makes each report
+# an error. A project that wants an option on every target of a directory tree, a dependency's included, gives the options to the
+# targets themselves, and this is the one place that does it. build-tools' test_target_options (its tests/check_target_options.cmake)
+# holds it.
 #
-# cryptocogs_add_target_options([IN <directory>...] [COMPILE <option>...] [LINK <option>...])
+# build_tools_add_target_options([IN <directory>...] [COMPILE <option>...] [LINK <option>...])
 #
 #   Which targets: those that the current directory and its subdirectories made, or with IN only those of the named directories,
 #   each relative to the current directory or absolute, and of the directories they added, less a dependency that FetchContent
@@ -21,13 +21,15 @@
 #
 #   Only the targets that exist when it is called get the options, so a caller calls it after the last target is made.
 
-# _cryptocogs_fetched(<out> <directory>)
+include("${CMAKE_CURRENT_LIST_DIR}/build_tools_copy.cmake")
+
+# _build_tools_fetched(<out> <directory>)
 #
 # Sets <out> to TRUE when FetchContent added <directory>, and to FALSE otherwise. FetchContent builds each dependency that it adds in
 # a directory of its own directly in FETCHCONTENT_BASE_DIR, <name>-build, unless the dependency's declaration names a BINARY_DIR of
 # its own, and add_subdirectory builds a project's own directory below the directory that adds it, so the build directory tells
 # them apart wherever the sources are. Before FetchContent is included there is no FETCHCONTENT_BASE_DIR, and nothing was fetched.
-function(_cryptocogs_fetched out directory)
+function(_build_tools_fetched out directory)
     set(fetched FALSE)
     if(NOT "${FETCHCONTENT_BASE_DIR}" STREQUAL "")
         get_filename_component(base "${FETCHCONTENT_BASE_DIR}" ABSOLUTE BASE_DIR "${CMAKE_BINARY_DIR}")
@@ -40,11 +42,11 @@ function(_cryptocogs_fetched out directory)
     set(${out} ${fetched} PARENT_SCOPE)
 endfunction()
 
-# _cryptocogs_directory_targets(<out> <directory> <own-only>)
+# _build_tools_directory_targets(<out> <directory> <own-only>)
 #
 # Sets <out> to every target that <directory> and the directories below it made, in the order CMake lists them. With <own-only>
 # true, a directory below <directory> that FetchContent added is left out, and so is everything below it.
-function(_cryptocogs_directory_targets out directory own_only)
+function(_build_tools_directory_targets out directory own_only)
     set(pending "${directory}")
     set(found "")
     while(NOT "${pending}" STREQUAL "")
@@ -52,7 +54,7 @@ function(_cryptocogs_directory_targets out directory own_only)
         get_property(subdirectories DIRECTORY "${current}" PROPERTY SUBDIRECTORIES)
         foreach(subdirectory IN LISTS subdirectories)
             if(own_only)
-                _cryptocogs_fetched(fetched "${subdirectory}")
+                _build_tools_fetched(fetched "${subdirectory}")
                 if(fetched)
                     continue()
                 endif()
@@ -65,10 +67,10 @@ function(_cryptocogs_directory_targets out directory own_only)
     set(${out} "${found}" PARENT_SCOPE)
 endfunction()
 
-# _cryptocogs_tree_directories(<out> <directory>)
+# _build_tools_tree_directories(<out> <directory>)
 #
 # Sets <out> to <directory> and every directory below it, as CMake spells them.
-function(_cryptocogs_tree_directories out directory)
+function(_build_tools_tree_directories out directory)
     get_property(known DIRECTORY "${directory}" PROPERTY SOURCE_DIR)
     set(pending "${known}")
     set(found "")
@@ -81,11 +83,11 @@ function(_cryptocogs_tree_directories out directory)
     set(${out} "${found}" PARENT_SCOPE)
 endfunction()
 
-function(cryptocogs_add_target_options)
+function(build_tools_add_target_options)
     cmake_parse_arguments(PARSE_ARGV 0 arg "" "" "IN;COMPILE;LINK")
     if(arg_UNPARSED_ARGUMENTS)
         string(REPLACE ";" " " words "${arg_UNPARSED_ARGUMENTS}")
-        message(FATAL_ERROR "cryptocogs_add_target_options: unknown argument ${words}; the keywords are IN, COMPILE and LINK")
+        message(FATAL_ERROR "build_tools_add_target_options: unknown argument ${words}; the keywords are IN, COMPILE and LINK")
     endif()
     foreach(keyword IN LISTS arg_KEYWORDS_MISSING_VALUES)
         if(keyword STREQUAL "IN")
@@ -93,35 +95,35 @@ function(cryptocogs_add_target_options)
         else()
             set(what option)
         endif()
-        message(FATAL_ERROR "cryptocogs_add_target_options: ${keyword} has no ${what}")
+        message(FATAL_ERROR "build_tools_add_target_options: ${keyword} has no ${what}")
     endforeach()
     if(NOT DEFINED arg_COMPILE AND NOT DEFINED arg_LINK)
-        message(FATAL_ERROR "cryptocogs_add_target_options: needs COMPILE or LINK, or both")
+        message(FATAL_ERROR "build_tools_add_target_options: needs COMPILE or LINK, or both")
     endif()
 
     # The directories to start from: the current one, or each of those named that this tree holds.
     set(root "${CMAKE_CURRENT_SOURCE_DIR}")
     if(DEFINED arg_IN)
-        _cryptocogs_tree_directories(held "${root}")
+        set(own_only TRUE)
+        _build_tools_tree_directories(held "${root}")
         set(starts "")
         foreach(relative IN LISTS arg_IN)
             get_filename_component(directory "${relative}" ABSOLUTE BASE_DIR "${root}")
             if(NOT IS_DIRECTORY "${directory}")
-                message(FATAL_ERROR "cryptocogs_add_target_options: IN ${relative}: ${directory} is not a directory")
+                message(FATAL_ERROR "build_tools_add_target_options: IN ${relative}: ${directory} is not a directory")
             endif()
             if(directory IN_LIST held)
                 list(APPEND starts "${directory}")
             endif()
         endforeach()
-        set(own_only TRUE)
     else()
-        set(starts "${root}")
         set(own_only FALSE)
+        set(starts "${root}")
     endif()
 
     set(targets "")
     foreach(start IN LISTS starts)
-        _cryptocogs_directory_targets(made "${start}" ${own_only})
+        _build_tools_directory_targets(made "${start}" ${own_only})
         list(APPEND targets ${made})
     endforeach()
     list(REMOVE_DUPLICATES targets)

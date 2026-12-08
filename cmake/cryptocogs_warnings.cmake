@@ -18,9 +18,9 @@
 #
 # What the function cannot say is where the list is applied, which is the other half of the design. The root CMakeLists.txt gives
 # it, once its last target is made, to the targets of src/, tests/ and tests/benchmarks/ and of the directories they add, less the
-# dependencies that FetchContent adds there (cmake/cryptocogs_target_options.cmake): tests/ fetches backward-cpp, spdlog and CLI11
-# itself. A directory of the project's own that the root adds later is named there too, and test_warning_option fails if it is
-# not.
+# dependencies that FetchContent adds there (build_tools_add_target_options of cmake/shared/): tests/ fetches backward-cpp, spdlog
+# and CLI11 itself. A directory of the project's own that the root adds later is named there too, and test_warning_option fails if
+# it is not.
 
 # cryptocogs_warning_flags(<compiler-id> <top-level> <werror> <out>)
 #

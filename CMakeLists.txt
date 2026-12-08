@@ -308,25 +308,31 @@ endif()
 #
 # The sanitizer options and the warning flags are given to targets, not to a directory: add_compile_options() and
 # add_link_options() are non-target directives, which CMake 4.5 reports and a strict configure (-Werror=author) refuses, and
-# test_non_target_directives holds every CMake file of the checkout to none. One function visits the finished tree
-# (cmake/cryptocogs_target_options.cmake), so this sits after the last target is made, and a target made below it has none of the
-# options: test_warning_option and test_sanitizer_coverage fail on its units.
+# test_non_target_directives holds every CMake file of the checkout to none. One function visits the finished tree,
+# build_tools_add_target_options of the copy of build-tools in cmake/shared/, so this sits after the last target is made, and a
+# target made below it has none of the options: test_warning_option and test_sanitizer_coverage fail on its units.
 #
 # The sanitizer options go to every target of this project's tree, the fetched dependencies' included, whenever a mode is set: at
 # the top level that is the whole build, and a project that fetches cryptocogs and sets CRYPTOCOGS_SANITIZE has cryptocogs's
 # targets and the dependencies that cryptocogs fetches instrumented, and its own targets left to itself. The warning flags go to
 # the targets of src/, tests/ and tests/benchmarks/ and of the directories they add, less the dependencies that FetchContent adds
 # there (tests/ fetches backward-cpp, spdlog and CLI11 itself); below the top level the list is empty and nothing is called. The
-# sanitizer's call comes first, so that a unit carries the sanitizer's options before the warning flags. test_target_options holds
-# the function, and test_sanitize_option, test_sanitizer_coverage and test_warning_option its two uses.
+# sanitizer's call comes first, so that a unit carries the sanitizer's options before the warning flags.
+#
+# So the copy is included at the top level, and below it only where a mode is set. A parent with a copy of build-tools of its own
+# then holds two, and build-tools takes the second only where its module is byte for byte the first's; where it is not, the
+# configure stops and names both. A parent that sets no mode never meets this project's copy. test_sanitize_option holds both uses
+# of the include, and test_sanitizer_coverage and test_warning_option the two calls.
 #-------------------------------------------------------------------------------
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/cryptocogs_target_options.cmake)
+if(_cryptocogs_top_level OR _cryptocogs_sanitize_compile)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/shared/modules/build_tools_target_options.cmake)
+endif()
 if(_cryptocogs_sanitize_compile)
-    cryptocogs_add_target_options(COMPILE ${_cryptocogs_sanitize_compile} LINK ${_cryptocogs_sanitize_link})
+    build_tools_add_target_options(COMPILE ${_cryptocogs_sanitize_compile} LINK ${_cryptocogs_sanitize_link})
 endif()
 if(_cryptocogs_warning_options)
-    cryptocogs_add_target_options(IN src tests tests/benchmarks COMPILE ${_cryptocogs_warning_options})
+    build_tools_add_target_options(IN src tests tests/benchmarks COMPILE ${_cryptocogs_warning_options})
 endif()
 
 #-------------------------------------------------------------------------------
