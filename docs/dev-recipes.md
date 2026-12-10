@@ -60,7 +60,7 @@ macOS has no LeakSanitizer, so the proof that a test catches a leak is a Linux r
 
 ## Moving the copy of build-tools
 
-`cmake/shared/` is a copy of [build-tools](https://github.com/tomlin256/build-tools) at the tag that `cmake/shared/MANIFEST` names: the function that gives options to targets, and checks that `tests/CMakeLists.txt` and CI run. It is never edited here; a fix is made and released there. To take a release, from a checkout of build-tools:
+`cmake/shared/` is a copy of [build-tools](https://github.com/tomlin256/build-tools) at the tag that `cmake/shared/MANIFEST` names: the functions that map a sanitizer mode to its options and give options to targets, and checks that `tests/CMakeLists.txt` and CI run. It is never edited here; a fix is made and released there. To take a release, from a checkout of build-tools:
 
 ```bash
 cmake -DTAG=vX.Y.Z -DDEST=<cryptocogs>/cmake/shared -P <build-tools>/tools/vendor.cmake

@@ -480,19 +480,12 @@ endif()
 # Sanitizers (plan sanitizer-option-and-presets): plain cmake -P scripts
 #-------------------------------------------------------------------------------
 
-# The CRYPTOCOGS_SANITIZE mode -> options mapping in cmake/cryptocogs_sanitize.cmake. A plain script, so it runs in every
-# tree: the option itself only changes the tree it is set in, and a regression in the mapping is invisible until someone
-# asks for a sanitizer. Top level only, where the checkout it reads is this project's own.
-if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
-    add_test(NAME test_sanitize_flags
-             COMMAND ${CMAKE_COMMAND}
-                     -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/sanitize_checks/check_sanitize_flags.cmake)
-endif()
-
 # The option in the root CMakeLists.txt reaches the project's own targets. It configures the real project, offline as
 # test_tree_name does (the tests off, the two header-only dependencies taken from the sources this build fetched), once
-# with no option and once with each mode, and reads the compile_commands.json each tree writes. Top level only, as above.
+# with no option and once with each mode, and runs the coverage scan of the copy of build-tools (cmake/shared/) over each
+# mode's tree; it also configures parent projects that add this one. A plain script, so it runs in every tree: the option
+# itself only changes the tree it is set in. The mapping from a mode to its options is the copy's, and build-tools holds its
+# cases. Top level only, where the checkout it reads is this project's own.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_test(NAME test_sanitize_option
              COMMAND ${CMAKE_COMMAND}
@@ -506,10 +499,10 @@ endif()
 # In a sanitizer tree only: what proves the options are live. CRYPTOCOGS_SANITIZE is a build option, so only the tree it
 # is set in runs these.
 #
-# A canary commits one deliberate violation and is registered only in the mode that must catch it. run_canary.cmake
-# requires a non-zero exit AND the sanitizer's own report, so a tree whose options never reached the compiler goes red
-# here while every real test stays green. The expectation is a regex over the first line of the report, the same text
-# from GCC's runtime and Clang's.
+# A canary commits one deliberate violation and is registered only in the mode that must catch it. The copy's
+# check_sanitizer_canary.cmake requires a non-zero exit AND the sanitizer's own report, so a tree whose options never reached
+# the compiler goes red here while every real test stays green. The expectation is a regex over the first line of the report,
+# the same text from GCC's runtime and Clang's.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR AND
    (CRYPTOCOGS_SANITIZE STREQUAL "asan" OR CRYPTOCOGS_SANITIZE STREQUAL "tsan"))
     function(cryptocogs_add_canary name expected_report)
@@ -521,7 +514,7 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR AND
                  COMMAND ${CMAKE_COMMAND}
                          -DCANARY=$<TARGET_FILE:${name}>
                          "-DEXPECT=${expected_report}"
-                         -P ${CMAKE_CURRENT_SOURCE_DIR}/sanitize_checks/run_canary.cmake)
+                         -P ${PROJECT_SOURCE_DIR}/cmake/shared/checks/check_sanitizer_canary.cmake)
     endfunction()
 
     if(CRYPTOCOGS_SANITIZE STREQUAL "asan")
@@ -533,15 +526,18 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR AND
     endif()
 
     # Every compile unit and every executable carries the mode's options. The canaries show the sanitizer works in the
-    # executables they are; this shows no other unit was left out, the fetched dependencies' included. It reads the
-    # compile_commands.json and the link.txt files that the Makefiles generator writes.
+    # executables they are; the copy's coverage scan shows no other unit was left out, the fetched dependencies' included. It
+    # reads the compile_commands.json and the link.txt files that the Makefiles generator writes, and its floors are this
+    # project's: fewer than 20 units or 5 link lines, as a wrong tree or a layout of CMake's files that it cannot read would
+    # give, fail it.
     if(CMAKE_GENERATOR MATCHES "Makefiles")
         add_test(NAME test_sanitizer_coverage
                  COMMAND ${CMAKE_COMMAND}
-                         -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
                          -DBUILD_DIR=${CMAKE_BINARY_DIR}
                          -DMODE=${CRYPTOCOGS_SANITIZE}
-                         -P ${CMAKE_CURRENT_SOURCE_DIR}/sanitize_checks/check_sanitizer_coverage.cmake)
+                         -DMIN_UNITS=20
+                         -DMIN_EXECUTABLES=5
+                         -P ${PROJECT_SOURCE_DIR}/cmake/shared/checks/check_sanitizer_coverage.cmake)
     endif()
 endif()
 
@@ -644,11 +640,12 @@ endif()
 # Options go to targets, and no CMake file calls a non-target directive: the checks of the copy of build-tools
 #-------------------------------------------------------------------------------
 
-# cmake/shared/ is a copy of build-tools at a tag. It holds the function that gives options to the targets of a directory tree, which
-# the root calls for the sanitizer options and the warning flags, and the checks that tests here run with this project's values:
-# test_non_target_directives below, and test_cmake_floor, test_standard_guard, test_package_version, test_ci_paths and
-# test_claude_md_budget above; build-tools holds their behaviour to its own tests. This holds the copy to its MANIFEST, offline, and
-# CI holds both to the tag (cmake-single-platform.yml). Top level only.
+# cmake/shared/ is a copy of build-tools at a tag. It holds the function that maps a sanitizer mode to its options and the one that
+# gives options to the targets of a directory tree, which the root calls for the sanitizer options and the warning flags, and the
+# checks that tests here run with this project's values: test_non_target_directives below, and test_cmake_floor,
+# test_standard_guard, test_package_version, test_ci_paths, test_claude_md_budget, the sanitizer canaries and
+# test_sanitizer_coverage above, whose coverage scan test_sanitize_option runs too; build-tools holds their behaviour to its own
+# tests. This holds the copy to its MANIFEST, offline, and CI holds both to the tag (cmake-single-platform.yml). Top level only.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_test(NAME test_build_tools_copy
              COMMAND ${CMAKE_COMMAND}

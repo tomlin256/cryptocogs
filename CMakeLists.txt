@@ -100,22 +100,34 @@ option(CRYPTOCOGS_INSTALL "Generate install rules and a CMake package config" ${
 #   -DCRYPTOCOGS_SANITIZE=asan    AddressSanitizer + UndefinedBehaviorSanitizer
 #   -DCRYPTOCOGS_SANITIZE=tsan    ThreadSanitizer
 #
-# The default, OFF, changes nothing. Any other value is a configure error that lists the modes
-# (cmake/cryptocogs_sanitize.cmake has the options and the reasons). Use a tree of its own, which the sanitizer
-# presets make (build/asan-<os>-<arch>, build/tsan-<os>-<arch>): the options reach every target, so a tree is one
-# mode or none.
+# The default, OFF, changes nothing. Any other value is a configure error that lists the modes. The options of each mode, and
+# the reasons for them, are those of build_tools_get_sanitizer_flags, in modules/build_tools_sanitizers.cmake of the copy of
+# build-tools in cmake/shared/. Use a tree of its own, which the sanitizer presets make (build/asan-<os>-<arch>,
+# build/tsan-<os>-<arch>): the options reach every target, so a tree is one mode or none.
 #
 # The mode is read and checked here, before anything is fetched, so a mistyped value stops the configure at once. The options
 # are given to the targets at the end of this file ("Options for targets"), the fetched dependencies' included, because
 # ThreadSanitizer needs the dependencies instrumented too (a hand-rolled handshake inside uninstrumented code reads as a race on
-# our side). A target made below that call would be quietly uninstrumented: test_sanitizer_coverage (tests/sanitize_checks/)
-# fails, in a sanitizer tree, if any compile unit or executable is.
+# our side). A target made below that call would be quietly uninstrumented: test_sanitizer_coverage (the copy's
+# checks/check_sanitizer_coverage.cmake) fails, in a sanitizer tree, if any compile unit or executable is.
+#
+# The copy's module is included at the top level, and below it only where CRYPTOCOGS_SANITIZE is neither "" nor OFF, compared as
+# text and not as a truth value, so that a value such as off or adress still reaches the module and is refused there; where it is
+# not included, the two lists are empty. A parent that sets no mode so never meets this project's copy. One that sets a mode, and
+# has a copy of build-tools of its own whose build_tools_sanitizers.cmake is another or that has none, as every release before
+# 0.3.0, is stopped by build-tools, which names the module ("Options for targets" says why). test_sanitize_option holds both.
 #-------------------------------------------------------------------------------
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/cryptocogs_sanitize.cmake)
 set(CRYPTOCOGS_SANITIZE "OFF" CACHE STRING "Sanitizer: OFF, asan (address + undefined) or tsan (thread)")
 set_property(CACHE CRYPTOCOGS_SANITIZE PROPERTY STRINGS OFF asan tsan)
-cryptocogs_sanitizer_flags("${CRYPTOCOGS_SANITIZE}" _cryptocogs_sanitize_compile _cryptocogs_sanitize_link)
+set(_cryptocogs_sanitize_compile "")
+set(_cryptocogs_sanitize_link "")
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR OR
+   NOT ("${CRYPTOCOGS_SANITIZE}" STREQUAL "" OR "${CRYPTOCOGS_SANITIZE}" STREQUAL "OFF"))
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/shared/modules/build_tools_sanitizers.cmake)
+    build_tools_get_sanitizer_flags(_cryptocogs_sanitize_compile _cryptocogs_sanitize_link "${CRYPTOCOGS_SANITIZE}"
+                                    OPTION_NAME CRYPTOCOGS_SANITIZE)
+endif()
 if(_cryptocogs_sanitize_compile)
     message(STATUS "cryptocogs: sanitizer '${CRYPTOCOGS_SANITIZE}' (${_cryptocogs_sanitize_link})")
 endif()

@@ -54,7 +54,7 @@ The guard (top of `CMakeLists.txt`; `cmake/cryptocogs_platform.cmake`; top-level
 
 ### Sanitizers
 
-`-DCRYPTOCOGS_SANITIZE=asan` (AddressSanitizer + UBSan) or `tsan` instruments the whole tree, fetched dependencies included (`cmake/cryptocogs_sanitize.cmake`; the root gives the options to the targets once the last one is made). One mode per tree: use the presets.
+`-DCRYPTOCOGS_SANITIZE=asan` (AddressSanitizer + UBSan) or `tsan` instruments the whole tree, fetched dependencies included (the copy's `build_tools_sanitizers.cmake`; the root gives the options to the targets once the last one is made). One mode per tree: use the presets.
 
 ```bash
 cmake --preset asan-macos-arm64 && cmake --build --preset asan-macos-arm64 -j
@@ -64,7 +64,7 @@ TSAN_OPTIONS=second_deadlock_stack=1 ctest --preset tsan-macos-arm64     # after
 
 In the container (`asan-linux-arm64`, `tsan-linux-arm64`) use CI's options: `ASAN_OPTIONS` plus `detect_leaks=1` (macOS has no LeakSanitizer), `TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1`.
 
-- A sanitizer tree adds `sanitizer_canary_*` and `test_sanitizer_coverage` (every compile unit and link line carries the options); `test_sanitize_flags` and `test_sanitize_option` run in every tree. A red canary means the options no longer reach the compiler or the optimiser deleted the violation (`canary_ubsan.cpp` says how GCC does it). A target made below the root's `build_tools_add_target_options` calls is uninstrumented: the canaries stay green, the compile half of `test_sanitizer_coverage` goes red.
+- A sanitizer tree adds `sanitizer_canary_*` and `test_sanitizer_coverage` (every compile unit and link line carries the options): the copy's `check_sanitizer_canary` and `check_sanitizer_coverage`. `test_sanitize_option` runs in every tree. A red canary means the options no longer reach the compiler or the optimiser deleted the violation (`canary_ubsan.cpp` says how GCC does it). A target made below the root's `build_tools_add_target_options` calls is uninstrumented: the canaries stay green, the compile half of `test_sanitizer_coverage` goes red.
 - UBSan aborts (`-fno-sanitize-recover=undefined`): the first report fails the test. There is no TSan suppression file; adding one needs Rob's OK. Hand-made `-fsanitize=…` trees are unguarded. Proving a leak fix: `docs/dev-recipes.md`.
 
 ### clang-tidy (opt-in)

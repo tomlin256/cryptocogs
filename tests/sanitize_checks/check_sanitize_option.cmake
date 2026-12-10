@@ -12,15 +12,19 @@
 # What it holds, from the compile_commands.json each tree writes:
 #
 #   - with no option, the status line is absent, the cache says OFF and no unit has a -fsanitize option;
-#   - with asan or tsan, the status line names the mode and every translation unit carries every compile option of
-#     that mode (the expected list is read from cmake/cryptocogs_sanitize.cmake, so test_sanitize_flags is the only
-#     place that pins the text of the options);
+#   - with asan or tsan, the status line names the mode, and the coverage scan of the copy of build-tools
+#     (cmake/shared/checks/check_sanitizer_coverage.cmake) passes the tree: every unit carries every compile option of the
+#     mode, which the copy's module gives, and none undoes one. The trees hold the project's libraries alone, some thirty
+#     units, and the scan refuses fewer than min_units below. They link nothing, so the scan reads no link side;
 #   - a mistyped mode stops the configure, naming the value and listing the modes;
 #   - a project that adds this one and sets a mode has this one's units instrumented and its own left alone, also when
-#     it has included a copy of build-tools of its own whose module is this one's;
-#   - a project that adds this one with no mode never meets this one's copy of build-tools, so one with a copy whose
-#     module differs configures; with a mode, such a project is stopped, since two copies would then define one
-#     function differently.
+#     it has included a copy of build-tools of its own whose modules are this one's;
+#   - below the top level the root includes the copy's build_tools_sanitizers.cmake only where the mode is neither "" nor
+#     OFF, compared as text: a project that adds this one and sets off is stopped by the module, naming the option, as a
+#     mistyped mode is;
+#   - a project that adds this one with no mode, OFF or "", never meets this one's copy of build-tools, so one with a copy
+#     that has no build_tools_sanitizers.cmake, as every release of build-tools before 0.3.0, configures; with a mode, such
+#     a project is stopped by build-tools, and the refusal names that module.
 #
 # The tests are off here, so the units are the project's own libraries. That is what this proves: that the root file
 # applies the options at all. The fetched dependencies, and every executable, are held by test_sanitizer_coverage in
@@ -37,10 +41,10 @@ foreach(required IN ITEMS SOURCE_DIR SCRATCH_ROOT NLOHMANN_JSON_SRC TOMLPLUSPLUS
             "-DTOMLPLUSPLUS_SRC=<dir> -P check_sanitize_option.cmake")
     endif()
 endforeach()
-include("${SOURCE_DIR}/cmake/cryptocogs_sanitize.cmake")
+include("${SOURCE_DIR}/cmake/shared/modules/build_tools_sanitizers.cmake")
 
 # Fewer units than this and the scan has read nothing worth the name: the project's libraries alone are some thirty.
-set(min_units 5)
+set(min_units 20)
 
 set(scratch "${SCRATCH_ROOT}/sanitize_option")
 file(REMOVE_RECURSE "${scratch}")
@@ -86,6 +90,23 @@ function(expect_configures label prefix)
     set(failures "${failures}" PARENT_SCOPE)
 endfunction()
 
+# The configure must stop, and its output must contain each text in ARGN. CMake word-wraps a FATAL_ERROR, which can split a
+# text across two lines: compare the words.
+function(expect_refused label prefix)
+    if(${prefix}_rc EQUAL 0)
+        string(APPEND failures "\n  ${label}: the configure succeeded, want it refused")
+    else()
+        string(REGEX REPLACE "[ \t\r\n]+" " " words "${${prefix}_text}")
+        foreach(needle IN LISTS ARGN)
+            string(FIND "${words}" "${needle}" at)
+            if(at EQUAL -1)
+                string(APPEND failures "\n  ${label}: the output does not contain '${needle}': ${${prefix}_text}")
+            endif()
+        endforeach()
+    endif()
+    set(failures "${failures}" PARENT_SCOPE)
+endfunction()
+
 # The configure's output must (or must not) contain a text.
 function(expect_output label prefix needle want_present)
     string(FIND "${${prefix}_text}" "${needle}" at)
@@ -106,52 +127,17 @@ function(expect_no_sanitize_option label prefix)
     set(failures "${failures}" PARENT_SCOPE)
 endfunction()
 
-# Every translation unit in the tree's compile_commands.json carries every option in ARGN. The options are matched
-# whole, between spaces, so that -fsanitize=address does not pass for -fsanitize=address,undefined.
-function(expect_units_carry label prefix)
-    set(db "${${prefix}_db}")
-    if("${db}" STREQUAL "")
-        string(APPEND failures
-            "\n  ${label}: the tree wrote no compile_commands.json (this test needs a Makefiles or Ninja generator)")
-        set(failures "${failures}" PARENT_SCOPE)
-        return()
-    endif()
-    string(JSON count ERROR_VARIABLE error LENGTH "${db}")
-    if(error OR count LESS min_units)
-        string(APPEND failures
-            "\n  ${label}: compile_commands.json has '${count}' entries (${error}), want at least ${min_units}")
-        set(failures "${failures}" PARENT_SCOPE)
-        return()
-    endif()
-    math(EXPR last "${count} - 1")
-    set(lacking "")
-    foreach(i RANGE ${last})
-        string(JSON entry GET "${db}" ${i})
-        string(JSON file ERROR_VARIABLE file_error GET "${entry}" file)
-        string(JSON command ERROR_VARIABLE command_error GET "${entry}" command)
-        if(command_error)
-            list(APPEND lacking "${file}: the entry has no \"command\" (CMake's layout changed?)")
-            continue()
-        endif()
-        set(padded " ${command} ")
-        set(missing "")
-        foreach(option IN LISTS ARGN)
-            string(FIND "${padded}" " ${option} " at)
-            if(at EQUAL -1)
-                list(APPEND missing "${option}")
-            endif()
-        endforeach()
-        if(missing)
-            list(JOIN missing ", " missing_text)
-            list(APPEND lacking "${file}: no ${missing_text}")
-        endif()
-    endforeach()
-    if(lacking)
-        list(LENGTH lacking n_lacking)
-        list(SUBLIST lacking 0 8 shown)
-        list(JOIN shown "\n    " report)
-        string(APPEND failures
-            "\n  ${label}: ${n_lacking} of ${count} units miss an option; the first:\n    ${report}")
+# The coverage scan of the copy of build-tools passes the tree <scratch>/build/<name> for <mode>. The scan takes the mode's
+# options from the copy's module, as the root does, and reads the compile side alone: the tree links nothing.
+function(expect_coverage label name mode)
+    execute_process(
+        COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${scratch}/build/${name}" "-DMODE=${mode}" "-DMIN_UNITS=${min_units}"
+            -P "${SOURCE_DIR}/cmake/shared/checks/check_sanitizer_coverage.cmake"
+        RESULT_VARIABLE rc
+        OUTPUT_VARIABLE out
+        ERROR_VARIABLE err)
+    if(NOT rc EQUAL 0)
+        string(APPEND failures "\n  ${label}: the copy's coverage scan refused the tree (${rc}):\n${out}${err}")
     endif()
     set(failures "${failures}" PARENT_SCOPE)
 endfunction()
@@ -168,39 +154,29 @@ if(EXISTS "${scratch}/build/opt-default/CMakeCache.txt")
     endif()
 endif()
 
-# ── each mode: the status line, and every unit carries the mode's options ───────────────────────────
+# ── each mode: the status line, and the copy's coverage scan passes the tree ───────────────────────
 foreach(mode IN ITEMS asan tsan)
-    cryptocogs_sanitizer_flags("${mode}" want_compile want_link)
     configure_tree(m opt-${mode} -DCRYPTOCOGS_SANITIZE=${mode})
     expect_configures("${mode}" m)
     expect_output("${mode}" m "cryptocogs: sanitizer '${mode}'" TRUE)
-    expect_units_carry("${mode}" m ${want_compile})
+    if(m_rc EQUAL 0)
+        expect_coverage("${mode}" opt-${mode} ${mode})
+    endif()
 endforeach()
 
 # ── a mistyped mode stops the configure, naming the value and the modes ────────────────────────────
 configure_tree(b opt-bad -DCRYPTOCOGS_SANITIZE=adress)
-if(b_rc EQUAL 0)
-    string(APPEND failures "\n  adress: the configure succeeded, want it refused")
-else()
-    # CMake word-wraps a FATAL_ERROR, which can split the list of modes across two lines: compare the words.
-    string(REGEX REPLACE "[ \t\r\n]+" " " words "${b_text}")
-    foreach(needle IN ITEMS "CRYPTOCOGS_SANITIZE='adress'" "OFF, asan, tsan")
-        string(FIND "${words}" "${needle}" at)
-        if(at EQUAL -1)
-            string(APPEND failures "\n  adress: the output does not contain '${needle}': ${b_text}")
-        endif()
-    endforeach()
-endif()
+expect_refused("adress" b "CRYPTOCOGS_SANITIZE='adress'" "OFF, asan, tsan")
 
 # ── a project that adds this one ────────────────────────────────────────────────────────────────────
-# Two copies of build-tools for such a project to include before it adds this one: one whose module is this one's, and one
-# whose module is not.
+# Two copies of build-tools for such a project to include before it adds this one: one that is this one's, and one that has
+# no build_tools_sanitizers.cmake, as no release of build-tools before 0.3.0 has.
 file(COPY "${SOURCE_DIR}/cmake/shared/" DESTINATION "${scratch}/same_copy")
-file(COPY "${SOURCE_DIR}/cmake/shared/" DESTINATION "${scratch}/other_copy")
-file(APPEND "${scratch}/other_copy/modules/build_tools_target_options.cmake" "# not the module of this project's copy\n")
+file(COPY "${SOURCE_DIR}/cmake/shared/" DESTINATION "${scratch}/older_copy")
+file(REMOVE "${scratch}/older_copy/modules/build_tools_sanitizers.cmake")
 
 # Writes <scratch>/<name>, a project with a library of its own that adds this one, after including the module of the copy
-# in <scratch>/<copy> where <copy> is not empty.
+# in <scratch>/<copy> that gives options to targets, where <copy> is not empty.
 function(write_parent name copy)
     set(include_line "")
     if(NOT copy STREQUAL "")
@@ -266,30 +242,34 @@ function(expect_parent_units label prefix)
     set(failures "${failures}" PARENT_SCOPE)
 endfunction()
 
-cryptocogs_sanitizer_flags(asan want_compile want_link)
+build_tools_get_sanitizer_flags(want_compile want_link asan OPTION_NAME CRYPTOCOGS_SANITIZE)
 
 write_parent(parent "")
 configure_from(p "${scratch}/parent" parent-asan -DCRYPTOCOGS_SANITIZE=asan)
 expect_configures("a parent that sets a mode" p)
 expect_parent_units("a parent that sets a mode" p ${want_compile})
 
+# off is not OFF: it reaches the module below the top level too, which refuses it.
+configure_from(p "${scratch}/parent" parent-off -DCRYPTOCOGS_SANITIZE=off)
+expect_refused("a parent that sets off" p "CRYPTOCOGS_SANITIZE='off'" "OFF, asan, tsan")
+
 write_parent(parent_same same_copy)
 configure_from(p "${scratch}/parent_same" parent-same-asan -DCRYPTOCOGS_SANITIZE=asan)
-expect_configures("a parent with the same module, and a mode" p)
-expect_parent_units("a parent with the same module, and a mode" p ${want_compile})
+expect_configures("a parent with the same copy, and a mode" p)
+expect_parent_units("a parent with the same copy, and a mode" p ${want_compile})
 
-write_parent(parent_other other_copy)
-configure_from(p "${scratch}/parent_other" parent-other)
-expect_configures("a parent with another module, and no mode" p)
+write_parent(parent_older older_copy)
+configure_from(p "${scratch}/parent_older" parent-older)
+expect_configures("a parent with an older copy, and no mode" p)
+expect_no_sanitize_option("a parent with an older copy, and no mode" p)
 
-configure_from(p "${scratch}/parent_other" parent-other-asan -DCRYPTOCOGS_SANITIZE=asan)
-if(p_rc EQUAL 0)
-    string(APPEND failures "\n  a parent with another module, and a mode: the configure succeeded, want it stopped")
-endif()
-# CMake word-wraps a FATAL_ERROR: compare the words.
-string(REGEX REPLACE "[ \t\r\n]+" " " p_text "${p_text}")
-expect_output("a parent with another module, and a mode" p "two copies of build-tools" TRUE)
-expect_output("a parent with another module, and a mode" p "their modules/build_tools_target_options.cmake differ" TRUE)
+configure_from(p "${scratch}/parent_older" parent-older-empty "-DCRYPTOCOGS_SANITIZE=")
+expect_configures("a parent with an older copy, and an empty mode" p)
+expect_no_sanitize_option("a parent with an older copy, and an empty mode" p)
+
+configure_from(p "${scratch}/parent_older" parent-older-asan -DCRYPTOCOGS_SANITIZE=asan)
+expect_refused("a parent with an older copy, and a mode" p
+    "two copies of build-tools" "the first has no modules/build_tools_sanitizers.cmake")
 
 file(REMOVE_RECURSE "${scratch}")
 

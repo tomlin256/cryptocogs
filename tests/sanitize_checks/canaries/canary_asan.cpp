@@ -9,9 +9,10 @@
 
 // canary_asan.cpp — a deliberate heap-use-after-free (plan sanitizer-option-and-presets, #30).
 //
-// Built and run only in a -DCRYPTOCOGS_SANITIZE=asan tree, through tests/sanitize_checks/run_canary.cmake, which
-// requires AddressSanitizer to kill it and say so. The program itself returns 0: if the sanitizer's options never
-// reached the compiler it exits cleanly, run_canary.cmake sees no report, and the test goes red. That is the point.
+// Built and run only in a -DCRYPTOCOGS_SANITIZE=asan tree, through cmake/shared/checks/check_sanitizer_canary.cmake
+// of the copy of build-tools, which requires AddressSanitizer to kill it and say so. The program itself returns 0: if
+// the sanitizer's options never reached the compiler it exits cleanly, the check sees no report, and the test goes
+// red. That is the point.
 // A sanitizer tree whose options silently did not apply is green on every real test and tells you nothing.
 //
 // noinline and volatile keep the optimiser from proving the access dead and deleting it. The block is freed behind
