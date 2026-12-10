@@ -209,12 +209,14 @@ endif()
 #-------------------------------------------------------------------------------
 
 # One CMake floor. The root CMakeLists.txt states it, and every other minimum in the checkout and the
-# README say the same. Top level only, where the checkout it reads is this project's own.
+# README say the same. The check is the copy's (cmake/shared/), which reads the copy too: its scripts state
+# 4.0, this floor, and a higher floor here would pass EXEMPT=cmake/shared. Top level only, where the checkout
+# it reads is this project's own.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_test(NAME test_cmake_floor
              COMMAND ${CMAKE_COMMAND}
                      -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_checks/check_cmake_floor.cmake)
+                     -P ${PROJECT_SOURCE_DIR}/cmake/shared/checks/check_cmake_floor.cmake)
 endif()
 
 # One libcurl floor. The root CMakeLists.txt states it where it looks libcurl up, and the package config and the
@@ -254,31 +256,35 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
 endif()
 
 # Every public header refuses to compile below C++23, and says why. The suite builds as C++23, so nothing else
-# would notice a guard that stopped working: this preprocesses each header at C++17 and at C++20 and expects
-# the guard's message. It runs the compiler itself with -std= and -E, so it is registered for GCC and Clang,
-# at the top level. The headers' own dependencies (nlohmann/json, curl, ixwebsocket) are on its include
-# path, so that the guard is the only thing that can fail.
+# would notice a guard that stopped working: the copy's check preprocesses each header of exchange/*/ at C++17
+# and at C++20 and expects the guard's message. It runs the compiler itself with -std= and -E, so it is
+# registered for GCC and Clang, at the top level. The headers' own dependencies (nlohmann/json, ixwebsocket,
+# curl) are on its include path, so that the guard is the only thing that can fail; an entry that is not a
+# directory fails the test.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    string(REPLACE ";" "|" _cryptocogs_curl_include_dirs "${CURL_INCLUDE_DIRS}")
     add_test(NAME test_standard_guard
              COMMAND ${CMAKE_COMMAND}
                      -DCXX=${CMAKE_CXX_COMPILER}
                      -DINCLUDE_DIR=${PROJECT_SOURCE_DIR}/include
-                     "-DEXTRA_INCLUDE_DIRS=${nlohmann_json_SOURCE_DIR}/include|${ixwebsocket_SOURCE_DIR}|${_cryptocogs_curl_include_dirs}"
+                     "-DHEADERS=exchange/*/*.hpp"
+                     -DSTANDARD=23
+                     "-DINCLUDE_DIRS=${nlohmann_json_SOURCE_DIR}/include;${ixwebsocket_SOURCE_DIR};${CURL_INCLUDE_DIRS}"
                      -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/standard_guard
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_checks/check_standard_guard.cmake)
+                     -P ${PROJECT_SOURCE_DIR}/cmake/shared/checks/check_standard_guard.cmake)
 endif()
 
 # Which find_package(cryptocogs <version>) requests the package accepts: SameMajorVersion, so that from 1.0.0 a
 # consumer that asks for 0.6 is refused rather than handed a library that needs C++23 and CMake 4.0. It reads
 # the version file that CMakeLists.txt writes for the install, so nothing is built or installed, and it exists
-# only when CRYPTOCOGS_INSTALL is on. The table is derived from the project's own version.
+# only when CRYPTOCOGS_INSTALL is on. The copy's check derives the table from the project's own version, and
+# REFUSED adds the requests of consumers of the 0.x series, each of which must be refused too.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR AND CRYPTOCOGS_INSTALL)
     add_test(NAME test_package_version
              COMMAND ${CMAKE_COMMAND}
                      -DVERSION_FILE=${PROJECT_BINARY_DIR}/cryptocogsConfigVersion.cmake
                      -DPROJECT_VERSION=${PROJECT_VERSION}
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake_checks/check_package_version.cmake)
+                     "-DREFUSED=0.5.6;0.6;0.6.0;0.9"
+                     -P ${PROJECT_SOURCE_DIR}/cmake/shared/checks/check_package_version.cmake)
 endif()
 
 # What `cmake --install` puts into the prefix is this project's own: its headers, the nlohmann_json headers that the root's install
@@ -358,12 +364,17 @@ endif()
 # A workflow does not run for a push or a pull request that changes only the paths in its paths-ignore lists. Those
 # must be documentation: an ignored file that a build or a check reads can break in a change that no run looked at.
 # This holds the lists of every workflow that a push or a pull request starts to the checkout, and to each other (plan
-# clang-tidy-ci-job). Top level only, where the checkout it reads is this project's own.
+# clang-tidy-ci-job): with SAME_LISTS, each such workflow has a list under both triggers and every list is the same. The files
+# that a check reads are those that a script below CHECK_DIRS names after ${SOURCE_DIR}/: the scripts of this directory and the
+# copy's checks, among them check_cmake_floor.cmake, which reads README.md. Top level only, where the checkout it reads is this
+# project's own.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_test(NAME test_ci_paths
              COMMAND ${CMAKE_COMMAND}
                      -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/ci_checks/check_paths.cmake)
+                     "-DCHECK_DIRS=tests;cmake/shared/checks"
+                     -DSAME_LISTS=ON
+                     -P ${PROJECT_SOURCE_DIR}/cmake/shared/checks/check_ci_paths.cmake)
 endif()
 
 #-------------------------------------------------------------------------------
@@ -381,25 +392,22 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
 endif()
 
 #-------------------------------------------------------------------------------
-# CLAUDE.md stays small (plan claude-md-trim, cryptocogs#60): plain cmake -P scripts
+# CLAUDE.md stays small (plan claude-md-trim, cryptocogs#60): a plain cmake -P script
 #-------------------------------------------------------------------------------
 
 # Claude Code loads the root CLAUDE.md whole at the start of every session, and a CLAUDE.md in a subdirectory when it first reads a
-# file there, keeping only the start of one past 40000 characters. This holds the root to 21000 bytes and every CLAUDE.md in the
-# checkout to 38000 characters, so that a docs step that appends to the file is stopped by a test. A plain script, so it runs in
-# every tree. Top level only, where the checkout it reads is this project's own.
+# file there, keeping only the start of one past 40000 characters. The copy's check holds the root to 21000 bytes and every CLAUDE.md
+# in the checkout to 38000 characters, a margin below that cut, so that a docs step that appends to the file is stopped by a test. It
+# finds CLAUDE.md by glob and names no file, so test_ci_paths does not count it as read: the workflows ignore it, and a push that
+# changes only CLAUDE.md skips this test. A plain script, so it runs in every tree. Top level only, where the checkout it reads is
+# this project's own.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_test(NAME test_claude_md_budget
              COMMAND ${CMAKE_COMMAND}
                      -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/doc_checks/check_claude_md_budget.cmake)
-
-    # The check itself: small checkouts at and over each limit are made at run time and the check is run over each. A check that
-    # accepted everything would pass the test above.
-    add_test(NAME test_claude_md_budget_fixtures
-             COMMAND ${CMAKE_COMMAND}
-                     -DSCRATCH_ROOT=${CMAKE_CURRENT_BINARY_DIR}/doc_checks
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/doc_checks/check_claude_md_budget_fixtures.cmake)
+                     -DROOT_BYTES=21000
+                     -DFILE_CHARS=38000
+                     -P ${PROJECT_SOURCE_DIR}/cmake/shared/checks/check_claude_md_budget.cmake)
 endif()
 
 #-------------------------------------------------------------------------------
@@ -637,9 +645,10 @@ endif()
 #-------------------------------------------------------------------------------
 
 # cmake/shared/ is a copy of build-tools at a tag. It holds the function that gives options to the targets of a directory tree, which
-# the root calls for the sanitizer options and the warning flags, and the checks below that run over this checkout; build-tools holds
-# their behaviour to its own tests. This holds the copy to its MANIFEST, offline, and CI holds both to the tag
-# (cmake-single-platform.yml). Top level only.
+# the root calls for the sanitizer options and the warning flags, and the checks that tests here run with this project's values:
+# test_non_target_directives below, and test_cmake_floor, test_standard_guard, test_package_version, test_ci_paths and
+# test_claude_md_budget above; build-tools holds their behaviour to its own tests. This holds the copy to its MANIFEST, offline, and
+# CI holds both to the tag (cmake-single-platform.yml). Top level only.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_test(NAME test_build_tools_copy
              COMMAND ${CMAKE_COMMAND}

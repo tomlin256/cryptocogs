@@ -3,7 +3,7 @@
 #
 # Run by ctest as `cmake -DSCRATCH_ROOT=<dir> -P check_plan_docs_fixtures.cmake`. It needs no configure and no build tree. It makes
 # small checkouts in SCRATCH_ROOT and runs check_plan_docs.cmake over each in a child run, because a refusal is a FATAL_ERROR and
-# that ends a `cmake -P` run (check_claude_md_budget_fixtures.cmake does the same). A case that must be accepted has to exit 0. A
+# that ends a `cmake -P` run (check_readme_snippets_fixtures.cmake does the same). A case that must be accepted has to exit 0. A
 # case that must be refused has to exit non-zero with a message that names the file and the path or link at fault, because that
 # message is what the person who numbered a plan, or renamed one and left a path behind, reads.
 #

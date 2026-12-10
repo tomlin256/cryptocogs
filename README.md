@@ -966,9 +966,11 @@ server of their own on `127.0.0.1`. `ctest --preset <tree> -N` lists what a tree
   WebSocket transports), which build with any one exchange on;
 - the repository's checks, `cmake -P` scripts in `tests/*_checks/`, which hold what the build
   files, the workflows, `CLAUDE.md` and this README say to the build and to one another (the
-  CMake and libcurl floors, the package version, the build-tree names, the warning and sanitizer
-  wiring, the plan docs, and the Dependencies table below), and two from
-  [build-tools](https://github.com/tomlin256/build-tools), a copy of which is in `cmake/shared/`;
+  libcurl floor, the build-tree names, the warning and sanitizer wiring, the plan docs, and the
+  Dependencies table below), and seven from
+  [build-tools](https://github.com/tomlin256/build-tools), a copy of which is in `cmake/shared/`
+  (the copy itself, the CMake floor, the package version, the headers' C++23 guard, the paths
+  that CI ignores, the size of `CLAUDE.md`, and the directives that no CMake file may call);
 - clang-tidy, when a configure names the tool (above).
 
 Each exchange flag drops only its own unit tests: a tree configured with
