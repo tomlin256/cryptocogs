@@ -44,3 +44,17 @@ One step, one commit.
 - No compile or link argument changes: the checks read files and configure nothing of the project.
 
 ## Outcome
+
+- **Step 1** (`748ce52`). The copy is v0.2.0, build-tools `5ea672f`. The full build and ctest pass on the Mac (release
+  819 of 819, debug 819 of 819, asan 822 of 822, tsan 821 of 821) and in `ubuntu-dev` (release 819 of 819, asan 822 of
+  822, tsan 821 of 821), as does clang-tidy there as its workflow runs it, 120 of 120. Each tree lost
+  `test_claude_md_budget_fixtures` and gained nothing.
+- A scratch copy whose two workflows ignore `CMakePresets.json` fails `test_ci_paths`: as a build input, and as a file
+  that `tests/ci_checks/check_clang_tidy_workflow.cmake` reads; with `CHECK_DIRS` cut to the copy's checks, as a build
+  input alone. A scratch copy whose lists ignore `README.md` fails it too, the copy's `check_cmake_floor.cmake` among the
+  readers it names. The guard's check refuses an `INCLUDE_DIRS` entry that is not a directory; `CURL_INCLUDE_DIRS` is
+  the SDK's `usr/include` on the Mac and `/usr/include/aarch64-linux-gnu` in `ubuntu-dev`, both there.
+- `test_ci_paths` needs neither `READS` nor `INPUTS`: the old check's build inputs are among the copy's, and the two
+  names it read that the copy does not are directories that its messages named.
+- `CLAUDE.md` is 20940 of its 21000 bytes; the README names the seven checks that come from build-tools.
+- Found on the way: cryptocogs#112, comments of the CMake files that cite closed issues and plans.
