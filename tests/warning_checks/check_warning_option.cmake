@@ -15,8 +15,8 @@
 # What it holds, case by case:
 #
 #   - top level, no option, and top level with the other value: every unit of this project has the four flags of
-#     cmake/cryptocogs_warnings.cmake (the text of the flags is pinned by test_warning_flags alone, as test_sanitize_flags
-#     does for the sanitizer) and has -Werror exactly when the option is true; at least one unit each under src/, tests/unit/
+#     cmake/cryptocogs_warnings.cmake (the text of the flags is pinned by test_warning_flags alone, as build-tools pins
+#     the sanitizer's) and has -Werror exactly when the option is true; at least one unit each under src/, tests/unit/
 #     and tests/examples/, so that a wrong path or a new layout cannot pass by scanning nothing; and no unit of a dependency has
 #     -Wpedantic or -Werror=deprecated-declarations, at least one such unit having been seen. Those two stand for the whole
 #     list: it is applied by one call, and a dependency that sets -Werror for itself (google benchmark does) cannot be told

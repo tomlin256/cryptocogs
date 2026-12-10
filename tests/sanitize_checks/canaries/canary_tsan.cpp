@@ -9,9 +9,9 @@
 
 // canary_tsan.cpp — a deliberate data race (plan sanitizer-option-and-presets, #30).
 //
-// Built and run only in a -DCRYPTOCOGS_SANITIZE=tsan tree, through tests/sanitize_checks/run_canary.cmake, which
-// requires a non-zero exit AND ThreadSanitizer's "data race" report. The program returns 0, so a build whose
-// sanitizer options never applied exits cleanly and the test goes red.
+// Built and run only in a -DCRYPTOCOGS_SANITIZE=tsan tree, through cmake/shared/checks/check_sanitizer_canary.cmake
+// of the copy of build-tools, which requires a non-zero exit AND ThreadSanitizer's "data race" report. The program
+// returns 0, so a build whose sanitizer options never applied exits cleanly and the test goes red.
 //
 // Two threads write one plain int with nothing ordering them. No sleep is needed to make them overlap:
 // ThreadSanitizer finds races by happens-before analysis, not by catching two accesses in the act. Neither thread

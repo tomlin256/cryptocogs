@@ -13,8 +13,8 @@
 #       whose condition is ${hostSystemName} equal to that OS's CMake name (Darwin, Linux).
 #   R4  there is one hidden kind preset per kind, and it sets CMAKE_BUILD_TYPE: release to Release,
 #       debug to Debug; a sanitizer kind (asan, tsan) sets RelWithDebInfo and CRYPTOCOGS_SANITIZE to its
-#       own mode, which cmake/cryptocogs_sanitize.cmake must accept; no other kind sets
-#       CRYPTOCOGS_SANITIZE.
+#       own mode, which build_tools_get_sanitizer_flags of the copy of build-tools (cmake/shared/) must
+#       accept; no other kind sets CRYPTOCOGS_SANITIZE.
 #   R5  the visible configure presets are exactly the pairs of a kind and a host, each named
 #       <kind>-<os>-<arch> and inheriting base, that kind and that host; none appears twice.
 #   R6  each has a build preset and a test preset of the same name, which name it as configurePreset
@@ -43,7 +43,7 @@ if(NOT DEFINED PRESETS_DIR)
     set(PRESETS_DIR "${SOURCE_DIR}")
 endif()
 include("${SOURCE_DIR}/cmake/cryptocogs_platform.cmake")
-include("${SOURCE_DIR}/cmake/cryptocogs_sanitize.cmake")
+include("${SOURCE_DIR}/cmake/shared/modules/build_tools_sanitizers.cmake")
 
 set(file "${PRESETS_DIR}/CMakePresets.json")
 if(NOT EXISTS "${file}")
@@ -224,7 +224,7 @@ foreach(kind IN LISTS kinds)
     endif()
     if(NOT mode STREQUAL "")
         # The module must accept the mode the table names; an unknown one is a FATAL_ERROR there.
-        cryptocogs_sanitizer_flags("${mode}" ignored_compile ignored_link)
+        build_tools_get_sanitizer_flags(ignored_compile ignored_link "${mode}" OPTION_NAME CRYPTOCOGS_SANITIZE)
     endif()
 endforeach()
 
