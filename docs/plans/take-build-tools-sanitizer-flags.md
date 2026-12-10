@@ -55,4 +55,27 @@ Step 6 of build-tools' plan sanitizer-flags
 
 ## Outcome
 
-(filled in when the step lands)
+- **Step 1** (`a78d728`). The copy is v0.3.0, build-tools `92b2d06`. The full build and ctest pass on the Mac (release
+  818 of 818, debug 818 of 818, asan 821 of 821, tsan 820 of 820) and in `ubuntu-dev` (release 818 of 818, asan 821 of
+  821, tsan 820 of 820), as does clang-tidy there as its workflow runs it, 120 of 120. Each tree lost
+  `test_sanitize_flags` and gained nothing.
+- **The arguments are the same as before.** Each `compile_commands.json` was compared unit by unit, and every
+  `link.txt` line by line:
+  - debug: 157 units and 62 `link.txt` files, 48 of them link lines;
+  - asan: 159 units and 64 files, 50 of them link lines;
+  - tsan: 158 units and 63 files, 49 of them link lines;
+  - a sanitized parent as `test_sanitize_option` configures it: 31 units;
+  - a sanitized parent with the tests on: 158 units and 63 files.
+
+  Each database is also byte for byte what it was.
+- **`test_sanitize_option`.** Its mode trees hold 30 units, the project's libraries, and link nothing, so the copy's scan
+  reads their compile side with a floor of 20. A parent that sets `off` is refused, naming
+  `CRYPTOCOGS_SANITIZE='off'`. A parent with an older copy of build-tools, one that has no
+  `build_tools_sanitizers.cmake`:
+  - with no mode, or an empty one, configures with no `-fsanitize` option;
+  - with asan, is refused, the guard naming that module.
+- **Each rule of the include is held.** On scratch copies, the test fails when the root includes the module below the
+  top level whatever the mode, when it compares the mode without regard to case, and when it leaves out only `OFF` and
+  not `""`.
+- `CLAUDE.md` is 20991 of its 21000 bytes; the README names the nine checks that come from build-tools.
+- Opened on the way: cryptocogs#114, `test_sanitizer_coverage` in a Ninja sanitizer tree.
