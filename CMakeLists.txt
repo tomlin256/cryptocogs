@@ -7,29 +7,21 @@ cmake_minimum_required(VERSION 4.0)
 #-------------------------------------------------------------------------------
 # One build tree per platform (plan platform-build-dirs)
 #
-# A CMake build tree belongs to one OS and one architecture, and one checkout is built on the Mac
-# and in a Linux container that mounts it. Trees are named <kind>-<os>-<arch> and kept under build/
-# (build/release-macos-arm64, build/asan-linux-arm64). The guard refuses a tree whose name says it
-# is for another platform than this host, an asan-... or tsan-... tree that is not configured for
-# that sanitizer (plan sanitizer-option-and-presets), and a tree that was first configured on another platform whatever it is
-# called; each error names the tree to use. It sits before project(), because the
-# host's architecture is not known after it (CMAKE_HOST_SYSTEM_PROCESSOR is empty until project()
-# runs) and a refused configure should leave no compiler detection behind. Top-level only, so a
-# consumer's tree is never examined.
+# A CMake build tree belongs to one OS and one architecture, and one checkout is built on the Mac and in a Linux container that
+# mounts it. Trees are named <kind>-<os>-<arch> and kept under build/ (build/release-macos-arm64, build/asan-linux-arm64). The
+# guard is build_tools_guard_tree, of the copy of build-tools in cmake/shared/ (modules/build_tools_platform.cmake, whose header
+# has the rules). It refuses a tree whose name says that it is for another platform than this host's, an asan-... or tsan-...
+# tree that is not configured for that sanitizer, and a tree that was first configured on another platform, whatever it is
+# called; each refusal says what to use instead. A tree that it accepts records its platform in CRYPTOCOGS_TREE_PLATFORM. The
+# mode is CRYPTOCOGS_SANITIZE as the cache holds it, from the command line, a preset or an earlier configure, since the option is
+# declared below, and it is quoted so that an empty one is still a value. The guard sits before project(), so that a refused
+# configure leaves no compiler detected, and runs only where this is the top-level project, so that a consumer's tree is the
+# consumer's. test_tree_name (the copy's checks/check_tree_name.cmake) holds this call, by configuring the project.
 #-------------------------------------------------------------------------------
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    include(${CMAKE_CURRENT_LIST_DIR}/cmake/cryptocogs_platform.cmake)
-    cmake_host_system_information(RESULT _cryptocogs_machine QUERY OS_PLATFORM)
-    cryptocogs_platform(_cryptocogs_host "${CMAKE_HOST_SYSTEM_NAME}" "${_cryptocogs_machine}")
-    get_filename_component(_cryptocogs_tree "${CMAKE_BINARY_DIR}" NAME)
-    cryptocogs_tree_problem(_cryptocogs_problem
-        "${_cryptocogs_tree}" "${_cryptocogs_host}" "${CRYPTOCOGS_TREE_PLATFORM}" "${CRYPTOCOGS_SANITIZE}")
-    if(_cryptocogs_problem)
-        message(FATAL_ERROR "${_cryptocogs_problem}")
-    endif()
-    set(CRYPTOCOGS_TREE_PLATFORM "${_cryptocogs_host}" CACHE INTERNAL
-        "The platform this build tree was first configured on (plan platform-build-dirs)")
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/shared/modules/build_tools_platform.cmake)
+    build_tools_guard_tree(RECORD CRYPTOCOGS_TREE_PLATFORM SANITIZE "${CRYPTOCOGS_SANITIZE}" SANITIZE_OPTION CRYPTOCOGS_SANITIZE)
 endif()
 
 project(CRYPTOCOGS VERSION 5.0.1 LANGUAGES CXX)

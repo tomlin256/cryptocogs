@@ -173,35 +173,43 @@ endforeach()
 add_subdirectory(unit)
 
 #-------------------------------------------------------------------------------
-# Build-tree naming (plan platform-build-dirs): plain cmake -P scripts, so they run in every tree
+# Build-tree naming (plan platform-build-dirs): the copy's checks, plain cmake -P scripts, so they run in every tree
 #-------------------------------------------------------------------------------
 
-# The platform tag and the name check in cmake/cryptocogs_platform.cmake, against a fixed table.
-add_test(NAME test_platform_name
-         COMMAND ${CMAKE_COMMAND}
-                 -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
-                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tree_checks/check_platform.cmake)
-
-# The guard in the root CMakeLists.txt: it configures the real project, with the tests off and the
-# two dependencies it still needs taken from the sources this build fetched, so it needs no network
-# and compiles nothing.
+# The guard in the root CMakeLists.txt, build_tools_guard_tree of the copy of build-tools (cmake/shared/), whose rules build-tools
+# holds over a table of its own: the copy's check configures the real project into trees that it names for its cases, with this
+# tree's generator, the tests off and the two dependencies that the root still fetches taken from the sources this build fetched,
+# so it needs no network and compiles nothing. RECORD is the cache entry in which the guard records a tree's platform.
+set(_cryptocogs_tree_name_args
+    -DCRYPTOCOGS_BUILD_TESTS=OFF
+    -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+    -DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=${nlohmann_json_SOURCE_DIR}
+    -DFETCHCONTENT_SOURCE_DIR_TOMLPLUSPLUS=${tomlplusplus_SOURCE_DIR})
 add_test(NAME test_tree_name
          COMMAND ${CMAKE_COMMAND}
                  -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
-                 -DSCRATCH_ROOT=${CMAKE_CURRENT_BINARY_DIR}/tree_checks
-                 -DNLOHMANN_JSON_SRC=${nlohmann_json_SOURCE_DIR}
-                 -DTOMLPLUSPLUS_SRC=${tomlplusplus_SOURCE_DIR}
-                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tree_checks/check_tree_name.cmake)
+                 -DSCRATCH_DIR=${CMAKE_CURRENT_BINARY_DIR}/tree_name
+                 "-DGENERATOR=${CMAKE_GENERATOR}"
+                 -DRECORD=CRYPTOCOGS_TREE_PLATFORM
+                 -DKIND=debug
+                 -DSANITIZE_OPTION=CRYPTOCOGS_SANITIZE
+                 "-DCONFIGURE_ARGS=${_cryptocogs_tree_name_args}"
+                 -P ${PROJECT_SOURCE_DIR}/cmake/shared/checks/check_tree_name.cmake)
 
-# CMakePresets.json names one tree per kind and platform and says only what makes each name true. It
-# reads the file with string(JSON) and asks CMake what it lists for this host. Top level only: a project
-# that fetches this library does not run this repo's checks.
+# CMakePresets.json names one tree for each kind on each platform, in the shape that the copy's check holds: a kind preset sets the
+# build type and, for asan and tsan, CRYPTOCOGS_SANITIZE, and nothing else; a hidden preset of each host, in each section, carries
+# its condition, and the hidden test preset base the test settings; the visible presets set nothing of their own. It reads the file
+# with string(JSON) and asks CMake what it lists for this host. It is given no DOCS: README.md's quick start builds in build/
+# itself, on purpose, which the check's R8 refuses. Top level only: a project that fetches this library does not run this repo's
+# checks.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_test(NAME test_presets
              COMMAND ${CMAKE_COMMAND}
                      -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
                      -DHOST_SYSTEM_NAME=${CMAKE_HOST_SYSTEM_NAME}
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/tree_checks/check_presets.cmake)
+                     "-DKINDS=release:Release;debug:Debug;asan:RelWithDebInfo:asan;tsan:RelWithDebInfo:tsan"
+                     -DSANITIZE_OPTION=CRYPTOCOGS_SANITIZE
+                     -P ${PROJECT_SOURCE_DIR}/cmake/shared/checks/check_presets.cmake)
 endif()
 
 #-------------------------------------------------------------------------------
@@ -640,12 +648,13 @@ endif()
 # Options go to targets, and no CMake file calls a non-target directive: the checks of the copy of build-tools
 #-------------------------------------------------------------------------------
 
-# cmake/shared/ is a copy of build-tools at a tag. It holds the function that maps a sanitizer mode to its options and the one that
-# gives options to the targets of a directory tree, which the root calls for the sanitizer options and the warning flags, and the
-# checks that tests here run with this project's values: test_non_target_directives below, and test_cmake_floor,
-# test_standard_guard, test_package_version, test_ci_paths, test_claude_md_budget, the sanitizer canaries and
-# test_sanitizer_coverage above, whose coverage scan test_sanitize_option runs too; build-tools holds their behaviour to its own
-# tests. This holds the copy to its MANIFEST, offline, and CI holds both to the tag (cmake-single-platform.yml). Top level only.
+# cmake/shared/ is a copy of build-tools at a tag. It holds the build-tree guard that the root runs before project(), the function
+# that maps a sanitizer mode to its options and the one that gives options to the targets of a directory tree, which the root calls
+# for the sanitizer options and the warning flags, and the checks that tests here run with this project's values:
+# test_non_target_directives below, and test_tree_name, test_presets, test_cmake_floor, test_standard_guard, test_package_version,
+# test_ci_paths, test_claude_md_budget, the sanitizer canaries and test_sanitizer_coverage above, whose coverage scan
+# test_sanitize_option runs too; build-tools holds their behaviour to its own tests. This holds the copy to its MANIFEST, offline,
+# and CI holds both to the tag (cmake-single-platform.yml). Top level only.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_test(NAME test_build_tools_copy
              COMMAND ${CMAKE_COMMAND}
