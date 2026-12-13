@@ -61,4 +61,28 @@ Step 7 of build-tools' plan platform-guard
 
 ## Outcome
 
-(filled in when the step lands)
+As planned, in `d55fdd6`. The copy is build-tools v0.4.0, commit `b679e3e`.
+
+- **Presets:** `cmake --list-presets=all`, `cmake --build --list-presets` and `ctest --list-presets` list the same
+  before and after, on the Mac and in `ubuntu-dev`. Every visible preset resolves to the same directory, build type,
+  mode, condition and test settings on each of the three hosts: 210 lines, no difference.
+- **Mac** (CMake 4.5.1): release 817 of 817, debug 817 of 817, asan 820 of 820, tsan 819 of 819. Each tree lost
+  `test_platform_name` and gained none, and kept `CRYPTOCOGS_TREE_PLATFORM` as `macos-arm64`. `test_tree_name`'s 15
+  cases hold, and `test_presets` holds the four kinds on three hosts.
+- **`ubuntu-dev`** (CMake 4.4.5, GCC 13.3): release 817 of 817, asan 820 of 820, tsan 819 of 819, and the clang-tidy
+  tests 120 of 120, with the debug tree's options put back after.
+- **Every tree on disk** passes the copy's guard with its name, record and mode on its own host: the five
+  `macos-arm64` trees on the Mac, the five `linux-arm64` trees in `ubuntu-dev`, the bench trees among them. The guard
+  refuses each tree of the other host, `release-linux-x86_64` on both, with its text. The records are the same after the
+  step's configures as before.
+- **Hand-made changes:** the guard after `project()` (7 of 15 cases), without its mode (3), with another `RECORD` (9)
+  and below the top level (1) fail `test_tree_name`. A test preset with its own `execution`, a build preset with its
+  own condition and a kind preset with a third cache variable fail `test_presets`.
+- **The presets check over the file before the step** found 79 problems, not the Self-review's 55, which counted
+  before build-tools' review made each preset hold only the members of its place. All were of the shape of the build
+  and test presets that the step rewrites.
+- **Also changed, since their text was no longer true:** `README.md`'s list of the checks (eleven from build-tools),
+  `docs/dev-recipes.md` on what the copy holds, and the header of `tests/sanitize_checks/check_sanitize_option.cmake`.
+  `CLAUDE.md` is 20990 bytes.
+- `build/debug-macos-arm64` was configured again with `--fresh` before the step: its cache named a Homebrew OpenSSL
+  that is no longer installed. Its project entries came back the same.
