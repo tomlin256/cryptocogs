@@ -4,9 +4,10 @@
 # Run by ctest as
 #   cmake -DSOURCE_DIR=<repo> -DSCRATCH_ROOT=<dir> -DNLOHMANN_JSON_SRC=<dir> -DTOMLPLUSPLUS_SRC=<dir>
 #         -P check_sanitize_option.cmake
-# It configures the real top-level project, as check_tree_name.cmake does, with the tests off and the two
-# dependencies it still fetches taken from the sources the running build already has, so it needs no network and
-# compiles nothing. Every tree is made in <scratch>/build/<name>, and the scratch directory is removed at the end.
+# It configures the real top-level project, as test_tree_name does with the copy's checks/check_tree_name.cmake, with
+# the tests off and the two dependencies it still fetches taken from the sources the running build already has, so it
+# needs no network and compiles nothing. Every tree is made in <scratch>/build/<name>, and the scratch directory is
+# removed at the end.
 # The names are not platform trees (no macos or linux in them), so the build-tree guard does not examine them.
 #
 # What it holds, from the compile_commands.json each tree writes:
