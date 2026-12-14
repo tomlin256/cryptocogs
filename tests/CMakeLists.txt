@@ -596,25 +596,60 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
 endif()
 
 #-------------------------------------------------------------------------------
-# Compiler warnings (plan warnings-as-errors, #47): plain cmake -P scripts
+# Compiler warnings (plan warnings-as-errors): plain cmake -P scripts, two of them the copy's checks
 #-------------------------------------------------------------------------------
 
-# The mapping in cmake/cryptocogs_warnings.cmake: which flags the project's own targets get for a compiler, for the top level or
-# a subproject, and with the option on or off. A plain script, so it runs in every tree: the flags themselves reach only the
-# targets of this project, and a regression in the mapping would be invisible until a compiler warned. Top level only, where the
-# checkout it reads is this project's own.
-if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+# Every unit of this project in this tree carries the warning flags, -Werror exactly where CRYPTOCOGS_WARNINGS_AS_ERRORS is on, and
+# no dependency's carries them: the copy's check_warning_flags.cmake reads this tree's compile_commands.json, with the flags that
+# the copy's build_tools_get_warning_flags gives this compiler, as the root does, and build-tools holds the scan and the list to
+# cases of its own. Each directory that the root gives the flags holds a unit of the project: src, tests, and tests/benchmarks
+# where the root adds it, with the benchmarks on and a venue on. A tree with a single venue holds thirty or more of the project's
+# units, and one with none fifteen, so the floor is 10. Registered for the three compiler ids that get the flags (the scan refuses
+# any other), at the top level, where the generator writes compile_commands.json: the Makefiles and Ninja generators.
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR AND CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$" AND
+   CMAKE_GENERATOR MATCHES "Makefiles|Ninja")
+    set(_cryptocogs_warning_directories src tests)
+    if(CRYPTOCOGS_BUILD_BENCHMARKS AND (CRYPTOCOGS_BUILD_KRAKEN OR CRYPTOCOGS_BUILD_BINANCE OR CRYPTOCOGS_BUILD_COINBASE OR
+                                        CRYPTOCOGS_BUILD_CRYPTOCOM))
+        list(APPEND _cryptocogs_warning_directories tests/benchmarks)
+    endif()
+    # The option's value as if() reads it, as the copy's module reads the value that the root gives it: ON or OFF, so that an
+    # empty value, which is false there, is not one that the scan refuses as not set.
+    set(_cryptocogs_warnings_as_errors OFF)
+    if(CRYPTOCOGS_WARNINGS_AS_ERRORS)
+        set(_cryptocogs_warnings_as_errors ON)
+    endif()
     add_test(NAME test_warning_flags
              COMMAND ${CMAKE_COMMAND}
+                     -DBINARY_DIR=${PROJECT_BINARY_DIR}
                      -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/warning_checks/check_warning_flags.cmake)
+                     -DCOMPILER_ID=${CMAKE_CXX_COMPILER_ID}
+                     -DWARNINGS_AS_ERRORS=${_cryptocogs_warnings_as_errors}
+                     "-DDIRECTORIES=${_cryptocogs_warning_directories}"
+                     -DMIN_UNITS=10
+                     -P ${PROJECT_SOURCE_DIR}/cmake/shared/checks/check_warning_flags.cmake)
 endif()
 
-# The flags reach the project's own targets and nothing else (plan warnings-as-errors, #47). It configures the real root into
-# scratch trees, over the dependency sources this build already fetched, so it needs no network and compiles nothing, and reads
-# each tree's compile_commands.json: with no option and with the other value, as a subproject of a parent project, and (where this
-# build has google benchmark) with the benchmarks. It is given this tree's compiler and generator, so that what it classifies is
-# what this tree builds. Top level only.
+# No workflow turns the option off: the copy's check_workflow_options.cmake refuses a line of .github/workflows/, or of a local
+# action that one uses, that names CRYPTOCOGS_WARNINGS_AS_ERRORS outside a YAML comment, and, where the environment's
+# GITHUB_ACTIONS is true, as in every run of GitHub Actions, a tree whose cache has the option off, which holds the routes that name
+# it on no line (a repository variable, a preset, a script). So CI builds what the default builds. Top level only, where the
+# checkout it reads is this project's own.
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    add_test(NAME test_workflow_options
+             COMMAND ${CMAKE_COMMAND}
+                     -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+                     -DOPTIONS=CRYPTOCOGS_WARNINGS_AS_ERRORS
+                     -DBINARY_DIR=${PROJECT_BINARY_DIR}
+                     -P ${PROJECT_SOURCE_DIR}/cmake/shared/checks/check_workflow_options.cmake)
+endif()
+
+# The flags reach the project's own targets and nothing else, in the trees that the root makes with each value of the option and
+# as a subproject of a parent project. It configures the real root into scratch trees, over the dependency sources this build
+# already fetched, so it needs no network and compiles nothing, and runs the copy's scan, as test_warning_flags does, over each
+# tree's compile_commands.json: with no option and with the other value, as a subproject of a parent project (the scan's parent
+# mode), and (where this build has google benchmark) with the benchmarks. It is given this tree's compiler and generator, so that
+# what it reads is what this tree builds. Top level only.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     # The root fetches google benchmark after this directory is processed, so its sources are named from the cache here: the
     # override if the tree has one, else where FetchContent puts them.
@@ -648,13 +683,14 @@ endif()
 # Options go to targets, and no CMake file calls a non-target directive: the checks of the copy of build-tools
 #-------------------------------------------------------------------------------
 
-# cmake/shared/ is a copy of build-tools at a tag. It holds the build-tree guard that the root runs before project(), the function
-# that maps a sanitizer mode to its options and the one that gives options to the targets of a directory tree, which the root calls
-# for the sanitizer options and the warning flags, and the checks that tests here run with this project's values:
-# test_non_target_directives below, and test_tree_name, test_presets, test_cmake_floor, test_standard_guard, test_package_version,
-# test_ci_paths, test_claude_md_budget, the sanitizer canaries and test_sanitizer_coverage above, whose coverage scan
-# test_sanitize_option runs too; build-tools holds their behaviour to its own tests. This holds the copy to its MANIFEST, offline,
-# and CI holds both to the tag (cmake-single-platform.yml). Top level only.
+# cmake/shared/ is a copy of build-tools at a tag. It holds the build-tree guard that the root runs before project(), the functions
+# that map a sanitizer mode and a compiler to their options and the one that gives options to the targets of a directory tree,
+# which the root calls for the sanitizer options and the warning flags, and the checks that tests here run with this project's
+# values: test_non_target_directives below, and test_tree_name, test_presets, test_cmake_floor, test_standard_guard,
+# test_package_version, test_ci_paths, test_claude_md_budget, the sanitizer canaries, test_sanitizer_coverage, whose coverage scan
+# test_sanitize_option runs too, test_warning_flags, whose scan test_warning_option runs too, and test_workflow_options above;
+# build-tools holds their behaviour to its own tests. This holds the copy to its MANIFEST, offline, and CI holds both to the tag
+# (cmake-single-platform.yml). Top level only.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_test(NAME test_build_tools_copy
              COMMAND ${CMAKE_COMMAND}
