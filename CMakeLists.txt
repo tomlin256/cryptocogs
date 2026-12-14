@@ -153,32 +153,36 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 
 #-------------------------------------------------------------------------------
-# Compiler warnings (plan warnings-as-errors, #47)
+# Compiler warnings (plan warnings-as-errors)
 #
 #   -DCRYPTOCOGS_WARNINGS_AS_ERRORS=OFF    do not make warnings errors (the default is ON)
 #
-# The project's own targets compile with -Wall -Wextra -Wpedantic -Werror=deprecated-declarations and, by default, -Werror
-# (cmake/cryptocogs_warnings.cmake has the flags and the reasons), so every build is strict: yours, CI's and the sanitizer jobs'.
-# The flags reach this project's targets only: never a dependency's, and never a project that fetches this one, which keeps its own
-# (the option is declared at the top level only, so a consumer's cache never shows a switch that does nothing). A newer compiler's
-# new warning is an error: the fix is the code, or one narrow suppression with a comment that names the compiler bug (CLAUDE.md has
-# the rule). OFF is the way out for a build that cannot wait for the fix; the deprecation error stays. An existing tree keeps the
-# value it was configured with (the cache holds it): cmake --preset <tree> -UCRYPTOCOGS_WARNINGS_AS_ERRORS adopts the default.
+# The project's own targets compile with -Wall -Wextra -Wpedantic -Werror=deprecated-declarations and, by default, -Werror, so
+# every build is strict: yours, CI's and the sanitizer jobs'. The list is build_tools_get_warning_flags's, in
+# modules/build_tools_warnings.cmake of the copy of build-tools in cmake/shared/, whose header has the flags, the compilers that get
+# them (GNU, Clang and AppleClang; any other gets none) and the reasons; a compiler that CMake cannot identify stops the configure
+# there. The flags reach this project's targets only: never a dependency's, and never a project that fetches this one, which keeps
+# its own. So the module is included, the option declared and the list made at the top level only: a consumer's cache never shows a
+# switch that does nothing, and a consumer whose own copy of build-tools has another build_tools_warnings.cmake never meets this
+# one's, which build-tools would refuse ("Options for targets" says why); test_sanitize_option holds that. A newer compiler's new
+# warning is an error: the fix is the code, or one narrow suppression with a comment that names the compiler bug (CLAUDE.md has the
+# rule). OFF is the way out for a build that cannot wait for the fix; the deprecation error stays. An existing tree keeps the value
+# it was configured with (the cache holds it): cmake --preset <tree> -UCRYPTOCOGS_WARNINGS_AS_ERRORS adopts the default.
 #
 # This block only works out the list. The flags are given at the end of this file ("Options for targets") to the targets of src/,
 # tests/ and tests/benchmarks/ and of the directories they add, which are the project's own, and to no dependency, not even one
-# that tests/ fetches itself. A directory of the project's own that the root adds later is named there too, and
-# test_warning_option fails if it is not.
+# that tests/ fetches itself. A directory of the project's own that the root adds later is named there too, and test_warning_flags
+# and test_warning_option fail if it is not.
 #-------------------------------------------------------------------------------
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/cryptocogs_warnings.cmake)
 set(_cryptocogs_top_level OFF)
+set(_cryptocogs_warning_options "")
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set(_cryptocogs_top_level ON)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/shared/modules/build_tools_warnings.cmake)
     option(CRYPTOCOGS_WARNINGS_AS_ERRORS "Make every compiler warning an error in this project's own targets" ON)
+    build_tools_get_warning_flags(_cryptocogs_warning_options "${CMAKE_CXX_COMPILER_ID}" "${CRYPTOCOGS_WARNINGS_AS_ERRORS}")
 endif()
-cryptocogs_warning_flags("${CMAKE_CXX_COMPILER_ID}" "${_cryptocogs_top_level}" "${CRYPTOCOGS_WARNINGS_AS_ERRORS}"
-                         _cryptocogs_warning_options)
 
 #-------------------------------------------------------------------------------
 # Find OpenSSL
@@ -314,7 +318,8 @@ endif()
 # add_link_options() are non-target directives, which CMake 4.5 reports and a strict configure (-Werror=author) refuses, and
 # test_non_target_directives holds every CMake file of the checkout to none. One function visits the finished tree,
 # build_tools_add_target_options of the copy of build-tools in cmake/shared/, so this sits after the last target is made, and a
-# target made below it has none of the options: test_warning_option and test_sanitizer_coverage fail on its units.
+# target made below it has none of the options: test_warning_flags, test_warning_option and test_sanitizer_coverage fail on its
+# units.
 #
 # The sanitizer options go to every target of this project's tree, the fetched dependencies' included, whenever a mode is set: at
 # the top level that is the whole build, and a project that fetches cryptocogs and sets CRYPTOCOGS_SANITIZE has cryptocogs's
@@ -323,10 +328,12 @@ endif()
 # there (tests/ fetches backward-cpp, spdlog and CLI11 itself); below the top level the list is empty and nothing is called. The
 # sanitizer's call comes first, so that a unit carries the sanitizer's options before the warning flags.
 #
-# So the copy is included at the top level, and below it only where a mode is set. A parent with a copy of build-tools of its own
-# then holds two, and build-tools takes the second only where its module is byte for byte the first's; where it is not, the
-# configure stops and names both. A parent that sets no mode never meets this project's copy. test_sanitize_option holds both uses
-# of the include, and test_sanitizer_coverage and test_warning_option the two calls.
+# So the copy is included at the top level, and below it only where a mode is set, and then only for the sanitizer's options: its
+# build_tools_sanitizers.cmake and build_tools_target_options.cmake, never its build_tools_warnings.cmake. A parent with a copy of
+# build-tools of its own then holds two, and build-tools takes a module of the second only where it is byte for byte the first's;
+# where it is not, the configure stops and names both. A parent that sets no mode never meets this project's copy.
+# test_sanitize_option holds the uses of the include, and test_sanitizer_coverage, test_warning_flags and test_warning_option the
+# two calls.
 #-------------------------------------------------------------------------------
 
 if(_cryptocogs_top_level OR _cryptocogs_sanitize_compile)

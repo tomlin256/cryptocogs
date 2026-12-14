@@ -25,7 +25,11 @@
 #     mistyped mode is;
 #   - a project that adds this one with no mode, OFF or "", never meets this one's copy of build-tools, so one with a copy
 #     that has no build_tools_sanitizers.cmake, as every release of build-tools before 0.3.0, configures; with a mode, such
-#     a project is stopped by build-tools, and the refusal names that module.
+#     a project is stopped by build-tools, and the refusal names that module;
+#   - below the top level the root never includes the copy's build_tools_warnings.cmake, even with a mode set, when it does
+#     include the copy's other modules: a project that adds this one with a mode, and has a copy of build-tools of its own
+#     whose build_tools_warnings.cmake is another, configures, and has this one's units instrumented and its own left alone.
+#     build-tools would stop it, naming that module, if the root included it there.
 #
 # The tests are off here, so the units are the project's own libraries. That is what this proves: that the root file
 # applies the options at all. The fetched dependencies, and every executable, are held by test_sanitizer_coverage in
@@ -170,11 +174,14 @@ configure_tree(b opt-bad -DCRYPTOCOGS_SANITIZE=adress)
 expect_refused("adress" b "CRYPTOCOGS_SANITIZE='adress'" "OFF, asan, tsan")
 
 # ── a project that adds this one ────────────────────────────────────────────────────────────────────
-# Two copies of build-tools for such a project to include before it adds this one: one that is this one's, and one that has
-# no build_tools_sanitizers.cmake, as no release of build-tools before 0.3.0 has.
+# Three copies of build-tools for such a project to include before it adds this one: one that is this one's, one that has
+# no build_tools_sanitizers.cmake, as no release of build-tools before 0.3.0 has, and one whose build_tools_warnings.cmake is
+# another, as another release's may be, and whose other modules are this one's.
 file(COPY "${SOURCE_DIR}/cmake/shared/" DESTINATION "${scratch}/same_copy")
 file(COPY "${SOURCE_DIR}/cmake/shared/" DESTINATION "${scratch}/older_copy")
 file(REMOVE "${scratch}/older_copy/modules/build_tools_sanitizers.cmake")
+file(COPY "${SOURCE_DIR}/cmake/shared/" DESTINATION "${scratch}/other_warnings_copy")
+file(APPEND "${scratch}/other_warnings_copy/modules/build_tools_warnings.cmake" "# another release of this module\n")
 
 # Writes <scratch>/<name>, a project with a library of its own that adds this one, after including the module of the copy
 # in <scratch>/<copy> that gives options to targets, where <copy> is not empty.
@@ -271,6 +278,13 @@ expect_no_sanitize_option("a parent with an older copy, and an empty mode" p)
 configure_from(p "${scratch}/parent_older" parent-older-asan -DCRYPTOCOGS_SANITIZE=asan)
 expect_refused("a parent with an older copy, and a mode" p
     "two copies of build-tools" "the first has no modules/build_tools_sanitizers.cmake")
+
+# The root includes the copy's build_tools_warnings.cmake at the top level only, so a parent whose copy has another one meets this
+# one's sanitizer and target-option modules, which are its own, and never the warnings module, which is not.
+write_parent(parent_other_warnings other_warnings_copy)
+configure_from(p "${scratch}/parent_other_warnings" parent-other-warnings-asan -DCRYPTOCOGS_SANITIZE=asan)
+expect_configures("a parent with another warnings module, and a mode" p)
+expect_parent_units("a parent with another warnings module, and a mode" p ${want_compile})
 
 file(REMOVE_RECURSE "${scratch}")
 
