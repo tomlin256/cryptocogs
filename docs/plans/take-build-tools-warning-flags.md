@@ -60,4 +60,37 @@ One step, one commit.
 
 ## Outcome
 
-(filled in when the step lands)
+As planned, in `40889a3`, with two parameters other than the plan's. The copy is build-tools v0.5.0, commit `68a8a2f`.
+
+- **Mac** (CMake 4.5.1, Apple clang 21): release 818 of 818, debug 818 of 818, asan 821 of 821, tsan 820 of 820, and
+  the benchmark tree (`build/bench-macos-arm64`: Debug, with the benchmarks and the clang-tidy gate on) 938 of 938. Each
+  tree gained `test_workflow_options` and lost none; `test_sanitize_option`'s new case runs inside that test. Every
+  tree's `compile_commands.json` is byte for byte the one before the step: 157, 157, 159, 158 and 184 entries. The
+  builds have no warning.
+- **`ubuntu-dev`** (CMake 4.4.5, GCC 13.3): release 818 of 818, asan 821 of 821, tsan 820 of 820, with no warning; the
+  clang-tidy tests 120 of 120 with the benchmarks on, and the debug tree's options put back after.
+- **The copy's scan** reads 107 of the project's units in release and debug (30 under `src`, 77 under `tests`), 109 in
+  asan, 108 in tsan and 114 in the benchmark tree (7 of them under `tests/benchmarks`), each with the five flags, and 50
+  of the dependencies' (70 with google benchmark), with neither `-Wpedantic` nor `-Werror=deprecated-declarations`.
+- **Hand-made changes:** the include moved below the top level fails `test_sanitize_option`'s new case, naming the two
+  copies' `build_tools_warnings.cmake`; `tests/benchmarks` dropped from the flags' directories fails
+  `test_warning_flags` in the benchmark tree, naming its 7 units, and `test_warning_option`;
+  `-DCRYPTOCOGS_WARNINGS_AS_ERRORS=OFF` on `cmake-single-platform.yml`'s configure line fails `test_workflow_options`,
+  naming the line, and so does a tree with the option off run with `GITHUB_ACTIONS=true`, which passes without it.
+  `src` dropped from the directories, no directories at all, the list made at every level and the default `OFF` each
+  fail `test_warning_option`, and the first two `test_warning_flags` too.
+- **`MIN_UNITS` is 10, not 50.** The plan's smallest tree, 107 units, is the smallest on disk, and each of those builds
+  every venue: a tree with one venue holds 31 to 56 of the project's units and one with none 15, and 50 fails four of
+  those five. `check_warning_option`'s project trees build every venue and keep 50; its parent's tree holds 31 and
+  takes 20.
+- **`WARNINGS_AS_ERRORS` is `ON` or `OFF`,** the option's value as `if()` reads it: the copy's scan refuses an empty
+  value as not set, where the root and the copy's module read it as false
+  ([build-tools#11](https://github.com/tomlin256/build-tools/issues/11)). With the raw value, a tree configured with
+  `-DCRYPTOCOGS_WARNINGS_AS_ERRORS=` failed `test_warning_flags`; with `ON` or `OFF` it passes.
+- `tests/benchmarks` is among the directories where the root adds it, with the benchmarks on and a venue on.
+  `test_warning_option` is registered for every compiler and skips itself, by the copy's module, for one that gets no
+  flags. A compiler that CMake cannot identify stops the configure, where before it got no flags.
+- **Also changed, since their text was no longer true:** `README.md`'s list of the checks (thirteen from build-tools),
+  `docs/dev-recipes.md` on what the copy holds, and the comments that cited a closed issue. `CLAUDE.md` is 20978 bytes;
+  its warnings paragraph names the copy's module in place of the plan. The plans of earlier work still name the deleted
+  files, as their records.
