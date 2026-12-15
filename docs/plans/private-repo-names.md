@@ -37,3 +37,10 @@ on, such as the container's image or the project's Claude memory, without naming
 - The names cannot appear here either, so the Done line names the command that gives them rather than the names.
 
 ## Outcome
+
+As planned, in `9942306`. The nine lines say what they rely on without the name: the `ubuntu-dev` container's image,
+the image's own repository and its issue, and the project's Claude memory directory. The two links to that issue went,
+and the two bare references to its number, which here would read as this repository's issues, say "its issue". The full
+build and ctest pass in the debug tree, 817 of 817, `test_plan_docs` among them, and a `git grep` for each private
+repository's name, in every spelling of `-` and `_`, finds nothing in a tracked file. The commit message that names one
+stays in history.
