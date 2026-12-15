@@ -125,26 +125,36 @@ if(_cryptocogs_sanitize_compile)
 endif()
 
 #-------------------------------------------------------------------------------
-# clang-tidy (opt-in; plan clang-tidy-opt-in-test-step, #34)
+# clang-tidy (opt-in; plan clang-tidy-opt-in-test-step)
 #
 #   -DCRYPTOCOGS_CLANG_TIDY=clang-tidy    the tool that holds the project's own sources to .clang-tidy: a command on PATH, or a path
 #   -DCRYPTOCOGS_CLANG_TIDY_ARGS="..."    extra arguments for every run, a list
 #
 # The default, empty, leaves the clang_tidy_ tests out and changes nothing. With a tool named, ctest runs it over every unit of the
-# project, one test each, and over the fixtures that prove the gate bites; the tests are registered at the end of this file, after
-# the last target is made, because the units are read from the targets. A tool that was asked for and cannot be run is an error,
-# never a gate that is silently absent, and so is a generator that writes no compile_commands.json, or the tests off. It is
-# resolved HERE, before the first dependency is fetched, so that a refusal needs no network (test_clang_tidy_wiring holds that).
-# Top level only: in a parent project's tree the variables are inert. cmake/cryptocogs_clang_tidy.cmake has the reasons.
+# project, one test each, and the six tests that prove the gate bites; the tests are registered at the end of this file, after the
+# last target is made, because the units are read from the targets. The gate is the copy's: build_tools_get_clang_tidy here and
+# build_tools_add_clang_tidy_tests at the end, of modules/build_tools_clang_tidy.cmake in the copy of build-tools in cmake/shared/,
+# whose header has the rules and the reasons. A tool that was asked for and cannot be run is an error, never a gate that is
+# silently absent, and so is any other value that if() reads as false or as true (OFF among them: only the empty value is off), a
+# generator that writes no compile_commands.json of one configuration, and the tests off, which this file refuses itself. The tool
+# is resolved HERE, before the first dependency is fetched, so that a refusal needs no network (test_clang_tidy_wiring holds that).
+# Top level only: in a parent project's tree the variables are inert, and the parent never meets this module of the copy.
+#
+# CRYPTOCOGS_CLANG_TIDY_MAJOR is the one LLVM major, 23: Homebrew's llvm on the Mac, apt.llvm.org's clang-tidy-23 in the
+# ubuntu-dev container and in CI. clang_tidy_version holds the tool to it, so that the hosts that run the gate cannot drift apart
+# unseen, and test_ci_clang_tidy holds the LLVM_MAJOR of .github/workflows/clang-tidy.yml to it. Moving to another is one commit:
+# this number, LLVM_MAJOR, and whatever the new major reports.
 #-------------------------------------------------------------------------------
 
 set(CRYPTOCOGS_CLANG_TIDY "" CACHE STRING
     "clang-tidy command that holds the project's sources to .clang-tidy; empty leaves the clang_tidy_ tests out")
 set(CRYPTOCOGS_CLANG_TIDY_ARGS "" CACHE STRING "Extra arguments for every clang-tidy run, a list")
+set(CRYPTOCOGS_CLANG_TIDY_MAJOR 23)
 set(_cryptocogs_clang_tidy "")
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/cryptocogs_clang_tidy.cmake)
-    cryptocogs_clang_tidy_tool("${CRYPTOCOGS_CLANG_TIDY}" "${CMAKE_GENERATOR}" _cryptocogs_clang_tidy)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/shared/modules/build_tools_clang_tidy.cmake)
+    build_tools_get_clang_tidy(_cryptocogs_clang_tidy REQUESTED "${CRYPTOCOGS_CLANG_TIDY}" GENERATOR "${CMAKE_GENERATOR}"
+                               OPTION_NAME CRYPTOCOGS_CLANG_TIDY)
     if(_cryptocogs_clang_tidy AND NOT CRYPTOCOGS_BUILD_TESTS)
         message(FATAL_ERROR
             "CRYPTOCOGS_CLANG_TIDY is set, and the clang_tidy_ tests are registered with the tests: turn "
@@ -329,11 +339,11 @@ endif()
 # sanitizer's call comes first, so that a unit carries the sanitizer's options before the warning flags.
 #
 # So the copy is included at the top level, and below it only where a mode is set, and then only for the sanitizer's options: its
-# build_tools_sanitizers.cmake and build_tools_target_options.cmake, never its build_tools_warnings.cmake. A parent with a copy of
-# build-tools of its own then holds two, and build-tools takes a module of the second only where it is byte for byte the first's;
-# where it is not, the configure stops and names both. A parent that sets no mode never meets this project's copy.
-# test_sanitize_option holds the uses of the include, and test_sanitizer_coverage, test_warning_flags and test_warning_option the
-# two calls.
+# build_tools_sanitizers.cmake and build_tools_target_options.cmake, never its build_tools_warnings.cmake or
+# build_tools_clang_tidy.cmake. A parent with a copy of build-tools of its own then holds two, and build-tools takes a module of the
+# second only where it is byte for byte the first's; where it is not, the configure stops and names both. A parent that sets no mode
+# never meets this project's copy. test_sanitize_option holds the uses of the include, test_clang_tidy_wiring the clang-tidy
+# module's, and test_sanitizer_coverage, test_warning_flags and test_warning_option the two calls.
 #-------------------------------------------------------------------------------
 
 if(_cryptocogs_top_level OR _cryptocogs_sanitize_compile)
@@ -347,13 +357,23 @@ if(_cryptocogs_warning_options)
 endif()
 
 #-------------------------------------------------------------------------------
-# clang-tidy tests (opt-in; plan clang-tidy-opt-in-test-step, #34) — registered HERE, after the last target of the project is
-# made: the units are the sources of the targets (D9), and clang_tidy_units fails if a target is made after this call. Nothing is
-# registered unless CRYPTOCOGS_CLANG_TIDY named a tool (above).
+# clang-tidy tests (opt-in; plan clang-tidy-opt-in-test-step) — registered HERE, after the last target of the project is made: the
+# units are the sources of the targets, and clang_tidy_units fails if a target is made after this call. Nothing is registered and
+# nothing is copied unless CRYPTOCOGS_CLANG_TIDY named a tool (above), and the copy's build_tools_add_clang_tidy_tests checks its
+# arguments whatever the tool, so a call that cannot work stops every top-level configure with the tests on.
+#
+# The units are the C++ sources of the targets below the root, outside the build tree and every _deps, and outside
+# tests/sanitize_checks/canaries, whose defects are deliberate and which only the sanitizer trees compile. Each unit's test is
+# clang_tidy_<path>, so that two directories may hold a file of one name. Every run reads the root's .clang-tidy, with the items of
+# CRYPTOCOGS_CLANG_TIDY_ARGS last. The own header's canary goes to <tree>/clang_tidy_canary/include/exchange/, a path like that of
+# the project's headers, which test_clang_tidy_config holds the header filter to. Top level only, where the module is included,
+# and with the tests on: the clang_tidy_ tests are registered with the tests, and a directory that EXCLUDE names must exist, which
+# a tree configured with the tests off need not hold (test_strict_configure configures one).
 #-------------------------------------------------------------------------------
 
-if(_cryptocogs_clang_tidy)
-    cryptocogs_clang_tidy_add_tests("${_cryptocogs_clang_tidy}" "${CMAKE_CURRENT_SOURCE_DIR}" "${CRYPTOCOGS_CLANG_TIDY_ARGS}")
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND CRYPTOCOGS_BUILD_TESTS)
+    build_tools_add_clang_tidy_tests(TOOL "${_cryptocogs_clang_tidy}" MAJOR ${CRYPTOCOGS_CLANG_TIDY_MAJOR} OWN_HEADER_DIR exchange
+                                     ARGS ${CRYPTOCOGS_CLANG_TIDY_ARGS} EXCLUDE tests/sanitize_checks/canaries)
 endif()
 
 #-------------------------------------------------------------------------------

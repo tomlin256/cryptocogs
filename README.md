@@ -950,7 +950,7 @@ ctest --test-dir build --output-on-failure                # the tree the quick s
 
 clang-tidy runs as tests too, off until a configure names the tool. It is LLVM 23: `brew install llvm` on a Mac (keg-only, so link
 its `clang-tidy` and `clangd` into a directory on your `PATH`), `clang-tidy-23` from [apt.llvm.org](https://apt.llvm.org) on Ubuntu.
-The tests are green ([plan clear-clang-tidy-findings](docs/plans/clear-clang-tidy-findings.md), [#46](https://github.com/tomlin256/cryptocogs/issues/46)), so a new finding turns its unit red; [`cmake/cryptocogs_clang_tidy.cmake`](cmake/cryptocogs_clang_tidy.cmake) says what each one proves. CI runs them on every push and pull request that changes more than documentation ([`clang-tidy.yml`](.github/workflows/clang-tidy.yml), [plan clang-tidy-ci-job](docs/plans/clang-tidy-ci-job.md)).
+The tests are green ([plan clear-clang-tidy-findings](docs/plans/clear-clang-tidy-findings.md), [#46](https://github.com/tomlin256/cryptocogs/issues/46)), so a new finding turns its unit red; [`build_tools_clang_tidy.cmake`](cmake/shared/modules/build_tools_clang_tidy.cmake), the copy of build-tools' gate, says what each one proves. CI runs them on every push and pull request that changes more than documentation ([`clang-tidy.yml`](.github/workflows/clang-tidy.yml), [plan clang-tidy-ci-job](docs/plans/clang-tidy-ci-job.md)).
 
 ```bash
 cmake --preset debug-macos-arm64 -DCRYPTOCOGS_CLANG_TIDY=clang-tidy
@@ -967,12 +967,12 @@ server of their own on `127.0.0.1`. `ctest --preset <tree> -N` lists what a tree
 - the repository's checks, `cmake -P` scripts in `tests/*_checks/`, which hold what the build
   files, the workflows, `CLAUDE.md` and this README say to the build and to one another (the
   libcurl floor, the warning and sanitizer wiring, the plan docs, and the Dependencies table
-  below), and thirteen from [build-tools](https://github.com/tomlin256/build-tools), a copy of
+  below), and fifteen from [build-tools](https://github.com/tomlin256/build-tools), a copy of
   which is in `cmake/shared/` (the copy itself, the build-tree guard and the presets, the CMake
   floor, the package version, the headers' C++23 guard, the paths that CI ignores, the size of
   `CLAUDE.md`, the directives that no CMake file may call, the warning flags of every compile
-  unit, the option that no workflow may turn off, and, in a sanitizer tree, its canaries and the
-  options of every compile unit and link line);
+  unit, the option that no workflow may turn off, the clang-tidy configuration and workflow,
+  and, in a sanitizer tree, its canaries and the options of every compile unit and link line);
 - clang-tidy, when a configure names the tool (above).
 
 Each exchange flag drops only its own unit tests: a tree configured with

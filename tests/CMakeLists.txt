@@ -386,17 +386,25 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
 endif()
 
 #-------------------------------------------------------------------------------
-# What the clang-tidy workflow runs (plan clang-tidy-ci-job): a plain cmake -P script
+# What the clang-tidy workflow runs (plan clang-tidy-ci-job): the copy's check, a plain cmake -P script
 #-------------------------------------------------------------------------------
 
-# The workflow cannot be run here, so this holds what a run would find out late or not at all: that it names the LLVM major the
-# project holds the gate to, in one place; that it turns the gate and the benchmarks on; that it runs only the clang_tidy_
-# tests; and that nothing lets it pass by failing. Top level only, where the checkout it reads is this project's own.
+# The workflow cannot be run here, so the copy's check_clang_tidy_workflow.cmake holds what a run would find out late or not at
+# all: that it installs clang-tidy at the LLVM major that the root registers the gate with, CRYPTOCOGS_CLANG_TIDY_MAJOR, written
+# in one place; that its one leg, ubuntu-latest with the debug-linux-x86_64 preset, configures with the gate on and the benchmarks
+# on, without which the benchmarks' units are no units of the tree; that it runs only the clang_tidy_ tests; and that nothing
+# lets it pass by failing. Its header has the rules, and build-tools holds them to its own cases. Top level only, where the
+# checkout it reads is this project's own.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_test(NAME test_ci_clang_tidy
              COMMAND ${CMAKE_COMMAND}
                      -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/ci_checks/check_clang_tidy_workflow.cmake)
+                     -DWORKFLOW=.github/workflows/clang-tidy.yml
+                     -DOPTION_NAME=CRYPTOCOGS_CLANG_TIDY
+                     -DMAJOR=${CRYPTOCOGS_CLANG_TIDY_MAJOR}
+                     -DLEGS=ubuntu-latest:debug-linux-x86_64
+                     -DCONFIGURE_WITH=-DCRYPTOCOGS_BUILD_BENCHMARKS=ON
+                     -P ${PROJECT_SOURCE_DIR}/cmake/shared/checks/check_clang_tidy_workflow.cmake)
 endif()
 
 #-------------------------------------------------------------------------------
@@ -550,26 +558,15 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR AND
 endif()
 
 #-------------------------------------------------------------------------------
-# clang-tidy, opt in (plan clang-tidy-opt-in-test-step, #34): plain cmake -P scripts
+# clang-tidy, opt in (plan clang-tidy-opt-in-test-step): plain cmake -P scripts, one of them the copy's check
 #-------------------------------------------------------------------------------
 
-# The functions in cmake/cryptocogs_clang_tidy.cmake that resolve the tool, build its arguments, name the tests and choose
-# the units. They run in every tree, with no clang-tidy and no network, because the gate they serve exists only in the tree
-# that asks for it (CRYPTOCOGS_CLANG_TIDY) and a regression in them would be invisible until someone did. Top level only, where
-# the checkout it reads is this project's own.
-if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
-    add_test(NAME test_clang_tidy_module
-             COMMAND ${CMAKE_COMMAND}
-                     -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
-                     -DSCRATCH_ROOT=${CMAKE_CURRENT_BINARY_DIR}/clang_tidy_checks
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/clang_tidy_checks/check_clang_tidy_module.cmake)
-endif()
-
-# The registration: an empty CRYPTOCOGS_CLANG_TIDY registers nothing, a tool registers the units of the targets and the six
-# tests that prove the gate bites, and the root refuses a tool it cannot run before it fetches a dependency. A stub project
-# does the registering and the real root is configured four times (a missing tool, the tests off, as a subproject, and with the
-# gate on over its real targets), over the dependency sources this build already fetched, so it needs no network and compiles
-# nothing. Top level only.
+# The gate is the copy's modules/build_tools_clang_tidy.cmake, and build-tools holds its functions, its walk of the targets, its
+# units check and its canaries to cases of its own. What the root does with it is this project's: it refuses a tool that it cannot
+# run, and a tool with the tests off, before it fetches a dependency; as a subproject it ignores the gate and never includes the
+# module; and with a tool it registers the units of every adapter, none of a dependency or of the sanitizer trees' canaries, and
+# the six tests that prove the gate bites. The real root is configured six times, over the dependency sources this build already
+# fetched, so it needs no network and compiles nothing. Top level only.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_test(NAME test_clang_tidy_wiring
              COMMAND ${CMAKE_COMMAND}
@@ -585,14 +582,18 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/clang_tidy_checks/check_clang_tidy_wiring.cmake)
 endif()
 
-# .clang-tidy and .clangd: the one list of checks that the editor and the gate share, the header filter that admits every
-# header the checkout owns and excludes _deps. It runs in every tree, because the editor reads .clang-tidy whether or not the
-# gate is on. Top level only.
+# .clang-tidy and .clangd: the one list of checks that the editor and the gate share, and the header filter that admits every
+# header the checkout owns below include/, src/ and tests/ and the own header's canary, which the root's call lays in
+# <tree>/clang_tidy_canary/include/exchange/, and excludes _deps. The copy's check_clang_tidy_config.cmake has the rules, among them
+# that the root registers the gate after its last add_subdirectory. It runs in every tree, because the editor reads .clang-tidy
+# whether or not the gate is on. Top level only.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_test(NAME test_clang_tidy_config
              COMMAND ${CMAKE_COMMAND}
                      -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/clang_tidy_checks/check_clang_tidy_config.cmake)
+                     "-DHEADER_DIRS=include;src;tests"
+                     -DOWN_HEADER_DIR=exchange
+                     -P ${PROJECT_SOURCE_DIR}/cmake/shared/checks/check_clang_tidy_config.cmake)
 endif()
 
 #-------------------------------------------------------------------------------
@@ -685,11 +686,12 @@ endif()
 
 # cmake/shared/ is a copy of build-tools at a tag. It holds the build-tree guard that the root runs before project(), the functions
 # that map a sanitizer mode and a compiler to their options and the one that gives options to the targets of a directory tree,
-# which the root calls for the sanitizer options and the warning flags, and the checks that tests here run with this project's
-# values: test_non_target_directives below, and test_tree_name, test_presets, test_cmake_floor, test_standard_guard,
-# test_package_version, test_ci_paths, test_claude_md_budget, the sanitizer canaries, test_sanitizer_coverage, whose coverage scan
-# test_sanitize_option runs too, test_warning_flags, whose scan test_warning_option runs too, and test_workflow_options above;
-# build-tools holds their behaviour to its own tests. This holds the copy to its MANIFEST, offline, and CI holds both to the tag
+# which the root calls for the sanitizer options and the warning flags, the clang-tidy gate that the root registers, with its units
+# check and its canaries, and the checks that tests here run with this project's values: test_non_target_directives below, and
+# test_tree_name, test_presets, test_cmake_floor, test_standard_guard, test_package_version, test_ci_paths, test_claude_md_budget,
+# test_ci_clang_tidy, the sanitizer canaries, test_sanitizer_coverage, whose coverage scan test_sanitize_option runs too,
+# test_clang_tidy_config, test_warning_flags, whose scan test_warning_option runs too, and test_workflow_options above; build-tools
+# holds their behaviour to its own tests. This holds the copy to its MANIFEST, offline, and CI holds both to the tag
 # (cmake-single-platform.yml). Top level only.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_test(NAME test_build_tools_copy
