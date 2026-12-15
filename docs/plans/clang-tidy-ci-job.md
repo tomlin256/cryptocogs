@@ -86,7 +86,7 @@ jobs:
       run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev libssl-dev zlib1g-dev
 
     # apt.llvm.org's key is checked against the fingerprint LLVM publishes before apt is told to trust it
-    # (the same fingerprint as flywheel-dag's job and docker-ubuntu's Dockerfile). No fallback to another major.
+    # (the same fingerprint as flywheel-dag's job and the ubuntu-dev container image's Dockerfile). No fallback to another major.
     - name: Install clang-tidy
       run: |
         . /etc/os-release
@@ -286,8 +286,8 @@ the counts.
 - **apt.llvm.org can be down, slow, or without the runner's codename after an image roll.** The job is then red for no code reason, with a
   clear failure at `apt-get update` or the fingerprint; there is no fallback to another major, on purpose (flywheel-dag says the same).
   A re-run answers a blip.
-- **LLVM could rotate its signing key.** The fingerprint step fails loudly; the fix is one line here and one in docker-ubuntu's
-  `Dockerfile`, which pins the same value.
+- **LLVM could rotate its signing key.** The fingerprint step fails loudly; the fix is one line here and one in the `ubuntu-dev`
+  container image's `Dockerfile`, which pins the same value.
 - **Drift shows on an unrelated push.** A 23.x point release, a new libstdc++ in the image. Accepted (D2); the versions are in the log.
 - **Memory.** Four clang-tidy processes at about 0.5 GB on a 16 GB runner.
 - **The `paths-ignore` lists are now written twice.** `test_ci_paths` holds them (Step 3). Written down so nobody removes the check.
