@@ -60,3 +60,38 @@ untagged, as build-tools' step 6 rehearses it; only `test_copy` refuses that cop
 - **`CLAUDE.md` is 20978 of its 21000 bytes.** Its edits replace text; `test_claude_md_budget` is the judge.
 
 ## Outcome
+
+As planned, in `34aaf58`, with the call made where the tests are on and two cases added to the wiring test. The copy is
+build-tools v1.0.0, commit `380be2b`.
+
+- **Mac** (CMake 4.5.1, Apple clang 21): release 817 of 817, debug 817 of 817, asan 820 of 820, tsan 819 of 819, and
+  the benchmark tree (`build/bench-macos-arm64`: Debug, with the benchmarks and the clang-tidy gate on) 937 of 937.
+  Each tree lost `test_clang_tidy_module` and nothing else.
+- **`ubuntu-dev`** (CMake 4.4.5, GCC 13.3): release 816 of 816, asan 819 of 819, tsan 818 of 818; the clang-tidy tests
+  120 of 120 with the benchmarks on (LLVM 23.1.6), and the debug tree's options put back after. Those runs held the
+  release's commit untagged, so they left out `test_build_tools_copy`, which refuses an untagged copy; with the tag's
+  copy it passes in every tree on both hosts.
+- **The gate** registers the same units under the same names before and after, on both hosts: 113 tests in the debug
+  tree (107 units: 30 under `src`, 17 under `tests/examples`, 23 under `tests/readme_snippets` and 37 under
+  `tests/unit`, and six fixed tests) and 120 with the benchmarks on (7 more units, under `tests/benchmarks`), all
+  passing on the Mac with clang-tidy 23.1.7. The six fixed tests are the copy's: its units check, given
+  `tests/sanitize_checks/canaries` to leave out, and its canaries, laid in `<tree>/clang_tidy_canary/`.
+- **Hand-made changes:** `.clang-tidy` without `ExcludeHeaderFilterRegex` fails `test_clang_tidy_config` and, with the
+  tool, `clang_tidy_canary_dependency_header`; `tests` or `include/exchange` left out of the header filter fails
+  `test_clang_tidy_config`, naming the headers; `|| true` after the workflow's ctest run, the benchmarks' option left
+  off its configure line and an `LLVM_MAJOR` of 22 each fail `test_ci_clang_tidy`; the root's major moved to 22 fails
+  it too and, with the tool, `clang_tidy_version`; `EXCLUDE` dropped and the module's include moved out of the
+  top-level guard each fail `test_clang_tidy_wiring`; the call made with the tests off fails `test_strict_configure`.
+- **The call is made where the tests are on** (top level and `CRYPTOCOGS_BUILD_TESTS`): the copy refuses an `EXCLUDE`
+  directory that does not exist, whatever the tool, and `test_strict_configure` configures a copy of the root with the
+  tests off and no `tests/sanitize_checks/canaries`.
+- **`test_clang_tidy_wiring` gains two cases**, since nothing else held what `test_clang_tidy_module` held of the root:
+  the gate on in an asan tree registers no test for the sanitizer canaries, which its compile database holds, and
+  `clang_tidy_units` passes; and a parent whose copy of build-tools has no `build_tools_clang_tidy.cmake` still
+  configures. Its `fail()` reports all its arguments, where it reported the first. It takes 5.3 to 5.6 s, from 3.7 to
+  3.9.
+- **Also changed, since their text was no longer true:** `README.md`'s list of the checks (fifteen from build-tools),
+  the workflow's comments, and the comments that cited a closed issue. The workflow's job takes the matrix layout that
+  the copy's check holds, one leg, with `fail-fast: false`; its paragraph no longer names the repository of the
+  container's image ([cryptocogs#116](https://github.com/tomlin256/cryptocogs/issues/116)). `CLAUDE.md` is 20967
+  bytes. The plans of earlier work still name the deleted files, as their records.
