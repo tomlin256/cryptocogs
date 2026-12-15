@@ -66,9 +66,9 @@ preset, with the dependencies' sources taken from the old tree so nothing was cl
 - **CI's compiler is GCC 15.2.0 on the `ubuntu-26.04` image** (run 41476947007's log). The workflow does not print its
   CMake, so the runner's version is not known to me. Step 2 prints it before anything depends on it.
 - **Not yet run: GCC 13.3 and Clang 18.1.3 in the container.** The recreated `ubuntu-dev` has no libcurl, OpenSSL or zlib
-  development files (`dpkg-query` finds none of the three packages), so nothing configures there. That is
-  [docker-ubuntu#3](https://github.com/tomlin256/docker-ubuntu/issues/3), whose fix is committed in that repository and
-  not yet in the live container (D9). Step 1 runs both compilers at C++17 and Step 8 at C++23.
+  development files (`dpkg-query` finds none of the three packages), so nothing configures there. That is a defect of
+  the container's image, whose fix is committed in the image's own repository and not yet in the live container (D9).
+  Step 1 runs both compilers at C++17 and Step 8 at C++23.
 
 ## The change
 
@@ -159,9 +159,9 @@ My defaults, each one a place to edit before approving.
   part of that step's "done"; the release step also pushes the tag. Approving the plan approves those pushes. This repo is
   public: the plan, the docs and the commit bodies describe this library only. (Git over SSH from this session was denied
   twice and then worked, `ls-remote` at 2026-11-04; if a push is refused I stop and say so.)
-- **D9. The container.** The image is fixed in [docker-ubuntu#3](https://github.com/tomlin256/docker-ubuntu/issues/3)
+- **D9. The container.** The image is fixed in its own repository
   (you approved the Dockerfile edit on 2026-11-04): three commits there (its plan, the Dockerfile and its tests, the
-  docs), not pushed, and #3 still open. The live `ubuntu-dev` gets the
+  docs), not pushed, and its issue still open. The live `ubuntu-dev` gets the
   packages only when you recreate it with `./start.sh --detach`, which closes any shell open in it, so that is yours.
   Until then Step 1 installs them by hand in the running container (`sudo apt-get install -y --no-install-recommends
   libcurl4-openssl-dev libssl-dev zlib1g-dev`), as plan platform-build-dirs's D8 did; the install is lost at the recreate, and the new
@@ -409,7 +409,7 @@ Commit: `docs(plan): results for 029 — CMake 4 and C++23 (step 10/10)`.
   `CMAKE_POLICY_VERSION_MINIMUM` or the dependencies move, in their own issue.
 - **MSVC and Windows.** Not built or tested. The guard reads `__cplusplus`, which MSVC reports as 199711L without
   `/Zc:__cplusplus`.
-- **Recreating the live `ubuntu-dev` container, and pushing docker-ubuntu.** Both are yours (D9).
+- **Recreating the live `ubuntu-dev` container, and pushing its image's repository.** Both are yours (D9).
 - **The older plans.** Their "C++17" and "CMake 3.15" were true when written. `docs/plans.md` is not updated; the issue is
   the index of undone work.
 - **The scratch trees on this machine** (`build-bench`, `build-compat`, `build-ubsan`, `build2`, the old tree in `build/`):
@@ -510,10 +510,10 @@ not force-restart Docker, and on Rob's instruction ("Docker is dead so skip any 
 
 **Left for later**
 
-- Rob restarts Docker Desktop (`./start.sh --detach` does it, and recreates `ubuntu-dev` from the image that docker-ubuntu#3
-  fixed). Then: the sanitizer run, a container run of the tip, and the benchmark comparison, in that order.
-- docker-ubuntu: #3 is still open (closing it was refused by the session's permission classifier), and one docs commit
-  (plan step-5-binance-rest-public's Outcome after the push) is not pushed.
+- Rob restarts Docker Desktop (`./start.sh --detach` does it, and recreates `ubuntu-dev` from the fixed
+  image). Then: the sanitizer run, a container run of the tip, and the benchmark comparison, in that order.
+- The image's repository: its issue is still open (closing it was refused by the session's permission classifier),
+  and one docs commit (plan step-5-binance-rest-public's Outcome after the push) is not pushed.
 - [#35](https://github.com/tomlin256/cryptocogs/issues/35), the README's other stale statements, and
   [#38](https://github.com/tomlin256/cryptocogs/issues/38), the `performance-enum-size` and unused-include findings.
 - Not done: a GitHub release object for v1.0.0 (D7); "Latest release" on GitHub still reads v0.0.3.

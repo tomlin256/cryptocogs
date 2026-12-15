@@ -43,7 +43,7 @@ names change), so it ships as **v0.2.0**.
 
 - `gh repo rename cryptocogs` + `git remote set-url origin …/cryptocogs.git`.
 - `mv ~/src/krakenapi ~/src/cryptocogs` (re-open the session there afterward).
-- Relocate Claude memory: `ai_assistants/claude/memory/krakenapi` → `cryptocogs`,
+- Relocate the project's Claude memory directory from `krakenapi` to `cryptocogs`,
   re-point the `~/.claude/projects/-Users-rob-src-cryptocogs/memory` symlink, and
   sweep `krakenapi` inside the memory files.
 
