@@ -1486,7 +1486,7 @@ TEST(RequestThatTimesOut, ReleasedCallbackMayUseTheClient) {
 
 namespace {
 
-// A transport that reports a close inside its send number `close_on` (counted from 1), as ixwebsocket does when its write to
+// A transport that reports a close inside its send number `close_on` (counted from 1), as ixwebsocket v12 did when its write to
 // the socket fails. The frame is recorded first, so the test can see that it reached the transport.
 class CloseInSendConnection : public MockWsConnection {
 public:
