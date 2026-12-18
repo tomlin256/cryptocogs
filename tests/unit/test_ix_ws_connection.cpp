@@ -495,51 +495,46 @@ TEST(IxWsConnectionReconnect, ConnectDuringDisconnectLeavesNothingOpenWhenItRetu
     EXPECT_TRUE(reported_a_close) << "no attempt in " << max_attempts << " reported a close during disconnect()";
 }
 
-// A send whose write fails inside ixwebsocket returns false, and the close callback runs inside it, on the sending thread,
-// with no lock of IxWsConnection held, since the close takes that lock. The I/O thread is held inside a message callback, so
-// that the server's reset reaches the client before the I/O thread can see it, and the first write after the reset is the
+// A failed write returns false. Since v13, ixwebsocket leaves the close callback to the I/O thread.
+// Hold the I/O thread inside a message callback so that it cannot see the reset first. The first write after the reset is the
 // sender's. When the reset arrives is the kernel's affair: an attempt sends up to a bound of frames after the server has
 // closed, and attempts are repeated, up to a bound, until a send has failed that way. Nothing waits on the clock.
-TEST(IxWsConnectionReconnect, SendWhoseWriteFailsReturnsFalseAndClosesOnItsThread) {
+TEST(IxWsConnectionReconnect, SendWhoseWriteFailsReturnsFalseAndClosesOnTheIoThread) {
     constexpr int max_attempts  = 10;
     constexpr int max_sends     = 1000;
     bool          failed_inside = false;
     for (int attempt = 1; attempt <= max_attempts && !failed_inside; ++attempt) {
         RawWsServer server(/*unread=*/1);
         ASSERT_TRUE(server.listening());
-        Gate                  opened;
-        Gate                  holding;
-        Gate                  release;
-        std::atomic<bool>     closed_on_the_sender{false};
-        const std::thread::id sender = std::this_thread::get_id();
-        IxWsConnection        conn(server.url());
-        conn.set_on_open([&opened] { opened.open(); });
-        conn.set_on_message([&holding, &release](const std::string& msg) {
+        Gate            holding;
+        Gate            release;
+        std::thread::id io_thread;
+        Reports         reports;
+        IxWsConnection  conn(server.url());
+        reports.install(conn, [&reports, &io_thread] {
+            if (reports.closes() == 1) {
+                EXPECT_EQ(std::this_thread::get_id(), io_thread);
+            }
+        });
+        conn.set_on_message([&holding, &release, &io_thread](const std::string& msg) {
             if (msg == "hold") {
+                io_thread = std::this_thread::get_id();
                 holding.open();
                 release.wait();
             }
         });
-        conn.set_on_close([&closed_on_the_sender, sender](const std::string&) {
-            if (std::this_thread::get_id() == sender)
-                closed_on_the_sender = true;
-        });
-        conn.set_on_error([](const std::string&) {});
         conn.connect();
-        opened.wait();
+        reports.wait_for_opens(1);
         server.send_text(1, "hold");
         holding.wait();                                       // the I/O thread is held inside the message callback
         EXPECT_TRUE(conn.send("left unread", 1)) << "attempt " << attempt;
         server.drop(1);                                       // the server closes with that frame unread: a reset
         server.wait_for_closed(1);
-        for (int sends = 0; sends < max_sends && !failed_inside; ++sends) {
-            const bool sent = conn.send("after the reset", 1);
-            if (closed_on_the_sender.load()) {
-                EXPECT_FALSE(sent) << "attempt " << attempt;
-                failed_inside = true;
-            }
-        }
+        for (int sends = 0; sends < max_sends && !failed_inside; ++sends)
+            failed_inside = !conn.send("after the reset", 1);
+        EXPECT_EQ(reports.closes(), 0);
         release.open();
+        reports.wait_for_closes(1);
         conn.disconnect();
     }
     EXPECT_TRUE(failed_inside) << "no attempt in " << max_attempts << " had a send fail inside ixwebsocket";
