@@ -108,9 +108,7 @@ public:
     // lands between two turns of its I/O loop. One disconnect() runs at a
     // time: a second, from another thread, waits for the first to return and
     // then finds nothing to stop. A callback of this connection must not call
-    // it: on an I/O thread, that thread would join itself, and in a close
-    // callback that runs inside a failing send on a thread of the caller's,
-    // ixwebsocket would wait for a lock that the thread holds.
+    // it: on an I/O thread, that thread would join itself.
     void disconnect() override {
         const std::lock_guard<std::mutex> one_at_a_time(disconnect_mu_);
         // No allocation here, since the destructor calls this.
@@ -149,8 +147,8 @@ public:
 
     // Hands msg to the ix::WebSocket of connection `connection` when that is
     // the open one (IWsConnection::send). mu_ is not held while ixwebsocket
-    // sends: ixwebsocket may run the close callback inside the send, or on its
-    // I/O thread while the send waits for a lock that it holds around that
+    // sends: ixwebsocket may run the close callback on its I/O thread
+    // while the send waits for a lock that it holds around that
     // callback, and the close callback takes mu_. Of ixwebsocket's failures,
     // a connection that is closing or closed, a write that fails (ixwebsocket
     // then closes the connection) and text that is not UTF-8 (it closes the
@@ -243,8 +241,8 @@ private:
         if (open_cb_) open_cb_();
     }
 
-    // On the I/O thread of the connection that has closed, or on a thread
-    // whose send to it failed. The connection is unpublished before the close
+    // On the I/O thread, even after a failed write from another thread.
+    // The connection is unpublished before the close
     // callback runs, so that a send for it is refused from then on, and the
     // next connection starts after the callback has returned, unless
     // disconnect() is under way.
