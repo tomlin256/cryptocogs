@@ -992,7 +992,7 @@ fetched; the others only when the option named in the last column is on.
 |---|---|---|
 | [nlohmann/json](https://github.com/nlohmann/json) | v3.12.0 | the library: its public headers include it, so an install carries a copy |
 | [toml++](https://github.com/marzer/tomlplusplus) | v3.4.0 | the library, at build time only: the credentials-file loader |
-| [IXWebSocket](https://github.com/machinezone/IXWebSocket) | v12.1.0 | the examples and tests (`CRYPTOCOGS_BUILD_TESTS`): `IxWsConnection`, the real WebSocket transport |
+| [IXWebSocket](https://github.com/machinezone/IXWebSocket) | v13.0.0 | the examples and tests (`CRYPTOCOGS_BUILD_TESTS`): `IxWsConnection`, the real WebSocket transport |
 | [Google Test](https://github.com/google/googletest) | v1.18.0 | the unit tests (`CRYPTOCOGS_BUILD_TESTS`) |
 | [spdlog](https://github.com/gabime/spdlog) | v1.17.0 | the examples (`CRYPTOCOGS_BUILD_TESTS`) |
 | [CLI11](https://github.com/CLIUtils/CLI11) | v2.4.2 | the examples (`CRYPTOCOGS_BUILD_TESTS`) |
