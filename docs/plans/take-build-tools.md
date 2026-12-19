@@ -1,5 +1,7 @@
 # Take build-tools: the target options and their checks come from one checked copy
 
+**Status:** Done; released in [v5.0.2](https://github.com/tomlin256/cryptocogs/releases/tag/v5.0.2) (2026-12-19).
+
 Closes [cryptocogs#109](https://github.com/tomlin256/cryptocogs/issues/109).
 
 Step 7 of build-tools' plan shared-build-tooling ([build-tools#1](https://github.com/tomlin256/build-tools/issues/1)),

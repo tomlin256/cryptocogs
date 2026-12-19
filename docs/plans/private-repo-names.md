@@ -1,6 +1,6 @@
 # Reword the text that names a private repository
 
-**Status: Approved (2026-12-15).**
+**Status: Approved (2026-12-15).** **Done:** released in [v5.0.2](https://github.com/tomlin256/cryptocogs/releases/tag/v5.0.2) (2026-12-19).
 
 Closes [cryptocogs#116](https://github.com/tomlin256/cryptocogs/issues/116).
 

@@ -1,5 +1,7 @@
 # Take build-tools v0.2.0: the checks of the project's own files come from the copy
 
+**Status:** Done; released in [v5.0.2](https://github.com/tomlin256/cryptocogs/releases/tag/v5.0.2) (2026-12-19).
+
 Closes [cryptocogs#111](https://github.com/tomlin256/cryptocogs/issues/111).
 
 Step 8 of build-tools' plan repo-file-checks

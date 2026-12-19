@@ -1,5 +1,7 @@
 # Take build-tools v0.5.0: the warning flags, the warning scan and the workflow rule come from the copy
 
+**Status:** Done; released in [v5.0.2](https://github.com/tomlin256/cryptocogs/releases/tag/v5.0.2) (2026-12-19).
+
 Closes [cryptocogs#117](https://github.com/tomlin256/cryptocogs/issues/117).
 
 Step 6 of build-tools' plan warning-flags

@@ -1,5 +1,7 @@
 # Take build-tools v0.4.0: the build-tree guard and the presets and tree-name checks come from the copy
 
+**Status:** Done; released in [v5.0.2](https://github.com/tomlin256/cryptocogs/releases/tag/v5.0.2) (2026-12-19).
+
 Closes [cryptocogs#115](https://github.com/tomlin256/cryptocogs/issues/115).
 
 Step 7 of build-tools' plan platform-guard

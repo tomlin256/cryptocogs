@@ -1,6 +1,7 @@
 # Release v5.0.2
 
-**Status:** Approved as written (2026-12-19), so D1 stands: v5.0.2.
+**Status:** Approved as written (2026-12-19), so D1 stands: v5.0.2. **Done (2026-12-19):** released in
+[v5.0.2](https://github.com/tomlin256/cryptocogs/releases/tag/v5.0.2); cryptocogs#120 is closed. The Outcome has each step.
 
 Closes [cryptocogs#120](https://github.com/tomlin256/cryptocogs/issues/120).
 
@@ -105,8 +106,8 @@ is never moved.
 The shape of v5.0.1's: what the release is, in two sentences, and that no header changes in code (Step 2, item 3);
 **Changed**, starting with the three changes above and the parent's way out, then the copy of build-tools, IXWebSocket
 v13.0.0 and the test count that moved with the checks (the cases run in build-tools now); the plans; every commit since
-v5.0.1; **Known open** (the issues that the earlier notes list, which are still open, and cryptocogs#106, #110, #112 and
-#114, opened since); **Checked before the release**; the compare link.
+v5.0.1; **Known open** (the issues that the earlier notes list, which are still open, and cryptocogs#106, cryptocogs#110,
+cryptocogs#112 and cryptocogs#114, which are open now); **Checked before the release**; the compare link.
 
 ## Self-review
 
@@ -123,3 +124,56 @@ v5.0.1; **Known open** (the issues that the earlier notes list, which are still 
 - **No test is written or changed:** the release changes a version line and a README example, which `test_package_version`
   and the README checks read.
 - **A checkout can hold another session's files.** `.DS_Store` is untracked and left alone; every commit is by path.
+
+## Outcome
+
+**Step 0** (`b6b5128` proposed, `1be8252` approved). Approved as written. cryptocogs#120 was filed before it, labelled
+`enhancement` and `build`, with no milestone, and set to In progress.
+
+**Step 1** (`42661ef`). One line each of `CMakeLists.txt` and `README.md`. `debug-macos-arm64` reconfigured before and
+after: its `compile_commands.json` (158 entries) is the same byte for byte. `test_package_version`, the README checks,
+`test_plan_docs`, `test_cmake_floor`, `test_ci_paths`, `test_claude_md_budget` and `test_build_tools_copy` pass.
+
+**Step 2.** The gate, at `42661ef`, the Mac first and the container after it:
+
+- **Mac** (Apple clang 21, CMake 4.5.2): `release-macos-arm64` 817 of 817; `bench-macos-arm64` (Debug, with the benchmarks
+  and the clang-tidy gate on, LLVM 23.1.7) 817 of 817 and the gate 120 of 120; `asan-macos-arm64` 820 of 820 and
+  `tsan-macos-arm64` 819 of 819, both with `symbolize=0`. Each tree rebuilt the same 72 objects, the ones that reach
+  IXWebSocket v13.0.0 (its 38 sources, the 3 unit tests `test_ws_client`, `test_ix_ws_connection` and `test_http_client`,
+  and 31 examples and README snippets), with no compiler warning, and the rest were up to date. Each configure prints
+  cryptocogs#26's two deprecation warnings and nothing else. `test_strict_configure` ran its 7 configures on CMake 4.5.2.
+- **`ubuntu-dev`** (GCC 13.3, CMake 4.4.5, `-j4`): `release-linux-arm64` 817 of 817; `bench-linux-arm64` 817 of 817 and
+  the gate (clang-tidy 23.1.6) 120 of 120; `asan-linux-arm64` 820 of 820 with CI's options; `tsan-linux-arm64` built, and
+  `test_sanitize_option`, `sanitizer_canary_tsan` and `test_sanitizer_coverage`, 3 of 3. The same 72 objects, no warning.
+- **v5.0.1 against the bump**, library only (Release, Apple clang 21, CMake 4.5.2, configured offline): the 30 compile
+  commands are the same once the source roots are named alike, and so are the 12 `link.txt` and `flags.make` files; each
+  install prefix holds the same 101 files. The bytes differ in three places: `ix_ws_connection.hpp` (12 changed lines, all
+  comments), the version in `cryptocogsConfigVersion.cmake`, and the six static libraries, in which every member is byte for
+  byte the same and the 3 to 13 differing bytes of each archive are digits of the members' timestamps. The preprocessed text
+  of `ix_ws_connection.hpp` is the same at both tags.
+- **Probed on the way:** `-DCRYPTOCOGS_CLANG_TIDY=OFF`, `=ON` and Ninja Multi-Config with a tool each stop a configure of
+  cryptocogs itself, as the notes say. A strict configure with the tests on (`-Werror=author -Werror=deprecated`, offline)
+  has 2 errors, cryptocogs#26's, and none with `-Wno-error=deprecated`. A copy of build-tools older than v0.3.0 has no
+  `build_tools_sanitizers.cmake` (`gh api` on its v0.2.0 and v0.3.0 tags).
+- **The tests that moved:** 7 tests are gone and 2 are new since v5.0.1 (`git diff v5.0.1..42661ef -- tests/CMakeLists.txt`),
+  which is the 5 fewer that the notes give.
+- **Where it differs from the text above:** the recipe's `sizeof` measurement ("Before the release notes", item 2) was done
+  after the release page was written, and the page edited once to give it. Ten public classes have the same size at v5.0.1
+  with ixwebsocket v12.1.0 and at `42661ef` with v13.0.0 (Apple clang 21, libc++, arm64), and with either version's headers
+  for the new tag: `CurlHttpClient` 56, `HttpTimeouts` 16, `ExchangeWsClient` 472, `WsReconnectSession` 200,
+  `SubscriptionHandle` 80, `IWsConnection` 8, `IxWsConnection` 376, `CoinbaseStreamClient` 248,
+  `CoinbaseSubscriptionHandle` 80 and `HeartbeatResponder` 24. `IxWsConnection` holds ixwebsocket only through
+  `std::shared_ptr`, so its size does not depend on ixwebsocket's. The `tsan` tree in the container ran three tests, not
+  "canaries and option tests" in the plural: those are the three that the sanitizer's wiring has.
+
+**Step 3.** `42661ef` pushed; the annotated tag `v5.0.2` (tag object `ebfb1b5`) on it, pushed; the GitHub release, Latest and
+not a draft. The notes, the tag message and the issue text passed the leak audit, with bare issue references counted: the
+notes write each as a link of the form `cryptocogs#N`.
+
+**Step 4.** CI on `42661ef`, read by leg, step and annotation: "CMake on a single platform" (run 50498409702, leg `build`)
+and "clang-tidy" (run 50498409680, leg `clang-tidy (ubuntu-latest, debug-linux-x86_64)`) completed with success, every step
+succeeded, and neither has an annotation. This record is the docs commit, and pushing it starts no run (`docs/**`).
+
+**Left for later:** GCC 15.2 was not built locally; CI's runs on `f826156` and on `42661ef` stand for it. The sanitizers
+workflow was not dispatched on the release commit: its nightly runs on `main` at 03:41 UTC, and its asan and tsan jobs passed
+on `f826156`, with no compile line moved since.

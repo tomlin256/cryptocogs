@@ -1,5 +1,7 @@
 # Take build-tools v0.3.0: the sanitizer flags, canary runner and coverage scan come from the copy
 
+**Status:** Done; released in [v5.0.2](https://github.com/tomlin256/cryptocogs/releases/tag/v5.0.2) (2026-12-19).
+
 Closes [cryptocogs#113](https://github.com/tomlin256/cryptocogs/issues/113).
 
 Step 6 of build-tools' plan sanitizer-flags
