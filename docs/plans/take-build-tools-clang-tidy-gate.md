@@ -2,7 +2,7 @@
 
 **Status: Approved (2026-12-14)** with build-tools'
 [plan clang-tidy-gate](https://github.com/tomlin256/build-tools/blob/v1.0.0/docs/plans/clang-tidy-gate.md), whose step
-8 this is.
+8 this is. **Done:** released in [v5.0.2](https://github.com/tomlin256/cryptocogs/releases/tag/v5.0.2) (2026-12-19).
 
 Closes [cryptocogs#118](https://github.com/tomlin256/cryptocogs/issues/118).
 
