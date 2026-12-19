@@ -1,6 +1,6 @@
 # Release v5.0.2
 
-**Status:** Proposed (2026-12-19).
+**Status:** Approved as written (2026-12-19), so D1 stands: v5.0.2.
 
 Closes [cryptocogs#120](https://github.com/tomlin256/cryptocogs/issues/120).
 
