@@ -24,7 +24,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     build_tools_guard_tree(RECORD CRYPTOCOGS_TREE_PLATFORM SANITIZE "${CRYPTOCOGS_SANITIZE}" SANITIZE_OPTION CRYPTOCOGS_SANITIZE)
 endif()
 
-project(CRYPTOCOGS VERSION 5.0.1 LANGUAGES CXX)
+project(CRYPTOCOGS VERSION 5.0.2 LANGUAGES CXX)
 
 # Allow fetched dependencies that ask for less than CMake 3.5: CMake 4 removed compatibility below it and
 # stops on them. backward-cpp v1.6 says 3.0 and ixwebsocket v13.0.0 says 3.4.1...3.17.2 (plan cmake4-cxx23). This stays
