@@ -77,7 +77,7 @@ One host at a time: a Mac build and a container build share CPUs, and some tests
 4. Before the notes: `gh issue view` on each fix since v5.0.1, the commit list, the open issues against the "Known open"
    of v5.0.0's and v5.0.1's notes.
 
-GCC 15.2 is not built here. CI's runs on `f826156` are green (push: the release leg and the clang-tidy leg; nightly:
+GCC 15.2 is not built here. CI's runs on `15675a0` are green (push: the release leg and the clang-tidy leg; nightly:
 asan and tsan), the bump moves no compile line (Step 1 and item 3), and the release commit's own run is read in Step 4.
 
 **Tests:** none written or changed. **Done when:** every tree above builds with no warning and passes, both clang-tidy
@@ -116,7 +116,7 @@ cryptocogs#112 and cryptocogs#114, which are open now); **Checked before the rel
 - **The sanitized parent is stopped in a patch release.** It follows from CMake's global function names, and plan
   take-build-tools weighed the other designs and refused them (directory properties, the sanitizer at the top level
   only). The notes lead with it and give the way out. If the approval prefers 5.1.0 for it, only the number changes.
-- **IXWebSocket v13 came by pull request, without a plan.** CI at `f826156` passed it on both push workflows and the
+- **IXWebSocket v13 came by pull request, without a plan.** CI at `15675a0` passed it on both push workflows and the
   nightly. The gate runs its tests again under ASan and TSan on the Mac and under ASan in the container. TSan cannot run
   them in the container (`SIGILL`); the nightly's x86_64 TSan job is the evidence there.
 - **The Mac has CMake 4.5.2 now**, so `test_strict_configure` runs its 4.5 cases in the gate, where v5.0.1's gate skipped
@@ -127,14 +127,14 @@ cryptocogs#112 and cryptocogs#114, which are open now); **Checked before the rel
 
 ## Outcome
 
-**Step 0** (`b6b5128` proposed, `1be8252` approved). Approved as written. cryptocogs#120 was filed before it, labelled
+**Step 0** (`4a18635` proposed, `31d7d0d` approved). Approved as written. cryptocogs#120 was filed before it, labelled
 `enhancement` and `build`, with no milestone, and set to In progress.
 
-**Step 1** (`42661ef`). One line each of `CMakeLists.txt` and `README.md`. `debug-macos-arm64` reconfigured before and
+**Step 1** (`676efa5`). One line each of `CMakeLists.txt` and `README.md`. `debug-macos-arm64` reconfigured before and
 after: its `compile_commands.json` (158 entries) is the same byte for byte. `test_package_version`, the README checks,
 `test_plan_docs`, `test_cmake_floor`, `test_ci_paths`, `test_claude_md_budget` and `test_build_tools_copy` pass.
 
-**Step 2.** The gate, at `42661ef`, the Mac first and the container after it:
+**Step 2.** The gate, at `676efa5`, the Mac first and the container after it:
 
 - **Mac** (Apple clang 21, CMake 4.5.2): `release-macos-arm64` 817 of 817; `bench-macos-arm64` (Debug, with the benchmarks
   and the clang-tidy gate on, LLVM 23.1.7) 817 of 817 and the gate 120 of 120; `asan-macos-arm64` 820 of 820 and
@@ -155,25 +155,25 @@ after: its `compile_commands.json` (158 entries) is the same byte for byte. `tes
   cryptocogs itself, as the notes say. A strict configure with the tests on (`-Werror=author -Werror=deprecated`, offline)
   has 2 errors, cryptocogs#26's, and none with `-Wno-error=deprecated`. A copy of build-tools older than v0.3.0 has no
   `build_tools_sanitizers.cmake` (`gh api` on its v0.2.0 and v0.3.0 tags).
-- **The tests that moved:** 7 tests are gone and 2 are new since v5.0.1 (`git diff v5.0.1..42661ef -- tests/CMakeLists.txt`),
+- **The tests that moved:** 7 tests are gone and 2 are new since v5.0.1 (`git diff v5.0.1..676efa5 -- tests/CMakeLists.txt`),
   which is the 5 fewer that the notes give.
 - **Where it differs from the text above:** the recipe's `sizeof` measurement ("Before the release notes", item 2) was done
   after the release page was written, and the page edited once to give it. Ten public classes have the same size at v5.0.1
-  with ixwebsocket v12.1.0 and at `42661ef` with v13.0.0 (Apple clang 21, libc++, arm64), and with either version's headers
+  with ixwebsocket v12.1.0 and at `676efa5` with v13.0.0 (Apple clang 21, libc++, arm64), and with either version's headers
   for the new tag: `CurlHttpClient` 56, `HttpTimeouts` 16, `ExchangeWsClient` 472, `WsReconnectSession` 200,
   `SubscriptionHandle` 80, `IWsConnection` 8, `IxWsConnection` 376, `CoinbaseStreamClient` 248,
   `CoinbaseSubscriptionHandle` 80 and `HeartbeatResponder` 24. `IxWsConnection` holds ixwebsocket only through
   `std::shared_ptr`, so its size does not depend on ixwebsocket's. The `tsan` tree in the container ran three tests, not
   "canaries and option tests" in the plural: those are the three that the sanitizer's wiring has.
 
-**Step 3.** `42661ef` pushed; the annotated tag `v5.0.2` (tag object `ebfb1b5`) on it, pushed; the GitHub release, Latest and
+**Step 3.** `676efa5` pushed; the annotated tag `v5.0.2` (tag object `6c59bd6`) on it, pushed; the GitHub release, Latest and
 not a draft. The notes, the tag message and the issue text passed the leak audit, with bare issue references counted: the
 notes write each as a link of the form `cryptocogs#N`.
 
-**Step 4.** CI on `42661ef`, read by leg, step and annotation: "CMake on a single platform" (run 50498409702, leg `build`)
+**Step 4.** CI on `676efa5`, read by leg, step and annotation: "CMake on a single platform" (run 50498409702, leg `build`)
 and "clang-tidy" (run 50498409680, leg `clang-tidy (ubuntu-latest, debug-linux-x86_64)`) completed with success, every step
 succeeded, and neither has an annotation. This record is the docs commit, and pushing it starts no run (`docs/**`).
 
-**Left for later:** GCC 15.2 was not built locally; CI's runs on `f826156` and on `42661ef` stand for it. The sanitizers
+**Left for later:** GCC 15.2 was not built locally; CI's runs on `15675a0` and on `676efa5` stand for it. The sanitizers
 workflow was not dispatched on the release commit: its nightly runs on `main` at 03:41 UTC, and its asan and tsan jobs passed
-on `f826156`, with no compile line moved since.
+on `15675a0`, with no compile line moved since.

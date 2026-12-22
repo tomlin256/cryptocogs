@@ -2,7 +2,7 @@
 
 **Date**: 2026-06-13
 **Reviewer**: Claude (Claude Code)
-**Scope**: branch vs `main` — commit range `main...2f236c9` (plan multi-exchange-abstraction and the eight plans that followed it,
+**Scope**: branch vs `main` — commit range `main...80fd54b` (plan multi-exchange-abstraction and the eight plans that followed it,
 step-2b-compat-shim to relocate-tickprice-to-common, ≈ +14.7k / −4.4k lines).
 
 Focus was the net-new, load-bearing, security/correctness-sensitive code: the

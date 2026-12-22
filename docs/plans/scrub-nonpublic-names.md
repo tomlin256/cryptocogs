@@ -7,7 +7,7 @@ Closes [#61](https://github.com/tomlin256/cryptocogs/issues/61).
 ## Problem
 
 This repository is public and stands alone: its code, comments, docs, issues and commit messages describe the library only (`CLAUDE.md`).
-At `1476faf`, 101 lines in 18 tracked files name a project that is not public, quote its issue numbers, point at its files or describe its code:
+At `ee3d1cc`, 101 lines in 18 tracked files name a project that is not public, quote its issue numbers, point at its files or describe its code:
 
 - six files that are not docs (workflow, CMake and C++ comments, two sanitizer canaries, one check script's header);
 - twelve plan docs.
@@ -84,11 +84,11 @@ one of the six files and includes another).
 
 | Step | State | Commit |
 |---|---|---|
-| 0 | Done | 291899c; comments on #61 |
-| 1 | Done | 2396f0b |
-| 2 | Done | d4bc627 |
-| 3 | Done | 42a3a40 |
-| 4 | Done | e2cd326 |
+| 0 | Done | 58946d4; comments on #61 |
+| 1 | Done | 0708967 |
+| 2 | Done | b05cd93 |
+| 3 | Done | 69af08c |
+| 4 | Done | 41d9756 |
 | 5 | Done | the commit that closes #61 |
 
 ## Outcome
@@ -105,7 +105,7 @@ Differs from the plan:
 
 - The audit also reads the message of an annotated tag (the plan named files and commit messages).
 - `git push --dry-run` runs the hook, so the check needed no real push.
-- The count at `1476faf` is 101 lines in 18 files, not 93: the other eight name other parts of the same project. The history has 27 lines
+- The count at `ee3d1cc` is 101 lines in 18 files, not 93: the other eight name other parts of the same project. The history has 27 lines
   in 22 commits, not 26 in 460.
 
 Not here, as planned: the text of the public issues, pull requests and issue comments, and the history. Both are tracked privately. A

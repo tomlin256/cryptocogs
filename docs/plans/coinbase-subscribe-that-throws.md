@@ -33,9 +33,9 @@ one type under way at once, the restores can run in an order that puts a failed 
 prototype showed it (A installed; B installed, saving A; C installed, saving B; B's send throws and leaves the type, which holds
 C; C's send throws and puts back B).
 
-Measured at `74af164` with the tests below (Apple clang 21, arm64), then with the change:
+Measured at `74f5854` with the tests below (Apple clang 21, arm64), then with the change:
 
-| Call | At `74af164` | With the change |
+| Call | At `74f5854` | With the change |
 |---|---|---|
 | `subscribe_ticker({"BTC-\xff"}, cb)`, connection open | `json::type_error`, nothing sent; the callback's capture alive, and a ticker frame calls `cb` | the same exception, nothing sent; the capture released; the frame reaches nothing |
 | `subscribe_user` with an `api_key` that is not UTF-8 (the unsubscribe frame can be made, the subscribe frame cannot) | `json::type_error`, nothing sent; the capture alive; a `received` and a `done` frame call `cb` twice | released; neither frame reaches it |
@@ -146,7 +146,7 @@ from frame to frame.
 
 **What it costs.** Release, Apple clang 21, arm64, 7 repetitions a run, the binaries run in turn, two sets of three runs:
 
-| Path | At `74af164` | With the change |
+| Path | At `74f5854` | With the change |
 |---|---|---|
 | `BM_OnRawMessage_TickerPush` (`tests/benchmarks/bench_coinbase_ws.cpp`), medians | 2259–2320 ns | 2215–2245 ns |
 | a ticker re-subscribe on an open client whose send does nothing (a scratch benchmark) | 953–994 ns | 984–1032 ns |
@@ -173,7 +173,7 @@ anonymous namespace:
 - `SubscribeOnDestruction` and `LargeCallback`: a ticker callback, padded past the buffer inside `std::function` (80 bytes,
   against 24 in libc++ and 16 in libstdc++), whose capture subscribes on the client when it is destroyed.
 
-| Test | Holds | At `74af164` |
+| Test | Holds | At `74f5854` |
 |---|---|---|
 | `CoinbaseSubscribeThatThrows.ProductIdThatIsNotUtf8LeavesNoCallback` | `json::type_error`, nothing sent (connection open), the capture released, a later ticker frame reaches nothing | fails |
 | `.CredentialThatIsNotUtf8LeavesNoCallback` | the user channel with an `api_key` that is not UTF-8: the unsubscribe frame can be made and the subscribe frame cannot; then the same | fails |
@@ -190,9 +190,9 @@ anonymous namespace:
 | `CoinbaseWsClient.ReplacedCallbackMayUseTheClient` | a re-subscribe that succeeds destroys the `LargeCallback` it replaces after the lock: the destructor's subscribe is the third frame sent | hangs (124) |
 | `CoinbaseWsClient.CallbackKeepsItsStateFromFrameToFrame` | a `mutable` counter in a matches callback counts a match, a last_match and a match as 1, 2, 3 | fails: 1, 1, 1 |
 
-The four that pass at `74af164` hold what the change must keep.
+The four that pass at `74f5854` hold what the change must keep.
 
-Prototyped on a worktree made from `74af164`: with the change the file's 27 tests pass, and a Coinbase-only `debug-macos-arm64`
+Prototyped on a worktree made from `74f5854`: with the change the file's 27 tests pass, and a Coinbase-only `debug-macos-arm64`
 tree passes all 202 of its tests (188 before), builds 79 objects with no warning, and with the clang-tidy gate passes 239, the
 gate's 37 among them, with no finding. Coinbase-only trees under ThreadSanitizer and under AddressSanitizer and UBSan pass the
 file, its new groups repeated five times, with no report.
@@ -246,7 +246,7 @@ Defaults stand if you approve the plan as written.
   change*, about 70 ns more a subscribe, and the tests of `CoinbaseConcurrentSubscribes`. *Alternatives:* erase, as #91 says; or
   put back what the subscribe replaced, which a review showed wrong when two subscribes of one type fail in turn (the first
   mutant row).
-- **D3. Three issues found while prototyping.** Each was shown with a scratch harness at `74af164` and again with the change, with
+- **D3. Three issues found while prototyping.** Each was shown with a scratch harness at `74f5854` and again with the change, with
   the same result. *Default:* Step 0 opens all three, labels `bug`, `coinbase`, no milestone (milestone 7 is
   `ExchangeWsClient`'s). *Alternative:* any subset, or none.
   1. *Coinbase stream client: the backlog's flush drops the frames after a send that throws, and a frame made during it goes
@@ -285,7 +285,7 @@ Defaults stand if you approve the plan as written.
 
 ### Step 1: the tests, then the change
 
-The prototype is one commit on a worktree branch made from `74af164`, whose diff touches only the three files above.
+The prototype is one commit on a worktree branch made from `74f5854`, whose diff touches only the three files above.
 
 1. Before the change, read each checkpoint tree's number of tests with `ctest -N` (`debug-macos-arm64` has 759 today).
 2. Cherry-pick the prototype onto `main`, add the number of D3's third issue (#96) to the comment at `cancel()`'s declaration,
@@ -305,7 +305,7 @@ The prototype is one commit on a worktree branch made from `74af164`, whose diff
 - the gate reports nothing in `bench-macos-arm64`, and no build has a warning;
 - the commit is pushed.
 
-(That ten of the tests fail or hang at `74af164`, and the mutants, are recorded above from the prototype.)
+(That ten of the tests fail or hang at `74f5854`, and the mutants, are recorded above from the prototype.)
 
 ### Step 2: the record
 
@@ -349,14 +349,14 @@ The prototype is one commit on a worktree branch made from `74af164`, whose diff
 
 ## Outcome
 
-**Step 0** (`b17fabe`). The plan is committed and pushed, with plan common-ws-request-the-connection-fails, after the same build
+**Step 0** (`27098c5`). The plan is committed and pushed, with plan common-ws-request-the-connection-fails, after the same build
 and suite run (759 of 759). #91 has a comment with this plan's path, what was measured, the change, the answer to D2, the issues
 of D3 and the release. The issues of D3 are [#99](https://github.com/tomlin256/cryptocogs/issues/99),
 [#100](https://github.com/tomlin256/cryptocogs/issues/100) and [#96](https://github.com/tomlin256/cryptocogs/issues/96) (`bug`,
 `coinbase`, no milestone), read back with `gh issue view`. Each text was audited before it was posted. The prototype's worktree
 was removed after its commit was checked to be on its branch.
 
-**Step 1** (`81b33f7`). Before the change the five checkpoint trees had 759, 879, 759, 762 and 761 tests, in the order of the
+**Step 1** (`e1587db`). Before the change the five checkpoint trees had 759, 879, 759, 762 and 761 tests, in the order of the
 table below. The prototype was cherry-picked onto `main`, and `(cryptocogs#96)` added to the comment at `cancel()`'s declaration;
 `git diff` of its three files against the prototype's branch showed that one line. Each tree was then built and its whole suite
 run:
@@ -371,7 +371,7 @@ run:
 
 Each suite has its count from before plus the fourteen. `bench-macos-arm64` ran its 893 in one `ctest` call at `-j8`, the gate's
 120 among them, and the gate reports nothing. The Linux trees were built at `-j4` after the Mac ones and never alongside them,
-and the sanitizer trees ran with CI's options. Both CI runs on `81b33f7` (`cmake-single-platform.yml`, `clang-tidy.yml`) passed.
+and the sanitizer trees ran with CI's options. Both CI runs on `e1587db` (`cmake-single-platform.yml`, `clang-tidy.yml`) passed.
 The prototype's branch was deleted.
 
 How the prototype was made: two agents built this plan's prototype and plan common-ws-request-the-connection-fails's, each in a

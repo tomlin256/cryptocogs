@@ -19,13 +19,13 @@ benchmarks (the issue's 83 and 90, plus one unit for the new test of D2); from t
 and a CI job (not in this plan) becomes worth adding. *As built: 85 of 85 and 92 of 92, one more than planned: W1 added a second new test file,
 `test_kraken_ws_api_defaults.cpp`, for the `{}` initialisers.*
 
-### What I measured (2026-11-05, `f6cb165`)
+### What I measured (2026-11-05, `2e53de6`)
 
 Homebrew clang-tidy 23.1.4 on the Mac (`ubuntu-dev` has 23.1.6 and GCC 13.3). The gate was read from a configure-only hand-made tree,
 `build/bench-macos-arm64` (`Debug`, gate on, benchmarks on), with the issue's own commands; no source was touched.
 
 **1. The baseline holds.** 329 sites, 72 of 83 red, 11 green (the six proofs of the gate and five units), the same numbers as the issue's
-baseline at `a94b0e1`. Eight C++ files changed since (the #44 fix, plan warnings-as-errors's fixes), and the only effect is 14 sites that
+baseline at `25208b3`. Eight C++ files changed since (the #44 fix, plan warnings-as-errors's fixes), and the only effect is 14 sites that
 moved by line: `test_ws_client.cpp` ×9, `test_cryptocom_ws_client.cpp` ×4, `kraken_example.cpp` ×1; none appeared and none went. The issue's
 first comment is still the right list to diff against. The default debug tree builds clean and passes 528 of 528 (9 s), and so does the
 container's `debug-linux-arm64` (GCC 13.3, 528 of 528, 12 s): the start is green on both.
@@ -169,7 +169,7 @@ New:
 - **`tests/unit/test_kraken_ws_api_defaults.cpp`** (W1, registered in the Kraken block of `tests/unit/CMakeLists.txt`): pins the defaults that
   the `{}` initialisers give `AddOrderRequest`, `SubscribeRequest` and `UnsubscribeRequest`.
 
-Edited, by workstream (sites at `f6cb165`):
+Edited, by workstream (sites at `2e53de6`):
 
 | WS | Files | Sites | Done by |
 |---|---|---:|---|
@@ -288,8 +288,8 @@ before the plan but for one line, which was expected: `kraken_example` sends a b
 `"sell"`, an indeterminate value, and prints `"buy"` now that W1 gave the member `{}`. The demo also never copies the symbol or quantity into that
 request, which is #50. A scan of the diffs found no removed or weakened assertion (each removed assertion line has its replacement), no `value_or`
 to quiet a check, and one `EXPECT_TRUE` followed by a dereference made safe (`parse<Result>` in `test_cryptocom_rest_responses.cpp`). The commits,
-each `(step 3/6)`: the library `ed51e43`; the tests of W2 `922ec57`, W3 `6c82ea6`, W4 `c9867f1`; the benchmarks `efdc29d`; the REST examples (W5)
-`3ead9d6`; the other examples (W6) `596eab3`. The remaining `NOLINT`s are D5's list, by `git grep`.
+each `(step 3/6)`: the library `a963a55`; the tests of W2 `8ac5335`, W3 `28139db`, W4 `651916d`; the benchmarks `694278c`; the REST examples (W5)
+`288992d`; the other examples (W6) `b74b831`. The remaining `NOLINT`s are D5's list, by `git grep`.
 
 ### Step 4 — The second check: the Linux container
 
@@ -311,14 +311,14 @@ die with `SIGILL` on this host). Then push, read the `cmake-single-platform.yml`
 green. A warning from a newer GCC is fixed in code, or, if it is a confirmed false positive, silenced at one site for one compiler with a comment
 naming the bug (the rule in `CLAUDE.md`), and I tell you.
 
-**As built (2026-11-05).** GCC 15.2.0 in a throwaway `ubuntu:26.04` container (CMake 4.2.3), the committed files of `596eab3` extracted with
+**As built (2026-11-05).** GCC 15.2.0 in a throwaway `ubuntu:26.04` container (CMake 4.2.3), the committed files of `b74b831` extracted with
 `git archive`, each configuration the workflows build, from a clean tree at `-j4`: Release built in 1 min 26 s and passed **556 of 556**; asan built in
 2 min 58 s and passed **559 of 559** (the sanitizer canaries and the coverage test included); tsan built in 1 min 47 s (compile only). All three: build
 exit 0 and **no warning**, `test_kraken_ws_api_defaults` and the moved-optional tests of W3 and W4 included, so the `-Wmaybe-uninitialized` family of
 plan warnings-as-errors did not show. A first attempt at `-j12` had three `cc1plus` killed for memory (`Killed signal terminated program cc1plus`) because Docker
 Desktop's 7.75 GiB VM was shared with another session's build; that is not a finding, the tree was wiped and rebuilt at `-j4`, and `CLAUDE.md` now says
-`-j4`. Then the push of the seven code commits (`88c8e87..596eab3`): `cmake-single-platform.yml` run 42106399099 on `596eab3` **green** (556 of 556,
-no warning, 2 min 57 s), and `sanitizers.yml` dispatched once with `which=both`, run 42106464163 on `596eab3` **green** in both jobs on the runner's
+`-j4`. Then the push of the seven code commits (`27e5b17..b74b831`): `cmake-single-platform.yml` run 42106399099 on `b74b831` **green** (556 of 556,
+no warning, 2 min 57 s), and `sanitizers.yml` dispatched once with `which=both`, run 42106464163 on `b74b831` **green** in both jobs on the runner's
 GCC 15.2.0: asan 559 of 559 (10 min 8 s) and tsan 558 of 558 (6 min 50 s), no warning in either log.
 
 ### Step 6 — Docs, follow-ups, close
@@ -420,7 +420,7 @@ shared, and a `-j12` build of the GCC 15 trees next to another container's build
 | 0 Approval | Done (2026-11-05) | Approved as proposed (D1 `: std::uint8_t`, D4 catch and report). The plan is pushed, and #46 carries its path |
 | 1 Start from green, and the macro, test first | Done (2026-11-05) | `ASSERT_HAS_VALUE` and its 10 tests: 538 of 538 on the Mac and in the container; test red first; six mutants killed, one by the gate alone; no blocker (D2, *as built*) |
 | 2 The fan-out | Done (2026-11-05) | Six agents; 329 + 36 sites → 0 in their files; W1's worktree green on its own (556 of 556, library gate clean); the `NOLINT`s are D5's list; `std::cerr` in the `main` handlers (D4, *as built*) |
-| 3 Integrate and verify | Done (2026-11-05) | W1 fast-forwarded onto `main`, then six commits (`922ec57` to `596eab3`). Mac: 556 of 556, gate **92 of 92** (benchmarks) and **85 of 85** (default), no site left; examples print what they did, but for `kraken_example`'s one indeterminate word |
+| 3 Integrate and verify | Done (2026-11-05) | W1 fast-forwarded onto `main`, then six commits (`8ac5335` to `b74b831`). Mac: 556 of 556, gate **92 of 92** (benchmarks) and **85 of 85** (default), no site left; examples print what they did, but for `kraken_example`'s one indeterminate word |
 | 4 The second check: the Linux container | Done (2026-11-05) | GCC 13.3 `-Werror`: 556 of 556; clang-tidy 23.1.6 gate: **92 of 92**, no Linux-only site |
 | 5 GCC 15.2 as CI builds it, then CI | Done (2026-11-05) | Container at `-j4`: Release 556 of 556, asan 559 of 559, tsan compiles, no warning. Pushed; CI run 42106399099 green; `sanitizers.yml` run 42106464163 (`both`) green: asan 559, tsan 558 |
 | 6 Docs, follow-ups, close | Done (2026-11-05) | `CLAUDE.md`, `README.md`, this plan; #46 closed, #38 commented; #49 (CI job), #48 and #50 raised |

@@ -1,6 +1,6 @@
 # Step 9: CMake target split, build toggles, and full-matrix validation
 
-**Status**: Done — implemented in commits `9e73dc1`, `28179fd`, `edf4081`
+**Status**: Done — implemented in commits `20c0e18`, `5b7a945`, `963fd5b`
 **Parent**: [Plan multi-exchange-abstraction, Step 9](multi-exchange-abstraction.md#step-9--cmake-build-validation-final-cleanup)
 **Branch**: `feature/multi-exchange-abstraction`
 

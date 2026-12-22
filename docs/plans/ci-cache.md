@@ -15,7 +15,7 @@ everything on a fresh runner, serially (`cmake --build --preset` runs with no `-
 
 ### What I measured (2026-11-04)
 
-Run `41852041317` (`e9ad24f`, green): image `ubuntu-26.04`, GCC 15.2.0, CMake 4.4.4, workspace
+Run `41852041317` (`df50e8d`, green): image `ubuntu-26.04`, GCC 15.2.0, CMake 4.4.4, workspace
 `/home/runner/work/cryptocogs/cryptocogs`.
 
 | Step | Time |
@@ -278,16 +278,16 @@ step (#41).
 
 | Stage | Run | Job | Configure | Build | Test |
 |---|---|---:|---:|---:|---:|
-| Baseline, `e9ad24f` | 41852041317 | 457 s | 25 s | 408 s | 9 s |
-| Step 1, `-j $(nproc)`, `464768b` | 41875534338 | 299 s | 50 s | **221 s** | 11 s |
-| Step 2, ccache, run A: cold, `772235a` | 41877531957 | 327 s | 41 s | 258 s | 14 s |
+| Baseline, `df50e8d` | 41852041317 | 457 s | 25 s | 408 s | 9 s |
+| Step 1, `-j $(nproc)`, `7307bcc` | 41875534338 | 299 s | 50 s | **221 s** | 11 s |
+| Step 2, ccache, run A: cold, `0328855` | 41877531957 | 327 s | 41 s | 258 s | 14 s |
 | Step 2, ccache, run B: dispatch, same tree | 41878860746 | **66.5 s** | 25 s | **11 s** | 10 s |
-| Step 3, first push, run C: `deps` miss, `b3af7d9` | 41879448286 | 139 s | 27 s | 11 s | 9 s |
-| Step 3 amended, run C2: `deps` miss, CMake 4.4.5, `8b629bd` | 41880931962 | 80.6 s | 26.7 s | 11.3 s | 8.6 s |
+| Step 3, first push, run C: `deps` miss, `a302c4f` | 41879448286 | 139 s | 27 s | 11 s | 9 s |
+| Step 3 amended, run C2: `deps` miss, CMake 4.4.5, `7abcc4f` | 41880931962 | 80.6 s | 26.7 s | 11.3 s | 8.6 s |
 | D2a, dispatch: CMake 4.4.4, `deps` miss | 41881271159 | 57.8 s | 27.1 s | 3.6 s | 8.8 s |
 | D2b, dispatch: CMake 4.4.4, `deps` miss | 41881275977 | 81.8 s | 35.0 s | 11.8 s | 12.1 s |
 | **D3, dispatch: CMake 4.4.4, `deps` hit** | 41881778529 | **35.0 s** | **1.7 s** | 3.9 s | 12.1 s |
-| A real commit, plan ci-skip-docs-only Step 1, which edits `tests/CMakeLists.txt`: `deps` miss, `8860993` | 41883029251 | 69.1 s | 32.5 s | 4.7 s | 12.9 s |
+| A real commit, plan ci-skip-docs-only Step 1, which edits `tests/CMakeLists.txt`: `deps` miss, `ab05ec5` | 41883029251 | 69.1 s | 32.5 s | 4.7 s | 12.9 s |
 
 The first three rows are read from the API's step timings. The two ccache runs are read from their job logs (first to last
 line, and the gaps between step headers), because GitHub's displayed status of both stayed `queued` long after their logs

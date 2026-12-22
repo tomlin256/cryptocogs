@@ -15,8 +15,8 @@
 
 | Phase | State |
 |---|---|
-| Phase 1 — consumer migration to `exchange::kraken::` | **Done** — `afc0de7`, `a6b82e3` |
-| Phase 2 — shim machinery (thin forwarders + `kraken_compat.hpp`, delete duplicate `.cpp`s) | **Done** — `724846f` |
+| Phase 1 — consumer migration to `exchange::kraken::` | **Done** — `5f88c38`, `1bb2a4d` |
+| Phase 2 — shim machinery (thin forwarders + `kraken_compat.hpp`, delete duplicate `.cpp`s) | **Done** — `240c59a` |
 | Phase 3 — compat compile-proof + behavioural tests | **Done** — `test_compat_shim.cpp` (see the as-implemented note at the end of Phase 3) |
 
 **Done elsewhere / superseded**:
@@ -78,7 +78,7 @@ Apply the mechanical recipe from [appendix-migration-guide.md §10](appendix-mig
 `kraken_example.cpp`, `private_rest.cpp`, `private_ws.cpp`, `public_rest.cpp`, `public_ws.cpp` — same recipe. These compile (examples aren't run by `ctest`); the gate is a green build.
 
 ### 1.3 — Preserve 2 example files **as-is**
-`rest_client_example.cpp` and `ws_client_example.cpp` are **not migrated**. Confirmed byte-identical to their pre-refactor originals (`git diff --stat 8bc0316 HEAD -- tests/examples/{rest_client_example,ws_client_example}.cpp` → empty). They become the verbatim `tests/compat/` compile-proof in Phase 3 — untouched, they still build against the (currently still-full) old headers at this checkpoint, and will build through the shim once Phase 2 lands.
+`rest_client_example.cpp` and `ws_client_example.cpp` are **not migrated**. Confirmed byte-identical to their pre-refactor originals (`git diff --stat a28ddf0 HEAD -- tests/examples/{rest_client_example,ws_client_example}.cpp` → empty). They become the verbatim `tests/compat/` compile-proof in Phase 3 — untouched, they still build against the (currently still-full) old headers at this checkpoint, and will build through the shim once Phase 2 lands.
 
 ### 1.4 — Relocate `src/kraken_ws_client.cpp`
 This file implements `exchange::ws::ExchangeWsClient::{init, set_on_disconnect, cancel_subscription, enqueue_or_send, on_open_handler, on_raw_message}` — generic common-scaffold code with zero Kraken logic, confirmed by its own `namespace exchange::ws {` and `#include "exchange/common/ws_client.hpp"`. It belongs beside its header.
@@ -245,7 +245,7 @@ and 3.2's separate file split are superseded by the above and were **not** done.
 
 ### Assumptions
 
-1. The two preserved example files (`rest_client_example.cpp`, `ws_client_example.cpp`) are the *only* `tests/examples/` files that were byte-identical to pre-refactor — confirmed via `git diff --stat 8bc0316 HEAD`. If Rob has a different pair in mind for the compat-proof (e.g. wants `kraken_example.cpp` instead, since `CLAUDE.md` calls it the "combined REST + WebSocket demo"), that's a one-line change to which files Phase 1.3 skips and Phase 3.1 moves — flagging the assumption rather than guessing.
+1. The two preserved example files (`rest_client_example.cpp`, `ws_client_example.cpp`) are the *only* `tests/examples/` files that were byte-identical to pre-refactor — confirmed via `git diff --stat a28ddf0 HEAD`. If Rob has a different pair in mind for the compat-proof (e.g. wants `kraken_example.cpp` instead, since `CLAUDE.md` calls it the "combined REST + WebSocket demo"), that's a one-line change to which files Phase 1.3 skips and Phase 3.1 moves — flagging the assumption rather than guessing.
 2. `CRYPTOCOGS_SUPPRESS_DEPRECATION` is a new macro this plan introduces (no existing precedent in the tree — confirmed via grep). Its name is fixed by the appendix design; this plan does not deviate from it.
 3. The removal-version placeholder (`vNEXT_MAJOR` in the `#pragma message` text) stays a placeholder — plan multi-exchange-abstraction's compat-shim appendix says the actual version gets stated "in the shim headers and README" as part of release prep, which is Step 8/9 territory, not 2b.
 4. Phase 1's `.cpp` deletions are deferred to Phase 2 (not done in Phase 1) specifically so each phase's checkpoint is independently buildable and green — Phase 1 alone leaves duplication in place but *complete and correct*; Phase 2 alone removes it. Splitting them the other way (delete first, migrate second) would leave an intermediate broken state.

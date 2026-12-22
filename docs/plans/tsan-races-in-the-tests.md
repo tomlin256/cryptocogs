@@ -180,19 +180,19 @@ sanitizer-option-and-presets D6). A tag: the change is test-only and touches no 
 Steps 0 to 3 are done and pushed; Step 4 is at the end. Measured on the Mac (Apple clang 21.0.0, CMake 4.4.5, Unix Makefiles, 12 cores)
 and on `ubuntu-latest` (GCC 15.2.0, 4 cores).
 
-**Step 0** (`a7d85df`). Approved as written. #27 and #28 link the plan, and the plan links both.
+**Step 0** (`cd79c10`). Approved as written. #27 and #28 link the plan, and the plan links both.
 
-**Step 1** (`0cdcbf1`). `test_presets` was red (twelve lines, "test preset … sets execution.timeout to '', want 120") and green after
+**Step 1** (`670fb63`). `test_presets` was red (twelve lines, "test preset … sets execution.timeout to '', want 120") and green after
 the JSON. Two hand-made changes to the file each failed it naming R6: one test preset without a timeout, and one with 60. That the
 field does what the plan assumed was checked on a throwaway project whose one test sleeps 6 s, under a test preset whose timeout is
 1: ctest stopped it at 1.06 s with `***Timeout`. ctest 507 of 507.
 
-**Step 2** (`6e711c0`). The tsan tree was red on `BackoffResetsAfterSuccessfulReconnect` (Subprocess aborted; the race reported at
+**Step 2** (`01d35ba`). The tsan tree was red on `BackoffResetsAfterSuccessfulReconnect` (Subprocess aborted; the race reported at
 `test_ws_reconnect_session.cpp:244`). With `std::atomic<int> failsRemaining{2}` it passed 200 runs in a row (`ctest --repeat
 until-fail:200`, 18 s) with no report. The checkpoint, as predicted: the default tree 507 of 507, asan 510 of 510, tsan 508 of 509,
 the one failure being #27. No test was added: the existing test is the regression test, and the tsan tree is its oracle.
 
-**Step 3** (`b3ef1e2`). `test_mock_ws_connection` was red because it did not compile (the three members were missing), and green
+**Step 3** (`9b18d25`). `test_mock_ws_connection` was red because it did not compile (the three members were missing), and green
 after the mock. Five hand-made changes to the mock, each configured and built in a scratch tsan tree, each failed it:
 
 | Change | Result |
@@ -222,7 +222,7 @@ a run with the sleep), and the five mock tests 200 runs in 21 s. A Crypto.com-on
 and 123 in ctest. The document said 104 gtests, with an 85-test Crypto.com suite that is 88 today, so that figure had drifted before
 this plan; it is corrected.
 
-**Step 4.** Five consecutive `tsan` dispatch runs on `b3ef1e2`, one at a time (`gh workflow run sanitizers.yml --ref main -f which=tsan`,
+**Step 4.** Five consecutive `tsan` dispatch runs on `9b18d25`, one at a time (`gh workflow run sanitizers.yml --ref main -f which=tsan`,
 driven by a script that stops at the first run that is not green), all `completed success`:
 
 | # | Run | Job time |
@@ -235,11 +235,11 @@ driven by a script that stops at the first run that is not green), all `complete
 
 I read the logs of runs 1 and 5: each says `100% tests passed out of 514`, with `sanitizer_canary_tsan` among them and no ThreadSanitizer
 report; runs 2 to 4 I judged by their conclusion. The main workflow for the same commit (41903524924) was green, as were those for
-`0cdcbf1` and `6e711c0`. The runner's kernel still has no `vm.mmap_rnd_bits`. With the first dispatch of plan sanitizer-option-and-presets
+`670fb63` and `01d35ba`. The runner's kernel still has no `vm.mmap_rnd_bits`. With the first dispatch of plan sanitizer-option-and-presets
 (6 min 21 s, before the fixes), the cold time of the tsan job over six runs is 4 min 19 s to 7 min 6 s.
 
 That is plan sanitizer-option-and-presets's gate for putting `tsan` in the nightly; its Step 9 is next. #27 and #28 were closed by the
-commits that say `Closes` (`b3ef1e2`, `6e711c0`).
+commits that say `Closes` (`9b18d25`, `01d35ba`).
 
 **Opened or updated along the way.** A comment on [#24](https://github.com/tomlin256/cryptocogs/issues/24) with three more
 `-Wunused-result` sites, in the benchmarks. [#42](https://github.com/tomlin256/cryptocogs/issues/42), the polling that D3 left alone, is

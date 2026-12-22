@@ -1,6 +1,6 @@
 # Step 10: Agent onboarding guide for new exchanges
 
-**Status**: Done — implemented in commits `3dcccee` (10.1) + the 10.2 verify/link/wrap-up
+**Status**: Done — implemented in commits `cd19b77` (10.1) + the 10.2 verify/link/wrap-up
 **Parent**: [Plan multi-exchange-abstraction, Step 10](multi-exchange-abstraction.md#step-10--write-the-agent-onboarding-guide-for-new-exchanges)
 **Branch**: `feature/multi-exchange-abstraction`
 
@@ -46,17 +46,17 @@ do not exist:
 
 | Concern | Reference file(s) | Commit(s) |
 |---|---|---|
-| Common scaffold (the contracts an adapter targets) | `include/exchange/common/{rest,ws,ws_client}.hpp` | `b20dc35` (step 1) |
-| `IRestAuth` conformance pattern | `include/exchange/common/rest.hpp` | `b57bf6b` (step 3) |
-| Auth (header-only HMAC) + REST client infra | `exchange/binance/auth.hpp`, `src/binance/rest_client.cpp` | `4350ce6` (step 4) |
-| Enum converters + canonical re-exports | `exchange/binance/types.hpp` | `145bf70` (step 6.1) |
-| REST public req/resp + `parse_binance_response` + fixtures | `exchange/binance/rest_api.hpp`, `tests/unit/binance_rest_example_json.hpp` | `352efd0` (step 5.1) |
-| REST private (signed) + account fixtures | `exchange/binance/rest_api.hpp`, `tests/unit/binance_account_example_json.hpp` | `c8e42c4` (6.2), `050b82d` (6.4) |
-| Signed client round-trip test (mock performer) | `tests/unit/test_binance_client.cpp` | `8b63fa9` (step 6.5) |
-| WS market streams: descriptor + ack + events + subscribe | `exchange/binance/ws_streams.hpp`, `tests/unit/test_binance_ws_client.cpp` | `7d461fc` (7.1), `b833587` (7.4) |
-| WS trading API: envelope + descriptor + signed requests | `exchange/binance/ws_api.hpp` | `398d2a8` (8.1), `0201b3f` (8.2), `d9592c7` (8.3) |
-| Per-exchange CMake (3-lib split, guards, PUBLIC ssl/curl) | `src/CMakeLists.txt`, `tests/CMakeLists.txt`, `tests/unit/CMakeLists.txt` | `9e73dc1` (9.1), `28179fd` (9.2) |
-| Kraken `identify_message`/`MessageKind` (optional richer classifier) | `exchange/kraken/ws_api.hpp` | `13671f1` (step 2) |
+| Common scaffold (the contracts an adapter targets) | `include/exchange/common/{rest,ws,ws_client}.hpp` | `6bcf22f` (step 1) |
+| `IRestAuth` conformance pattern | `include/exchange/common/rest.hpp` | `50ccfcc` (step 3) |
+| Auth (header-only HMAC) + REST client infra | `exchange/binance/auth.hpp`, `src/binance/rest_client.cpp` | `020809c` (step 4) |
+| Enum converters + canonical re-exports | `exchange/binance/types.hpp` | `e525034` (step 6.1) |
+| REST public req/resp + `parse_binance_response` + fixtures | `exchange/binance/rest_api.hpp`, `tests/unit/binance_rest_example_json.hpp` | `ffa1f98` (step 5.1) |
+| REST private (signed) + account fixtures | `exchange/binance/rest_api.hpp`, `tests/unit/binance_account_example_json.hpp` | `0139a3a` (6.2), `d98a6ef` (6.4) |
+| Signed client round-trip test (mock performer) | `tests/unit/test_binance_client.cpp` | `675028d` (step 6.5) |
+| WS market streams: descriptor + ack + events + subscribe | `exchange/binance/ws_streams.hpp`, `tests/unit/test_binance_ws_client.cpp` | `722c5d5` (7.1), `e262b99` (7.4) |
+| WS trading API: envelope + descriptor + signed requests | `exchange/binance/ws_api.hpp` | `e4ca21a` (8.1), `1711b19` (8.2), `daac95c` (8.3) |
+| Per-exchange CMake (3-lib split, guards, PUBLIC ssl/curl) | `src/CMakeLists.txt`, `tests/CMakeLists.txt`, `tests/unit/CMakeLists.txt` | `20c0e18` (9.1), `5b7a945` (9.2) |
+| Kraken `identify_message`/`MessageKind` (optional richer classifier) | `exchange/kraken/ws_api.hpp` | `da85792` (step 2) |
 
 ## Sub-step 10.1 — Write `docs/agent-add-exchange.md`
 

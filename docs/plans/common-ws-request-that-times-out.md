@@ -23,10 +23,10 @@ The same happens, from the other side, to an answer that arrives as the wait end
 and is still being read when `wait_for` gives up, so the caller is told "timed out" of a request that was answered, and a
 subscribe's callback is installed under an inactive handle.
 
-Measured at `909dc0d` with a scratch harness (Apple clang 21, arm64) that reads `pending_` and `subscriptions_`, then with the
+Measured at `28d4bd4` with a scratch harness (Apple clang 21, arm64) that reads `pending_` and `subscriptions_`, then with the
 change below applied to a scratch copy:
 
-| Call | At `909dc0d` | With the change |
+| Call | At `28d4bd4` | With the change |
 |---|---|---|
 | `subscribe(req, cb, 1 ms)`, no acknowledgement | "subscribe timed out", an inactive handle; one entry left, and the callback's capture alive | the same result; no entry; the capture released |
 | then an acknowledgement with its id, then a push | the acknowledgement installs the callback and the push calls it; the handle stays inactive, and after its `cancel()` a second push calls the callback again | neither reaches anything |
@@ -145,7 +145,7 @@ returned, where "timed out" was. `execute_async`, `subscribe_async`, the dispatc
 **What it costs.** Release `-O2`, Apple clang 21, arm64; each figure the median of seven repetitions of 200 000, over three
 runs:
 
-| Path | At `909dc0d` | With the change |
+| Path | At `28d4bd4` | With the change |
 |---|---|---|
 | `execute_async`, its answer and `get()` | 678–688 ns | 690–696 ns |
 | the same, with one thread blocked in `execute` | 675–686 ns | 689–703 ns |
@@ -177,7 +177,7 @@ wait at once, so no test waits on the clock. Three helpers join the file's anony
 | `AnswerEndsTheWait` | `execute` and `subscribe`, given an hour and answered from a second thread once each frame is sent (`wait_for_sent`), return at once: a wait that only its timeout ended would outlast the test preset's 120 s |
 | `ReleasedCallbackMayUseTheClient` | a subscribe that times out with a `LargeCallback` releases it after the lock: its `RequestOnDestruction` makes its request, which is sent |
 
-Prototyped on a scratch copy. Against the code at `909dc0d`, `LateAnswerReachesNoHandler`, `LateAckInstallsNothing` and
+Prototyped on a scratch copy. Against the code at `28d4bd4`, `LateAnswerReachesNoHandler`, `LateAckInstallsNothing` and
 `ReleasedCallbackMayUseTheClient` fail, and the other two pass: they hold what the change must keep. With the change the file's
 55 tests pass, with Apple clang 21 and with GCC 13 under AddressSanitizer (`detect_leaks=1`, in `ubuntu-dev`), and a Kraken-only
 tree with the clang-tidy gate passes all 490 of its tests, the gate's 62 among them, and builds with no warning. That tree is
@@ -230,7 +230,7 @@ Defaults stand if you approve the plan as written.
   handle stays active.
 - **D4. An issue found while measuring.** *Default:* Step 0 opens it. *Alternative:* no issue.
   *Common WS client: a request in flight when the connection closes is never answered, and its entry stays.* Measured at
-  `909dc0d` with the harness: after `execute_async` and a close, the entry stays and the future is not ready, and an open
+  `28d4bd4` with the harness: after `execute_async` and a close, the entry stays and the future is not ready, and an open
   changes neither. `execute` and `subscribe` wait out their timeout (with this plan, then give the request up); a caller of
   `execute_async` or `subscribe_async` that does not time its own wait waits for ever, and the entry and what its callback
   captured stay until the client is destroyed. **A fix** resolves each pending request to `ok=false` when the connection closes
@@ -324,13 +324,13 @@ milestone (read back with `gh issue view`) and is linked from here.
 
 ## Outcome
 
-**Step 0** (`4df1907`). The plan is committed and pushed. The push changes documentation only and starts no CI run, so
+**Step 0** (`a7cc4a2`). The plan is committed and pushed. The push changes documentation only and starts no CI run, so
 `debug-macos-arm64` was built first (it compiled nothing) and its suite run: 754 of 754. #93 has a comment with this plan's path,
 what was measured, the change, the answer to D3 and the release. The issue of D4 is
 [#94](https://github.com/tomlin256/cryptocogs/issues/94) (`bug`, `common`, milestone 7), read back with `gh issue view`. Each
 text was audited before it was posted.
 
-**Step 1** (`5a1502f`). Before the edit the five checkpoint trees had 754, 874, 754, 757 and 756 tests, in the order of the table
+**Step 1** (`a449dd6`). Before the edit the five checkpoint trees had 754, 874, 754, 757 and 756 tests, in the order of the table
 below. The five tests went in first, and `test_ws_client` was built against the code as it stood: `LateAnswerReachesNoHandler`,
 `LateAckInstallsNothing` and `ReleasedCallbackMayUseTheClient` failed, and the other 52 passed. With the change the 55 pass.
 
@@ -358,5 +358,5 @@ the sanitizer trees ran with CI's options.
 answer to D3, the release and #94. Not in the plan's list: the status line of plan common-ws-request-that-throws, which said
 that #93 is open, now says that it is closed.
 
-Left for later: the CI runs on `5a1502f`, which were in progress when this was written, and the nightly sanitizers run, the
+Left for later: the CI runs on `a449dd6`, which were in progress when this was written, and the nightly sanitizers run, the
 first build of this code with GCC 15 under ThreadSanitizer.

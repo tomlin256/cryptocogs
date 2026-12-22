@@ -10,9 +10,9 @@ Closes [#76](https://github.com/tomlin256/cryptocogs/issues/76).
 ## Problem
 
 `include/exchange/common/rest.hpp` declares `exchange::rest::TypedPublicRequest<R>` and `exchange::rest::TypedPrivateRequest<R>`,
-and no type derives from either. At `d78318c`, `git grep 'rest::Typed' -- include src tests` finds nothing, and the unqualified
+and no type derives from either. At `38133dc`, `git grep 'rest::Typed' -- include src tests` finds nothing, and the unqualified
 uses in an adapter's `rest_api.hpp` name that adapter's own templates. `git log -S'rest::TypedPublicRequest' -- include src tests`
-lists no commit, and neither does the same search for the private one: nothing has derived from them since `b20dc35` declared them.
+lists no commit, and neither does the same search for the private one: nothing has derived from them since `6bcf22f` declared them.
 They are public API that no code uses and no test names.
 
 They are not the shape of a request either. Every adapter has two levels: a `PublicRequest` and a `PrivateRequest` that are not
@@ -185,13 +185,13 @@ Tests: none written or changed (D2).
 
 ## Outcome
 
-**Step 0** (`9a939db`). The plan is committed and pushed. The push changes documentation only and starts no CI run, so
+**Step 0** (`adbc283`). The plan is committed and pushed. The push changes documentation only and starts no CI run, so
 `debug-macos-arm64` was built first (it compiled nothing) and its suite run: 749 of 749. #76 has a comment with this plan's path,
 what it changes and why the other two ways out were not taken. The issue of D3 is
 [#90](https://github.com/tomlin256/cryptocogs/issues/90), with the labels D3 names and no milestone, both read back with
 `gh issue view`. Each text was audited before it was posted.
 
-**Step 1** (`18fe511`). Before the edit the five checkpoint trees had 749, 869, 749, 752 and 751 tests, in the order of the table.
+**Step 1** (`e9df231`). Before the edit the five checkpoint trees had 749, 869, 749, 752 and 751 tests, in the order of the table.
 After it each was built and its whole suite run:
 
 | Tree | Units compiled | Warnings | Suite |
@@ -213,7 +213,7 @@ other 24 with the one error. `git grep -E 'struct Typed(Public|Private)Request' 
 One addition to *The change*: the playbook's paragraph also says what the header's comment says, that a client takes its own
 venue's requests and no other's. Nothing else deviated from the plan.
 
-CI on `18fe511`: both workflows green, with no annotation and no failed step. `CMake on a single platform` (run `46509187490`,
+CI on `e9df231`: both workflows green, with no annotation and no failed step. `CMake on a single platform` (run `46509187490`,
 GCC 15.2 on x86_64) passes 749 of 749 with no warning in its log; the one step it skipped runs only when the dependency cache
 misses. `clang-tidy` (run `46509187588`, LLVM 23.1.7) passes the 120 tests of its gate. The second finished after Step 2's record
 was pushed, and a later commit put its result here.

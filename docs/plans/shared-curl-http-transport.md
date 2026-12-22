@@ -1,6 +1,6 @@
 # Extract a shared cURL HTTP transport (de-duplicate the REST clients)
 
-**Status**: Done — implemented in commits `f17f66c`, `2153208`, `e2d79fc` + docs wrap-up
+**Status**: Done — implemented in commits `6e5e102`, `b0588ff`, `6e71344` + docs wrap-up
 **Branch**: `feature/multi-exchange-abstraction`
 
 > **Done**: the duplicated libcurl transport is now a single

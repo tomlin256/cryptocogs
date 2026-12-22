@@ -1,6 +1,6 @@
 # Step 8: Binance WebSocket API (bidirectional trading)
 
-**Status**: Done — implemented in commits `398d2a8`, `0201b3f`, `d9592c7`, `b3504b0`, `480eba6`
+**Status**: Done — implemented in commits `e4ca21a`, `1711b19`, `daac95c`, `6b78767`, `7bcb56a`
 **Parent**: [Plan multi-exchange-abstraction, Step 8](multi-exchange-abstraction.md#step-8--binance-websocket-api-bidirectional-trading)
 **Branch**: `feature/multi-exchange-abstraction`
 **Message formats**: [appendix-binance-message-formats.md §4 + §5](appendix-binance-message-formats.md)

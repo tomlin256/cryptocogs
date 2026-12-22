@@ -55,7 +55,7 @@ What ixwebsocket v12.1.0 does (`_deps/ixwebsocket-src/ixwebsocket/`; W is `IXWeb
 So no check that `IxWsConnection` makes before `ws.send()` closes the window: the bytes are already inside ixwebsocket when the
 connection dies. The client cannot tell which connection a frame went to, either: `IWsConnection` says nothing of connections.
 
-Measured with ixwebsocket against a server on 127.0.0.1 that drops a connection with no close frame, at `2a032a6` (`ccedf4c` with
+Measured with ixwebsocket against a server on 127.0.0.1 that drops a connection with no close frame, at `2a032a6` (`874b74c` with
 the prototype of plan ws-callback-destroyed-under-the-lock, for #95 and #96, which changes neither the send path nor
 `IxWsConnection`; the scratch harness ran on its first version, `8feef1e`, which has the same two), then with the change:
 
@@ -366,7 +366,7 @@ open a connection first and send for it; `test_cryptocom_ws_client.cpp`'s heartb
 too), and `ForwardsTransportMethods` also holds that `connection()` is forwarded and that a frame for another connection is
 refused; `test_ix_ws_connection.cpp`'s `Signals` gains a `closed` gate.
 
-Prototyped on a worktree with `2a032a6` on `ccedf4c`: the at-`2a032a6` results above (the same at `8feef1e`, the cancel
+Prototyped on a worktree with `2a032a6` on `874b74c`: the at-`2a032a6` results above (the same at `8feef1e`, the cancel
 prototype's first version), and with the change all fifteen pass. A `debug-macos-arm64` tree passes 817 of 817 (802 before) with
 no warning, and its clang-tidy gate's 113 tests pass with no finding. The gate's first run found `bugprone-exception-escape` in
 `~IxWsConnection` and in `ws_client_example`'s `~Session`, both through `disconnect()`, which filled a `std::vector`; it fills a
@@ -542,7 +542,7 @@ milestone (read back with `gh issue view`) and is linked from here.
 ### Step 1: the tests, then the change
 
 The prototype is one commit (`5cf086e`) on a worktree branch, on top of the prototype of plan
-ws-callback-destroyed-under-the-lock (`2a032a6`) on `ccedf4c`. It lands after that plan's Step 1.
+ws-callback-destroyed-under-the-lock (`2a032a6`) on `874b74c`. It lands after that plan's Step 1.
 
 1. Before the change, read each checkpoint tree's number of tests with `ctest -N`.
 2. Cherry-pick the prototype onto `main`, and read its diff.
@@ -639,7 +639,7 @@ ws-callback-destroyed-under-the-lock (`2a032a6`) on `ccedf4c`. It lands after th
 - **Test time.** `test_ix_ws_connection`'s twelve tests take about 1.1 s together in Debug, most of it the 300 ms that
   ixwebsocket waits for the close handshake of a connection that the server leaves unread; the suite still runs in under 10 s at
   `-j4`.
-- **Plan ws-callback-destroyed-under-the-lock underneath.** The counts are from `ccedf4c` with its prototype, `2a032a6`, 802 in
+- **Plan ws-callback-destroyed-under-the-lock underneath.** The counts are from `874b74c` with its prototype, `2a032a6`, 802 in
   `debug-macos-arm64`; its tests pass with the change. Both touch `test_ws_client.cpp` and `test_coinbase_ws_client.cpp`: its tests
   sit inside them and mine at their ends, and the change re-signs its `UnsubscribeThatThrowsConnection`.
 - **Comments** state what the code does; none cites #98 or this plan.
@@ -659,14 +659,14 @@ ws-callback-destroyed-under-the-lock (`2a032a6`) on `ccedf4c`. It lands after th
 
 ## Outcome
 
-**Step 0** (`387efa3`). The plan is committed and pushed, with plan ws-callback-destroyed-under-the-lock, whose Outcome records
+**Step 0** (`dffe1d7`). The plan is committed and pushed, with plan ws-callback-destroyed-under-the-lock, whose Outcome records
 the suite run before the push (790 of 790) and [#106](https://github.com/tomlin256/cryptocogs/issues/106), found then. #98 has a
 comment with this plan's path, why the window is common on an abnormal close and needs no stall (the measured table), the
 change, what was measured with it, the issue of D6 and the release. The issue of D6 is
 [#105](https://github.com/tomlin256/cryptocogs/issues/105) (`bug`, `transport`; milestone 7), read back with `gh issue view`.
 Each text was audited before it was posted.
 
-**Step 1** (`54a7e65`). Before the change the five checkpoint trees had 802, 922, 802, 805 and 804 tests, in the order of the
+**Step 1** (`caa8fee`). Before the change the five checkpoint trees had 802, 922, 802, 805 and 804 tests, in the order of the
 table below (plan ws-callback-destroyed-under-the-lock's twelve among them). The prototype, `5cf086e`, was cherry-picked onto
 `main` unchanged: the staged diff had the prototype's patch id, and after the commit `git diff 5cf086e` of its seventeen files
 showed nothing. Each tree was then built and its whole suite run:
@@ -697,18 +697,18 @@ comment, which says what changed, what a caller sees, the answers to D2 to D5 an
 the plan's list: the status line of plan common-ws-request-the-connection-fails, which said that #95 and #98 are open, now says
 that they are closed.
 
-Left for later: the CI runs on `54a7e65`, which were queued when this was written, and the nightly sanitizers run, the first
+Left for later: the CI runs on `caa8fee`, which were queued when this was written, and the nightly sanitizers run, the first
 build of these tests with GCC 15 under ThreadSanitizer.
 
-**Step 3: release v5.0.0** (`b0f425e`). Rob asked for the release on 2026-12-03, after Step 2, so D1 went to its alternative.
+**Step 3: release v5.0.0** (`5d5d4bb`). Rob asked for the release on 2026-12-03, after Step 2, so D1 went to its alternative.
 
-*Before the release.* The nightly `sanitizers.yml` run on `48b0ac4`, which this plan and the three before it left for later,
+*Before the release.* The nightly `sanitizers.yml` run on `3bff159`, which this plan and the three before it left for later,
 failed in its tsan job (47024899588): GCC 15.2 did not build `test_ws_client`, reporting `-Wmaybe-uninitialized`, a false
 positive, on the destructor of the `TickerSubscribeRequest` that `WsErrorIsolation.ThrowingPushCallbackIsContained` copied into
-`subscribe_async`. The last green nightly was on `74af164`. GCC 15.2 on arm64, in a throwaway `ubuntu:26.04`, reported the same
-at `48b0ac4`, in that unit alone. `c9da019` turns into moves all six places where the file copied a named `TickerSubscribeRequest`
+`subscribe_async`. The last green nightly was on `74f5854`. GCC 15.2 on arm64, in a throwaway `ubuntu:26.04`, reported the same
+at `3bff159`, in that unit alone. `9c9d1d5` turns into moves all six places where the file copied a named `TickerSubscribeRequest`
 into `subscribe_async`, and the comment there and `docs/dev-recipes.md` say so; no library code changes. Its checkpoint:
-`debug-macos-arm64` 817 of 817, and the GCC 15.2 tsan tree built with no warning. On `c9da019`, `CMake on a single platform` and
+`debug-macos-arm64` 817 of 817, and the GCC 15.2 tsan tree built with no warning. On `9c9d1d5`, `CMake on a single platform` and
 `clang-tidy` are green, and so are both jobs of `sanitizers.yml`, dispatched on it (47069909800).
 
 *Before the notes.*
@@ -726,30 +726,30 @@ into `subscribe_async`, and the comment there and `docs/dev-recipes.md` say so; 
   `IxWsConnection` and `HeartbeatResponder`, `IxWsConnection`'s copy and move operations, now declared deleted, and the removal of
   `TypedPublicRequest` and `TypedPrivateRequest` from `common/rest.hpp`. The other changed signatures are private.
 - The layout: a program printed `sizeof` and `alignof` of 11 types of the changed headers at `v4.0.0` (`git archive` into a
-  scratch directory) and at `48b0ac4`, whose `include/` is the release's, with Apple clang 21 (libc++, arm64).
+  scratch directory) and at `3bff159`, whose `include/` is the release's, with Apple clang 21 (libc++, arm64).
   `ExchangeWsClient` goes from 392 to 472 bytes and `IxWsConnection` from 1664 to 376; the other nine keep their sizes, and all
   are aligned to 8 in both.
 
-*The gate.* On `b0f425e`, before it was pushed, with no compiler warning:
+*The gate.* On `5d5d4bb`, before it was pushed, with no compiler warning:
 - the Mac (Apple clang 21, LLVM 23's clang-tidy): `build/bench-macos-arm64` (Debug, the gate and the benchmarks) 937 of 937, the
   120 `clang_tidy_` tests among them; `debug-macos-arm64` and `release-macos-arm64` 817 of 817 each;
 - `ubuntu-dev` (GCC 13.3, clang-tidy 23.1.6): `bench-linux-arm64` (Debug, the gate and the benchmarks) 937 of 937; `release-`,
   `asan-` and `tsan-linux-arm64` 817, 820 and 819, with CI's sanitizer options;
-- GCC 15.2 (a throwaway `ubuntu:26.04`, CMake 4.2.3, `git archive` of `b0f425e`, the dependencies of `debug-linux-arm64`):
+- GCC 15.2 (a throwaway `ubuntu:26.04`, CMake 4.2.3, `git archive` of `5d5d4bb`, the dependencies of `debug-linux-arm64`):
   `release-`, `asan-` and `tsan-linux-arm64` and a Debug tree with the benchmarks built in full, 155, 157, 156 and 182 objects;
   the release and asan trees pass 817 and 820.
 
 *The release.*
-- `b0f425e` `chore: bump version to 5.0.0`: the `project(...)` line; the README's `GIT_TAG`, its `find_package(cryptocogs 5)`
+- `5d5d4bb` `chore: bump version to 5.0.0`: the `project(...)` line; the README's `GIT_TAG`, its `find_package(cryptocogs 5)`
   lines, the `SameMajorVersion` sentence and a sentence on moving from 4.x; the sentence of `CLAUDE.md`.
-- The annotated tag `v5.0.0` on `b0f425e`, its message starting `v5.0.0 - WebSocket: a frame goes out only on its own
+- The annotated tag `v5.0.0` on `5d5d4bb`, its message starting `v5.0.0 - WebSocket: a frame goes out only on its own
   connection, and IWsConnection numbers its connections`; `gh api` shows the tag object pointing at the bump.
 - The [GitHub Release](https://github.com/tomlin256/cryptocogs/releases/tag/v5.0.0), marked Latest, not a draft: the breaking
   changes, the layout, what is fixed and changed, the cost, what is still open and the gate. Its notes read back equal to the
   text sent. The tag's text and the notes passed `check_public_leaks.py --tree` (exit 0) before they were pushed and posted.
 - `test_package_version` passes at 5.0.0, in each ctest above.
-- CI on `b0f425e`: `CMake on a single platform` (47072504425) and `clang-tidy` (47072504416) green. This record was pushed
+- CI on `5d5d4bb`: `CMake on a single platform` (47072504425) and `clang-tidy` (47072504416) green. This record was pushed
   after both had finished.
 
-*Left for later:* the `asan-` and `tsan-macos-arm64` full suites on `b0f425e`, and a sanitizers run on it: the dispatched run
-above was on `c9da019`, from which the bump differs in the version, `README.md` and `CLAUDE.md` alone.
+*Left for later:* the `asan-` and `tsan-macos-arm64` full suites on `5d5d4bb`, and a sanitizers run on it: the dispatched run
+above was on `9c9d1d5`, from which the bump differs in the version, `README.md` and `CLAUDE.md` alone.

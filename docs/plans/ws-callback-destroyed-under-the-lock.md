@@ -38,9 +38,9 @@ close settles (`answered_within`, `on_close_handler`), and a Coinbase subscribe 
 (`subscribe_raw`). `register_and_send` erases a request under `pending_mu_` when its send throws, while `send_subscribe` still
 holds the callback, as its comment says.
 
-Measured at `ccedf4c` with the tests below (Apple clang 21, arm64), then with the change:
+Measured at `874b74c` with the tests below (Apple clang 21, arm64), then with the change:
 
-| Call | At `ccedf4c` | With the change |
+| Call | At `874b74c` | With the change |
 |---|---|---|
 | `cancel()` of a subscription whose callback's capture cancels another subscription of the client when it is destroyed, in either client | deadlock (killed by `timeout 10`) | both unsubscribe frames are sent, the cancelled subscription's first |
 | the same, the capture subscribes (Coinbase), or subscribes on a transport that acknowledges inside its send (`ExchangeWsClient`) | deadlock | the subscribe is sent after the unsubscribe; `ExchangeWsClient`'s is acknowledged and its handle active |
@@ -121,10 +121,10 @@ void CoinbaseStreamClient::set_on_error(ErrorCallback cb) {
 
 Nothing that can throw runs under a lock that did not before: `extract`, `splice` and `std::function::swap` neither allocate nor
 throw. A send that throws in `cancel()` still reaches the caller, the handle stays inactive and the callback removed, and the
-callback is destroyed as the exception leaves, as it was destroyed before the send at `ccedf4c`.
+callback is destroyed as the exception leaves, as it was destroyed before the send at `874b74c`.
 
 **Where the callback is destroyed: after the unsubscribe frame** (*D2*). Each `cancel()` sends or queues the frame first, so a
-frame that the destructor sends follows it, where at `ccedf4c` it went first. The venue then sees the cancelled subscription end
+frame that the destructor sends follows it, where at `874b74c` it went first. The venue then sees the cancelled subscription end
 before anything its callback's captures do as they go: a capture that subscribes to the same channel again is not undone by the
 unsubscribe that follows it. `ExchangeWsClient` keeps that order also while the open's flush sends a backlog that holds the
 unsubscribe: the flush holds `send_mu_` until the backlog is out, and a frame made meanwhile either joins the queue behind the
@@ -143,11 +143,11 @@ deliver frames outside a send, that is with no lock of the client held, so the a
 replaces with none held. A transport that delivers a frame inside its send (`AnswerInSendConnection` in the tests) has the
 client handle it under the `send_mu_` of the send that it is inside, the acknowledgement included: the callback that the
 acknowledgement replaces is destroyed there, and a capture that makes a request while the connection is open waits for that
-`send_mu_` on its own thread (a review harness hangs, at `ccedf4c` and with the change). Plan
+`send_mu_` on its own thread (a review harness hangs, at `874b74c` and with the change). Plan
 common-ws-request-the-connection-fails's *Self-review* left that transport as it was for the answer handler; *D5*'s fourth
 issue covers the answer, the acknowledgement and a push's callback.
 
-The lock-order inversions that the destruction under the lock made possible, at `ccedf4c`:
+The lock-order inversions that the destruction under the lock made possible, at `874b74c`:
 
 1. `subs_mu_` → `send_mu_` → the transport's lock on a thread whose `cancel()` released a callback whose capture makes a
    request, against the transport's lock → `subs_mu_` on the I/O thread, whose close callback releases a waiting subscribe's
@@ -203,7 +203,7 @@ a request or a subscribe that a cancelled callback's destructor makes goes out a
 case goes through to a result that a caller may not expect: in `ExchangeWsClient`, when an acknowledgement replaces an earlier
 subscription's callback and that callback's capture cancels the earlier subscription's own handle, the cancel takes out the
 callback that the route key now holds, the replacing subscription's, and sends the unsubscribe; the replacing handle stays
-active and a push of the route reaches nothing (a scratch harness; at `ccedf4c` it deadlocked). That is one callback per route
+active and a push of the route reaches nothing (a scratch harness; at `874b74c` it deadlocked). That is one callback per route
 key, *D5*'s first issue.
 
 **What it costs.** Nothing measurable, and no benchmark: no path that a push or a request takes changes. The change touches
@@ -232,7 +232,7 @@ Twelve: five in `tests/unit/test_ws_client.cpp` (groups `CancelledSubscription` 
 The tests on two threads use `LockInSendConnection` or the caller's lock; the second thread waits on a future or on
 `wait_for_sent`, and nothing sleeps or polls.
 
-| Test | Holds | At `ccedf4c` |
+| Test | Holds | At `874b74c` |
 |---|---|---|
 | `CancelledSubscription.CallbackMayCancelAnother` | a `cancel()` whose `LargeCallback`'s capture cancels another subscription: both unsubscribe frames, the cancelled one's first; a push of the other reaches nothing | hangs (124) |
 | `.CallbackMaySubscribe` | on `AnswerInSendConnection`, whose acknowledgement takes `subs_mu_` inside the send: the capture's subscribe goes out after the unsubscribe, is acknowledged, and its handle is active | hangs |
@@ -247,11 +247,11 @@ The tests on two threads use `LockInSendConnection` or the caller's lock; the se
 | `CoinbaseWsClient.ReplacedErrorCallbackMayWaitForAThreadThatUsesTheClient` | `set_on_error` over a callback whose capture waits for a thread that subscribes: both end; the new callback receives the next error frame | hangs |
 | `.ReplacedSubscriptionsCallbackMayWaitForAThreadThatUsesTheClient` | the same for `set_on_subscriptions` and a subscriptions frame | hangs |
 
-The three that pass at `ccedf4c` hold what the change must keep: `remove_handlers`'s loop is rewritten, and no other test cancels
-a channel of two message types; and a `cancel()` whose send throws released its callback before the send at `ccedf4c`, and with
+The three that pass at `874b74c` hold what the change must keep: `remove_handlers`'s loop is rewritten, and no other test cancels
+a channel of two message types; and a `cancel()` whose send throws released its callback before the send at `874b74c`, and with
 the change releases it as the exception leaves.
 
-Prototyped on a worktree made from `ccedf4c`: against the code there nine of the tests hang and three pass, and the files' 72
+Prototyped on a worktree made from `874b74c`: against the code there nine of the tests hang and three pass, and the files' 72
 and 27 existing tests pass with the helpers changed; with the change all 77 and 34 pass, each run alone. A `debug-macos-arm64`
 tree passes 802 of 802 (790 before), compiling 29 units with no warning, and with the clang-tidy gate 915, the gate's 113 among
 them, with no finding. Trees with Kraken and Coinbase only, under AddressSanitizer and UBSan (with
@@ -264,23 +264,23 @@ run alone under `timeout 10`; each mutant compiled seven objects with no warning
 | Mutant | Red |
 |---|---|
 | none (the control, before and after) | none |
-| `cancel_subscription` erases the callback under `subs_mu_`, as at `ccedf4c` | `CancelledSubscription.CallbackMayCancelAnother`, `.CallbackMaySubscribe`, `.CallbackMayRequestWhileAnotherThreadCloses` (124) |
+| `cancel_subscription` erases the callback under `subs_mu_`, as at `874b74c` | `CancelledSubscription.CallbackMayCancelAnother`, `.CallbackMaySubscribe`, `.CallbackMayRequestWhileAnotherThreadCloses` (124) |
 | it destroys the callback after the lock, before the unsubscribe frame | the same three (the order of the frames) |
 | it holds `subs_mu_` across the send of the unsubscribe frame, and destroys the callback after | `.CallbackMayRequestWhileAnotherThreadCloses` (124) |
 | it puts the callback back when the send throws | `.SendThatThrowsReleasesTheCallback` |
 | `SubscriptionHandle::cancel()` makes the handle active again when the send throws | `.SendThatThrowsReleasesTheCallback` |
 | `cancel_subscription` removes nothing | `Cancel.RemovesPushCallback`, and `CallbackMayCancelAnother`, `CallbackMaySubscribe`, `CallbackMayRequestWhileAnotherThreadCloses`, `SendThatThrowsReleasesTheCallback` (each fails) |
-| the acknowledgement assigns over the callback that it replaces under `subs_mu_`, as at `ccedf4c` | `ReplacedSubscription.CallbackMayWaitForAThreadThatUsesTheClient` (124) |
+| the acknowledgement assigns over the callback that it replaces under `subs_mu_`, as at `874b74c` | `ReplacedSubscription.CallbackMayWaitForAThreadThatUsesTheClient` (124) |
 | it destroys the callback that it replaces after it sets the promise | none |
 | `subs_mu_` is a `std::recursive_mutex`, and `cancel_subscription` and the acknowledgement destroy under it | `.CallbackMayCancelAnother` and `.CallbackMaySubscribe` (the order); `.CallbackMayRequestWhileAnotherThreadCloses` and `ReplacedSubscription.…` (124) |
-| `remove_handlers` erases the handlers under `mu_`, as at `ccedf4c` | `CoinbaseCancel.CallbackMayCancelAnother`, `.CallbackMaySubscribe`, `.CallbackMayWaitForAThreadThatUsesTheClient` (124) |
+| `remove_handlers` erases the handlers under `mu_`, as at `874b74c` | `CoinbaseCancel.CallbackMayCancelAnother`, `.CallbackMaySubscribe`, `.CallbackMayWaitForAThreadThatUsesTheClient` (124) |
 | it destroys them after the lock, before the unsubscribe frame | the same three (the order) |
 | it takes out the handlers of the first message type only | `CoinbaseCancel.RemovesEveryMessageTypeOfTheChannel` |
 | it leaves the emptied list in `handlers_` | `CoinbaseWsClient.CancelRemovesCallbackSendsUnsubscribeAndIsIdempotent`, `CoinbaseCancel.CallbackMayCancelAnother`, `.RemovesEveryMessageTypeOfTheChannel` (a crash: dispatch reads the list's `back()`) |
 | it puts the handlers back when the send throws | `CoinbaseCancel.SendThatThrowsReleasesTheCallback` |
 | `CoinbaseSubscriptionHandle::cancel()` makes the handle active again when the send throws | `CoinbaseCancel.SendThatThrowsReleasesTheCallback` |
 | `remove_handlers` removes nothing | three existing tests of `cancel()` and five of `CoinbaseCancel` (each fails), and `.CallbackMayWaitForAThreadThatUsesTheClient` (124) |
-| `set_on_error` assigns under `mu_`, as at `ccedf4c` | `CoinbaseWsClient.ReplacedErrorCallbackMayWaitForAThreadThatUsesTheClient` (124) |
+| `set_on_error` assigns under `mu_`, as at `874b74c` | `CoinbaseWsClient.ReplacedErrorCallbackMayWaitForAThreadThatUsesTheClient` (124) |
 | it installs nothing | `CoinbaseWsClient.ErrorFrameRoutedToCallbackAndErrorHandler`, `.ReplacedErrorCallbackMayWaitForAThreadThatUsesTheClient` |
 | `set_on_subscriptions` assigns under `mu_` | `CoinbaseWsClient.ReplacedSubscriptionsCallbackMayWaitForAThreadThatUsesTheClient` (124) |
 | it installs nothing | `CoinbaseWsClient.SubscriptionsConfirmationObserved`, `.ReplacedSubscriptionsCallbackMayWaitForAThreadThatUsesTheClient` |
@@ -305,7 +305,7 @@ Defaults stand if you approve the plan as written.
   that the destructor of a capture sends follow it, and the venue sees the cancelled subscription end first; `cancel()`'s
   comment says so. One exception stays: a Coinbase `cancel()` whose unsubscribe is queued, while the open's flush sends the
   backlog on another thread, lets a frame that the destructor makes go out first (#99, which the comment cites).
-  *Alternative:* after the lock and before the frame, the order of `ccedf4c` (measured with a request); the destructor's frames
+  *Alternative:* after the lock and before the frame, the order of `874b74c` (measured with a request); the destructor's frames
   then go first, and a capture that subscribes to the same channel again is undone by the unsubscribe that follows it.
 - **D3. The design.** *Default:* each callback leaves its container under the lock and is destroyed after it, as the issues
   suggest. *Alternative:* a recursive `subs_mu_` and `mu_`, which ends the deadlock of one thread only; the tests on two threads
@@ -320,12 +320,12 @@ Defaults stand if you approve the plan as written.
      `bug`, `common`, `kraken`. `subscriptions_` holds one callback per route key, and a Kraken route key is the channel. After
      a ticker subscribe for BTC/USD and one for ETH/USD, both acknowledged, a BTC/USD push and an ETH/USD push both reach the
      second subscription's callback and none the first's; the first handle's `cancel()` unsubscribes BTC/USD and removes the
-     second's callback, so the next ETH/USD push reaches nothing while the second handle stays active (at `ccedf4c`). It is
+     second's callback, so the next ETH/USD push reaches nothing while the second handle stays active (at `874b74c`). It is
      #100's for `ExchangeWsClient`, and broader, since a channel's subscriptions for different symbols collide. It is
      [#101](https://github.com/tomlin256/cryptocogs/issues/101).
   2. *Common WS client: `set_on_disconnect` races the close callback.* Labels `bug`, `common`. `set_on_disconnect` writes
      `disconnect_cb_` with no lock, and `on_close_handler` reads it on the transport's thread. A call made while the connection
-     may close is a data race: ThreadSanitizer reports it in five runs of five at `ccedf4c`, `set_on_disconnect` on a second
+     may close is a data race: ThreadSanitizer reports it in five runs of five at `874b74c`, `set_on_disconnect` on a second
      thread against a close on the first. The order that `ix_ws_connection.hpp` recommends (register the callbacks, then
      connect) avoids it; its URL factory connects before it returns the client, so a caller of that one cannot. It is
      [#102](https://github.com/tomlin256/cryptocogs/issues/102).
@@ -333,14 +333,14 @@ Defaults stand if you approve the plan as written.
      `on_raw_message` copies `on_error_` and `on_subscriptions_` under `mu_` for every frame and calls the copy, so state that an
      observer keeps does not persist, and each frame copies what it captured: a `mutable` counter in each observer reads 1, 1, 1
      over three frames, where a ticker callback's reads 1, 2, 3 (a review harness, on the change, whose dispatch is
-     `ccedf4c`'s; plan coinbase-subscribe-that-throws made the subscriptions' callbacks one object). #97 is the same for
+     `874b74c`'s; plan coinbase-subscribe-that-throws made the subscriptions' callbacks one object). #97 is the same for
      `ExchangeWsClient`'s pushes. It is [#103](https://github.com/tomlin256/cryptocogs/issues/103).
   4. *Common WS client: a frame that a transport delivers inside the client's send is handled under `send_mu_`.* Labels `bug`,
      `common`. The client sends under `send_mu_`, so a transport that delivers a frame inside that send
      (`AnswerInSendConnection` in the tests) has the client handle the frame there: an answer, an acknowledgement, which
      destroys there the callback that it replaces, and a push, whose callback runs there. A capture's destructor or a callback
      that makes a request while the connection is open then waits for `send_mu_` on its own thread: a review harness, whose
-     replaced callback's capture makes a request, hangs at `ccedf4c` and with the change. ixwebsocket delivers no frame inside a
+     replaced callback's capture makes a request, hangs at `874b74c` and with the change. ixwebsocket delivers no frame inside a
      send, and `IWsConnection` does not say whether a transport may. It is
      [#104](https://github.com/tomlin256/cryptocogs/issues/104).
 
@@ -359,7 +359,7 @@ labels (read back with `gh issue view`) and is linked from here.
 
 ### Step 1: the tests, then the change
 
-The prototype is one commit (`2a032a6`) on a worktree branch made from `ccedf4c`, whose diff touches only the ten files above
+The prototype is one commit (`2a032a6`) on a worktree branch made from `874b74c`, whose diff touches only the ten files above
 (the six of the change, the two test files, `on_destruction.hpp` and `CLAUDE.md`). It lands first: plan
 common-ws-frame-on-the-next-connection's prototype is built on it, and its Step 1 follows this one.
 
@@ -381,7 +381,7 @@ common-ws-frame-on-the-next-connection's prototype is built on it, and its Step 
 - `test_claude_md_budget` passes with the helper's name added;
 - the commit is pushed.
 
-(That nine of the tests hang at `ccedf4c` and three pass, and the mutants, are recorded above from the prototype.)
+(That nine of the tests hang at `874b74c` and three pass, and the mutants, are recorded above from the prototype.)
 
 ### Step 2: the record
 
@@ -397,7 +397,7 @@ common-ws-frame-on-the-next-connection's prototype is built on it, and its Step 
 - **A `cancel()`, a re-subscribe and a setter whose captures do not use the client are unchanged**, but for where the callback is
   destroyed: the frames, their order and the handles are as they were. The acknowledgement still destroys the callback it
   replaces before it sets the promise; no test holds that, and no comment promises it, so a later change may move it.
-- **The order of the frames** that a cancelled callback's destructor sends changes (*D2*): measured at `ccedf4c` with a request,
+- **The order of the frames** that a cancelled callback's destructor sends changes (*D2*): measured at `874b74c` with a request,
   which went out before the unsubscribe; with the change it follows, but for #99's case in `CoinbaseStreamClient`. A destructor
   that cancelled or subscribed deadlocked there.
 - **A replaced callback that cancels its own handle** now takes out the replacing subscription's callback (*What a caller
@@ -433,7 +433,7 @@ common-ws-frame-on-the-next-connection's prototype is built on it, and its Step 
 
 ## Outcome
 
-**Step 0** (`abfc59e`). The plan is committed and pushed, with plan common-ws-frame-on-the-next-connection. The push changes
+**Step 0** (`6489959`). The plan is committed and pushed, with plan common-ws-frame-on-the-next-connection. The push changes
 documentation only and starts no CI run, so `debug-macos-arm64` was built first (it compiled nothing) and its suite run: 790 of
 790. A first run failed `test_ci_cache_key`, which read the `CMakeLists.txt` files of the three worktrees that the prototypes and
 the review were made in, under `.claude/worktrees/`; `check_cache_key.cmake` skips neither `.claude/` nor `.cache/`, which the
@@ -446,7 +446,7 @@ issues of D5 and the release. The issues of D5 are [#101](https://github.com/tom
 [#103](https://github.com/tomlin256/cryptocogs/issues/103) (`bug`, `coinbase`), none in a milestone, read back with
 `gh issue view`. Each text was audited before it was posted.
 
-**Step 1** (`d9e90f0`). Before the change the five checkpoint trees had 790, 910, 790, 793 and 792 tests, in the order of the
+**Step 1** (`315f6df`). Before the change the five checkpoint trees had 790, 910, 790, 793 and 792 tests, in the order of the
 table below. The prototype, `2a032a6`, was cherry-picked onto `main` unchanged: the staged diff had the prototype's patch id, and
 after the commit `git diff 2a032a6` of its ten files showed nothing. Each tree was then built and its whole suite run:
 
@@ -461,7 +461,7 @@ after the commit `git diff 2a032a6` of its ten files showed nothing. Each tree w
 Each suite has its count from before plus the twelve. `bench-macos-arm64` ran its 922 in one `ctest` call at `-j8`, the gate's
 120 among them, and the gate reports nothing; `test_claude_md_budget` passes with the helper's name added. The Linux trees were
 built at `-j4` after the Mac ones and never alongside them, and the sanitizer trees ran with CI's options and reported nothing.
-CI on `d9e90f0` finished green: `CMake on a single platform` (run 46972624295) and `clang-tidy` (run 46972624303).
+CI on `315f6df` finished green: `CMake on a single platform` (run 46972624295) and `clang-tidy` (run 46972624303).
 
 How the prototype was made: two agents built this plan's prototype and plan common-ws-frame-on-the-next-connection's, each in a
 worktree of its own, the second on the first, and a third, which wrote neither, reviewed both; the lead checked each finding

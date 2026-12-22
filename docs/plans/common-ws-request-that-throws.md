@@ -31,10 +31,10 @@ do throw:
 - each venue's enum converters, on a value outside the enum (`to_string(SubscribeChannel)` and its kind);
 - nlohmann's `dump()`, on a string that is not UTF-8, in any venue's request.
 
-Measured at `3a74504` with a scratch harness (Apple clang 21, arm64) that reads `pending_` directly, then with the change below
+Measured at `0243da0` with a scratch harness (Apple clang 21, arm64) that reads `pending_` directly, then with the change below
 applied to a scratch copy:
 
-| Call | What throws | Entries it leaves, at `3a74504` | With the change |
+| Call | What throws | Entries it leaves, at `0243da0` | With the change |
 |---|---|---|---|
 | `execute_async` of a probe request | `to_json()` | 1; a frame with its id runs the handler | 0; the frame reaches nothing |
 | `subscribe_async` of a probe request | `to_json()` | 1; the callback's capture is alive; an ack with its id and then a push call the callback once | 0; released; called 0 times |
@@ -140,7 +140,7 @@ is seen by what it does.
 The Kraken test moves its request into `subscribe_async`, as `docs/dev-recipes.md` says of a request with a
 `std::optional<std::string>` under GCC 15's TSan.
 
-Prototyped on scratch copies: the five fail against the code at `3a74504` and pass with the change, and the 45 tests already in
+Prototyped on scratch copies: the five fail against the code at `0243da0` and pass with the change, and the 45 tests already in
 the file pass with it.
 
 Mutants, on a scratch copy of the changed code, each test run alone under a watchdog:
@@ -164,7 +164,7 @@ Defaults stand if you approve the plan as written.
   row of the table). *Default:* closed here, by `register_and_send`'s `catch`, the comment on `IWsConnection::send` and
   `SendThatThrowsLeavesNoHandler`: six lines of code, a comment and a test. *Alternative:* #85's change alone, and an issue for the
   send.
-- **D3. Three issues found while measuring.** Each was measured with the scratch harness at `3a74504`. *Default:* Step 0 opens all
+- **D3. Three issues found while measuring.** Each was measured with the scratch harness at `0243da0`. *Default:* Step 0 opens all
   three. *Alternative:* any subset, or none.
   1. *Coinbase stream client: a subscribe whose frame cannot be written leaves its handlers installed.*
      `CoinbaseStreamClient::subscribe_raw` installs its handler under each message type, then dumps the unsubscribe and subscribe
@@ -265,14 +265,14 @@ milestone (read back with `gh issue view`) and is linked from here.
 
 ## Outcome
 
-**Step 0** (`06a2898`). The plan is committed and pushed. The push changes documentation only and starts no CI run, so
+**Step 0** (`cd06877`). The plan is committed and pushed. The push changes documentation only and starts no CI run, so
 `debug-macos-arm64` was built first (it compiled nothing) and its suite run: 749 of 749. #85 has a comment with this plan's path,
 what was measured, the change and the release. The issues of D3 are [#91](https://github.com/tomlin256/cryptocogs/issues/91)
 (`bug`, `coinbase`, no milestone), [#92](https://github.com/tomlin256/cryptocogs/issues/92) and
 [#93](https://github.com/tomlin256/cryptocogs/issues/93) (each `bug`, `common`, milestone 7), all read back with `gh issue view`.
 Each text was audited before it was posted.
 
-**Step 1** (`7a70f8e`). Before the edit the five checkpoint trees had 749, 869, 749, 752 and 751 tests, in the order of the table
+**Step 1** (`14028ae`). Before the edit the five checkpoint trees had 749, 869, 749, 752 and 751 tests, in the order of the table
 below. The five tests went in first, and `test_ws_client` was built against the code as it stood: the five failed and the other 45
 passed. With the change the 50 pass.
 

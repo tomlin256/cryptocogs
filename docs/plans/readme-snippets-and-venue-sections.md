@@ -21,7 +21,7 @@ start lines for the two venues; what becomes of the two common request templates
 
 ## Problem
 
-Measured at `d145e6c`.
+Measured at `1c9e8d7`.
 
 | Issue | It says | Today |
 |---|---|---|
@@ -33,7 +33,7 @@ The README is also false in places that no issue names: six of its C++ blocks do
 error (below). That is the milestone's goal too, so this plan takes it (D1), and holds the README's code to code that the build
 compiles, so that the next rename turns something red (D2).
 
-### What I checked (2026-11-29, `d145e6c`)
+### What I checked (2026-11-29, `1c9e8d7`)
 
 **#74.** `CMakeLists.txt:60` declares `option(CRYPTOCOGS_BUILD_BENCHMARKS "Build Kraken performance benchmarks (plan
 kraken-performance-profiling)" OFF)`. `tests/benchmarks/CMakeLists.txt` makes `kraken_benchmarks`, `binance_benchmarks`,
@@ -310,7 +310,7 @@ once they have finished, and not waited for. A finding gets its own issue. *Done
 - **The gate's count texts** are rewritten to state no count; `test_ci_clang_tidy` reads the workflow's code and not its comments, so
   the comment's rewrite cannot break it, and its message is text only.
 - **This plan names no plan path that does not exist**, because `test_plan_docs` reads every file for `docs/plans/<x>`.
-- **Hash and date assumptions:** every figure is at `d145e6c`, 2026-11-29, Apple clang 21 and LLVM 23; each is measured again in its
+- **Hash and date assumptions:** every figure is at `1c9e8d7`, 2026-11-29, Apple clang 21 and LLVM 23; each is measured again in its
   step, and the *Outcome* records the new figure.
 
 ## Outcome
@@ -319,7 +319,7 @@ Each step adds its record here when it is done.
 
 ### Step 0
 
-`f97ca37` `docs(plan): readme-snippets-and-venue-sections approved as written`: pushed, no CI run (documentation only). Issues
+`c8520d6` `docs(plan): readme-snippets-and-venue-sections approved as written`: pushed, no CI run (documentation only). Issues
 opened: [#75](https://github.com/tomlin256/cryptocogs/issues/75) *README: six C++ blocks do not compile, and four statements and a
 command line do not hold* (`documentation`, milestone *Docs and headers are accurate*), and
 [#76](https://github.com/tomlin256/cryptocogs/issues/76) *common/rest.hpp: no adapter derives from TypedPublicRequest or
@@ -332,7 +332,7 @@ deriving instead: every request would have two polymorphic bases, a layout chang
 
 ### Step 1 — #74 and #73
 
-*Start from green.* `debug-macos-arm64` (Apple clang 21.0.0, gate off) at `3c75379`: up to date (0 objects built), no warning;
+*Start from green.* `debug-macos-arm64` (Apple clang 21.0.0, gate off) at `072a5d3`: up to date (0 objects built), no warning;
 **600 of 600** (7.4 s with `-j8`).
 
 *The change.*
@@ -357,7 +357,7 @@ hit was not ours to change: `ws.hpp` calls `WsResponse<T>` a "uniform response e
 plan's audit.
 
 *Checkpoint.* `debug-macos-arm64`: 50 objects rebuilt (every unit that includes `rest.hpp` or the two auth headers), no warning;
-**600 of 600** (7.1 s with `-j8`). Committed as `17a2168` and pushed; the two CI runs it started (`cmake-single-platform.yml`,
+**600 of 600** (7.1 s with `-j8`). Committed as `ed3567a` and pushed; the two CI runs it started (`cmake-single-platform.yml`,
 46254339396, and `clang-tidy.yml`, 46254339427) finished `success`. #73 and #74 are closed with their comments.
 
 *What differed from the plan.*
@@ -370,7 +370,7 @@ plan's audit.
 
 ### Step 2 — The README's code, compiled (D1, D2)
 
-*Start from green.* `debug-macos-arm64` with the gate on (LLVM 23.1.4) at `17a2168`: up to date, no warning; **688 of 688** (23.0 s
+*Start from green.* `debug-macos-arm64` with the gate on (LLVM 23.1.4) at `ed3567a`: up to date, no warning; **688 of 688** (23.0 s
 with `-j8`).
 
 *The gap, shown.*
@@ -466,11 +466,11 @@ with `-j8`).
 - GCC 15.2's tsan build refused two blocks for a false positive that Apple clang and GCC 13 do not report; they move their request
   now, and `docs/dev-recipes.md` says so beside the four tests that do the same.
 
-Committed as `025036a` and pushed; #75 is closed with its comment.
+Committed as `0278efe` and pushed; #75 is closed with its comment.
 
 ### Step 3 — #71: the Coinbase and Crypto.com sections (D3)
 
-*Start from green.* Not measured again: `025036a` is the Step 2 checkpoint (707 of 707 on the Mac and in `ubuntu-dev`, the GCC 15.2
+*Start from green.* Not measured again: `0278efe` is the Step 2 checkpoint (707 of 707 on the Mac and in `ubuntu-dev`, the GCC 15.2
 trees built), and the working tree held only this step's files.
 
 *Measured first.* The command line of each of the 23 subcommands of the four new examples was run once against its venue
@@ -547,11 +547,11 @@ callback were compiled and not called. The scratch trees are deleted.
   configured against 3.6.2 before that and keep it. Both build with no warning.
 - The Crypto.com WebSocket block moves its request into `subscribe`, as Step 2's two Kraken blocks had to for GCC 15.2.
 
-Committed as `392ce4c` and pushed; #71 is closed with its comment. The Mac tree's gate is off again (602 tests listed).
+Committed as `cf56ebf` and pushed; #71 is closed with its comment. The Mac tree's gate is off again (602 tests listed).
 
 ### Step 5 — the Mac sanitizers (run before the record is pushed)
 
-`asan-macos-arm64` and `tsan-macos-arm64` at `392ce4c`, configured and built (78 objects each, no warning) and run in full with the options
+`asan-macos-arm64` and `tsan-macos-arm64` at `cf56ebf`, configured and built (78 objects each, no warning) and run in full with the options
 of `CLAUDE.md`, `-j4`: asan **605 of 605** (8.9 s) and tsan **604 of 604** (24.4 s), with no sanitizer report in either log. The plan puts
 this step after the push; the record of Step 4 was not yet written, and the code is the code that is pushed.
 
@@ -561,10 +561,10 @@ this step after the push; the record of Step 4 was not yet written, and the code
 
 | Step | Commit |
 |---|---|
-| 0 | `f97ca37` `docs(plan): readme-snippets-and-venue-sections approved as written` and `3c75379`, which links #75 and #76: documentation only, no CI run |
-| 1 | `17a2168` `docs: the benchmark option and the REST comments say what the four adapters do (plan readme-snippets-and-venue-sections, step 1)`: CI `success` (46254339396, 46254339427); #73 and #74 closed |
-| 2 | `025036a` `docs: the README's C++ is a copy of code that the build compiles (plan readme-snippets-and-venue-sections, step 2)`: CI `success` (46258549312, 46258549313); #75 closed |
-| 3 | `392ce4c` `docs: the README has sections for Coinbase and Crypto.com (plan readme-snippets-and-venue-sections, step 3)`: CI: `cmake-single-platform.yml` `success` (46260451900); `clang-tidy.yml` (46260451855) still running when this record was written; #71 closed |
+| 0 | `c8520d6` `docs(plan): readme-snippets-and-venue-sections approved as written` and `072a5d3`, which links #75 and #76: documentation only, no CI run |
+| 1 | `ed3567a` `docs: the benchmark option and the REST comments say what the four adapters do (plan readme-snippets-and-venue-sections, step 1)`: CI `success` (46254339396, 46254339427); #73 and #74 closed |
+| 2 | `0278efe` `docs: the README's C++ is a copy of code that the build compiles (plan readme-snippets-and-venue-sections, step 2)`: CI `success` (46258549312, 46258549313); #75 closed |
+| 3 | `cf56ebf` `docs: the README has sections for Coinbase and Crypto.com (plan readme-snippets-and-venue-sections, step 3)`: CI: `cmake-single-platform.yml` `success` (46260451900); `clang-tidy.yml` (46260451855) still running when this record was written; #71 closed |
 | 4, 5 | the commit that holds this record: documentation only, so no CI run starts |
 
 *The issues.* #71, #73, #74 and #75 are closed, each with a comment that says what changed and how it was measured. #76 (the two
@@ -600,9 +600,9 @@ among them; `ubuntu-dev`, `debug-linux-arm64` with the gate on, **713 of 713**, 
 code is the code of Step 3's checkpoint, which GCC 15.2 built in all three configurations.
 
 *The release.*
-- `4ce070b` `chore: bump version to 2.2.1`: the `project()` line of `CMakeLists.txt` and the `GIT_TAG` example in the README.
-- The annotated tag `v2.2.1` on `4ce070b`, its message beginning `v2.2.1 - the README's C++ compiles, and it covers all four
-  exchanges`; `gh api …/git/ref/tags/v2.2.1` names a tag object whose object is `4ce070b`.
+- `e25fcb6` `chore: bump version to 2.2.1`: the `project()` line of `CMakeLists.txt` and the `GIT_TAG` example in the README.
+- The annotated tag `v2.2.1` on `e25fcb6`, its message beginning `v2.2.1 - the README's C++ compiles, and it covers all four
+  exchanges`; `gh api …/git/ref/tags/v2.2.1` names a tag object whose object is `e25fcb6`.
 - The GitHub Release *The README's C++ compiles, and it covers all four exchanges*, made with `--verify-tag --latest`: `gh release list`
   shows it Latest, not a draft, and its notes read back equal to the text sent. The tag message and the notes passed
   `check_public_leaks.py --tree` (exit 0) before they were pushed and posted.

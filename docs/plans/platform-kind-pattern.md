@@ -23,7 +23,7 @@ moves to flywheel-dag's way in both (the first bullet of the self-review says ho
    flywheel-dag's maps only the exact `Darwin`, so those two give `darwin-arm64`. CMake always names the host `Darwin`, so no real
    host is affected.
 
-### What I checked (2026-11-07; this checkout at `830ae38`, flywheel-dag at `6bf1442`; both read-only)
+### What I checked (2026-11-07; this checkout at `1e0f375`, flywheel-dag at `6bf1442`; both read-only)
 
 A throwaway harness in the scratchpad (not in the repo) includes both modules and gives both the same rows: three hosts
 (`linux-arm64`, `linux-x86_64`, `macos-arm64`) × three remembered platforms (none, `linux-arm64`, `macos-arm64`) × five values of
@@ -162,8 +162,8 @@ Steps 0 to 2 are done (2026-11-07). Counts below are measured.
 
 | Step | Commit | What |
 |---|---|---|
-| 0 | `5adedea` | this plan, approved as written |
-| 1 | `eef75ef` | the kind pattern, the `Darwin` spelling, the comments, 16 rows; `See #64` and no closing keyword |
+| 0 | `c3ae7b5` | this plan, approved as written |
+| 1 | `7244f25` | the kind pattern, the `Darwin` spelling, the comments, 16 rows; `See #64` and no closing keyword |
 | 2 | the commit that adds this section | the status line and this *Outcome*; #64 closed by hand after the push |
 
 ### Red, then green
@@ -194,7 +194,7 @@ before each edit; the module restored from a saved copy between rows; the copy d
 
 ### The two modules, measured again
 
-The harness of the *Problem*, over this checkout at `eef75ef` and flywheel-dag at `6bf1442` (unchanged since the first run):
+The harness of the *Problem*, over this checkout at `7244f25` and flywheel-dag at `6bf1442` (unchanged since the first run):
 
 | Group | Rows | Differ before | Differ after |
 |---|---|---|---|
@@ -207,8 +207,8 @@ The harness of the *Problem*, over this checkout at `eef75ef` and flywheel-dag a
 | Tree | Result |
 |---|---|
 | `debug-macos-arm64`, after Step 1 | 588 of 588, 7.14 s of tests; nothing rebuilt (a CMake-script change); no warning from our code (two CMake deprecation notices from fetched dependencies, as before) |
-| CI `CMake on a single platform` (`release-linux-x86_64`, GCC 15.2), `eef75ef`, run 42409586779 | 588 of 588, 20.22 s of tests, the job took 50 s; `test_platform_name`, `test_tree_name` and `test_presets` pass on Linux |
-| CI `clang-tidy`, `eef75ef`, run 42409586785 | 95 of 95, 140.4 s of tests, the job took 3 min 26 s |
+| CI `CMake on a single platform` (`release-linux-x86_64`, GCC 15.2), `7244f25`, run 42409586779 | 588 of 588, 20.22 s of tests, the job took 50 s; `test_platform_name`, `test_tree_name` and `test_presets` pass on Linux |
+| CI `clang-tidy`, `7244f25`, run 42409586785 | 95 of 95, 140.4 s of tests, the job took 3 min 26 s |
 
 ### Opened outside this plan
 

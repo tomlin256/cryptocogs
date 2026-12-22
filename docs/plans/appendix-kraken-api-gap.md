@@ -1,7 +1,7 @@
 # Appendix: the Kraken API as documented, against the typed API
 
 The measurement behind [plan kraken-api-as-documented](kraken-api-as-documented.md). Each row names a typed request, response or
-message of `exchange::kraken` and what Kraken documents for it that the type cannot send or does not read, at `1696513` (v2.2.1).
+message of `exchange::kraken` and what Kraken documents for it that the type cannot send or does not read, at `3e52f96` (v2.2.1).
 A step of the plan is done when the rows it names read "—", or name only what the plan's decisions leave out.
 
 ## Sources

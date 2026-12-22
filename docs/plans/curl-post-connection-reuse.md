@@ -36,7 +36,7 @@ Two things were not known when #59 was written:
   8.7), so a server that keeps to the protocol does not act twice, but "sent at most once" then rests on the server's word and not on
   the transport. This is [#68](https://github.com/tomlin256/cryptocogs/issues/68).
 
-## What I checked (2026-11-22, `fc66fd5`)
+## What I checked (2026-11-22, `edb55bf`)
 
 Scratch programs, not in the repo. macOS arm64 (Apple clang 21.0.0, libcurl 8.7.1, SecureTransport, nghttp2 1.69.0) and Linux aarch64
 in `ubuntu-dev` (GCC 13.3, libcurl 8.5.0, OpenSSL 3.0.13, nghttp2 1.59.0; the libcurl that plan curl-post-sent-once recorded for CI's
@@ -351,16 +351,16 @@ their defaults. D4 stood at no release; Rob then asked for it, and `v2.2.0` was 
 
 | Step | Commit | What |
 |---|---|---|
-| 0 | `12204ed` | The plan, approved. [#68](https://github.com/tomlin256/cryptocogs/issues/68) (`bug`) and [#69](https://github.com/tomlin256/cryptocogs/issues/69) (`enhancement`) opened, with no milestone (the repo has none); a comment on #59 with the plan's path |
-| 1 | `e519531` | `perform` sets the pre-request callback on every request that is not a GET, and no `FRESH_CONNECT`; the libcurl floor in three places; `test_curl_floor` and its fixtures; the tests |
-| 2 | `0716dfd` | `README.md`, `CLAUDE.md`, the status line of plan curl-post-sent-once, this *Outcome*; #59 and #68 closed by hand after the push |
-| 3 | `c9cb167`, then `c906e7d` | the record of the sanitizer runs on the Mac; then the push's two CI runs |
-| 4 | `08eff00` | `chore: bump version to 2.2.0`; the annotated tag `v2.2.0` on it and the GitHub release (Latest) |
+| 0 | `3338a8d` | The plan, approved. [#68](https://github.com/tomlin256/cryptocogs/issues/68) (`bug`) and [#69](https://github.com/tomlin256/cryptocogs/issues/69) (`enhancement`) opened, with no milestone (the repo has none); a comment on #59 with the plan's path |
+| 1 | `f70525c` | `perform` sets the pre-request callback on every request that is not a GET, and no `FRESH_CONNECT`; the libcurl floor in three places; `test_curl_floor` and its fixtures; the tests |
+| 2 | `28accd6` | `README.md`, `CLAUDE.md`, the status line of plan curl-post-sent-once, this *Outcome*; #59 and #68 closed by hand after the push |
+| 3 | `98d4357`, then `4501e50` | the record of the sanitizer runs on the Mac; then the push's two CI runs |
+| 4 | `d1435c0` | `chore: bump version to 2.2.0`; the annotated tag `v2.2.0` on it and the GitHub release (Latest) |
 | 4 | the commit that adds *Step 4* below | the record of the release |
 
 ### Step 1
 
-**Start from green** (`12204ed`, `debug-macos-arm64`, the gate on): 678 of 678, no warning.
+**Start from green** (`3338a8d`, `debug-macos-arm64`, the gate on): 678 of 678, no warning.
 
 **Red first**, the new tests over `HEAD`'s `http_client.cpp`, each alone under a 10 s alarm, the same on the Mac and in `ubuntu-dev`:
 
@@ -400,7 +400,7 @@ watchdog. Tests 7 and 8 are the two `CurlHttpClientOptions` tests (see *What dif
 Rows (a) to (h) are as Step 1 predicted. The first run showed (h) with test 5 red, which is (g)'s row: the archive had not been
 rebuilt (Apple's make compares times in whole seconds), so the binary still held the change before it. The harness now deletes the
 archive as well and reads the build log for the compile, the archive and the link. Every row above is from a run where all three
-happened, made again on the sources of `e519531`.
+happened, made again on the sources of `f70525c`.
 
 **Repeated:** the six tests and the two new ones, 200 times each (`ctest --repeat until-fail:200`): 1600 of 1600 on the Mac (15.9 s)
 and 1600 of 1600 in `ubuntu-dev` (6.0 s).
@@ -457,7 +457,7 @@ Each configure names the floor: `Found CURL … (found suitable version "8.18.0"
 
 ### Step 3
 
-After the push of `e519531` and `0716dfd`, on the Mac (Apple clang 21.0.0, libcurl 8.7.1), with the options in `CLAUDE.md`:
+After the push of `f70525c` and `28accd6`, on the Mac (Apple clang 21.0.0, libcurl 8.7.1), with the options in `CLAUDE.md`:
 
 | Tree | Result |
 |---|---|
@@ -466,7 +466,7 @@ After the push of `e519531` and `0716dfd`, on the Mac (Apple clang 21.0.0, libcu
 
 The clang-tidy gate is off again in `build/debug-macos-arm64`, as it was found (595 tests).
 
-The push started two CI runs on `0716dfd`. Neither was waited for; both were read on 2026-11-23, after they had finished. Each found
+The push started two CI runs on `28accd6`. Neither was waited for; both were read on 2026-11-23, after they had finished. Each found
 libcurl 8.18.0 against the floor of 7.80.0:
 
 | Run | Result |
@@ -474,10 +474,10 @@ libcurl 8.18.0 against the floor of 7.80.0:
 | `CMake on a single platform` (45069355290): `release-linux-x86_64`, GCC 15.2.0 | success; no warning in the log; **595 of 595** |
 | `clang-tidy` (45069355279): `debug-linux-x86_64`, clang-tidy 23.1.6 | success; **95 of 95** `clang_tidy_` tests, no finding |
 
-The push of this section's first record (`c9cb167`) changed `docs/` only and started no run.
+The push of this section's first record (`98d4357`) changed `docs/` only and started no run.
 
-**The nightly `Sanitizers` run,** read on 2026-11-23, after the release. The one before it, of 2026-11-22, ran on `fc66fd5`, before
-Step 1's commit; this is the first on these commits: run 45185813427, started by the schedule, on `8f28558`. It finished green. `tsan`
+**The nightly `Sanitizers` run,** read on 2026-11-23, after the release. The one before it, of 2026-11-22, ran on `edb55bf`, before
+Step 1's commit; this is the first on these commits: run 45185813427, started by the schedule, on `df237f9`. It finished green. `tsan`
 **597 of 597** and `asan` **598 of 598**, libcurl 8.18.0 against the floor of 7.80.0, and no sanitizer report in either log. It ran
 before [plan curl-prereq-refusal-test](curl-prereq-refusal-test.md), so it holds none of that plan's tests.
 
@@ -532,8 +532,8 @@ config that asks for `find_dependency(CURL 7.80.0)`. A consumer's `find_package(
 and is refused for 1, 3, 2.3 and 2.2.1 ("The version found is not compatible with the version requested"). The consumer that asks
 for 2 links `cryptocogs::exchange_http`, builds with no warning and runs.
 
-**The release.** `08eff00`, `chore: bump version to 2.2.0`: the `project()` line and the `GIT_TAG` of the README's example. The
-annotated tag `v2.2.0` is on it (the remote's `refs/tags/v2.2.0` is a tag object whose commit is `08eff00`), and the GitHub release
+**The release.** `d1435c0`, `chore: bump version to 2.2.0`: the `project()` line and the `GIT_TAG` of the README's example. The
+annotated tag `v2.2.0` is on it (the remote's `refs/tags/v2.2.0` is a tag object whose commit is `d1435c0`), and the GitHub release
 is [v2.2.0](https://github.com/tomlin256/cryptocogs/releases/tag/v2.2.0), Latest. The commit message, the tag message and the notes
 passed the audit of public text before they went out.
 
@@ -541,7 +541,7 @@ passed the audit of public text before they went out.
 says a refused request was not processed, so a server that keeps to the protocol did not act twice on a POST that v2.1.0 wrote
 again; and *Also in this tag*.
 
-**CI of the bump commit** (`08eff00`). Neither run was waited for before the tag; both were read once they had finished, and this
+**CI of the bump commit** (`d1435c0`). Neither run was waited for before the tag; both were read once they had finished, and this
 record was pushed after them. Each found libcurl 8.18.0 against the floor of 7.80.0:
 
 | Run | Result |

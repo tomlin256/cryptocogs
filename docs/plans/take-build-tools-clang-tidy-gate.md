@@ -61,8 +61,8 @@ untagged, as build-tools' step 6 rehearses it; only `test_copy` refuses that cop
 
 ## Outcome
 
-As planned, in `34aaf58`, with the call made where the tests are on and two cases added to the wiring test. The copy is
-build-tools v1.0.0, commit `380be2b`.
+As planned, in `cd63c5a`, with the call made where the tests are on and two cases added to the wiring test. The copy is
+build-tools v1.0.0, commit `d36663f`.
 
 - **Mac** (CMake 4.5.1, Apple clang 21): release 817 of 817, debug 817 of 817, asan 820 of 820, tsan 819 of 819, and
   the benchmark tree (`build/bench-macos-arm64`: Debug, with the benchmarks and the clang-tidy gate on) 937 of 937.

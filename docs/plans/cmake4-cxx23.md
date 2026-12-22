@@ -33,7 +33,7 @@ C++23 feature.
 
 ### What I measured (2026-11-04)
 
-Scratch copies of `4f08adb` under `build/probe/` (ignored by git; no tracked file was touched), configured through the host
+Scratch copies of `e3d8f58` under `build/probe/` (ignored by git; no tracked file was touched), configured through the host
 preset, with the dependencies' sources taken from the old tree so nothing was cloned. Release, `--parallel 8`.
 
 | Compiler, CMake | Result |
@@ -54,7 +54,7 @@ preset, with the dependencies' sources taken from the old tree so nothing was cl
   from 'char8_t' to 'char32_t' [-Wcharacter-conversion]` when compiled as C++20 or later on Apple Clang 21. v1.18.0
   (2026-08-10, CMake 3.16) does not, and needs only C++17, so it can land before the standard moves. flywheel-dag#56 found
   the same line.
-- **A floor of 4.0 changes nothing that CMake generates.** The same CMake (4.4.5) configured `4f08adb` as it is
+- **A floor of 4.0 changes nothing that CMake generates.** The same CMake (4.4.5) configured `e3d8f58` as it is
   (`3.15...4.2`) and with only a plain `4.0` minimum: 673 generated files each, identical once the tree roots are
   normalized. The two that differ are CMake's own compiler-ABI probe executables, not project output. So the policies of
   CMake 4.1 and 4.2, which the range sets NEW today, change nothing that CMake generates here.
@@ -231,7 +231,7 @@ whole seconds):
 | M6 a script added later, in a directory of its own, with a stale minimum | T1, naming it |
 
 **Done when:** T1 is red then green; ctest passes in full on both systems (500 of 500) with no new warning; the files
-CMake generates differ from `4f08adb`'s for the same CMake only by T1's entry in `tests/CTestTestfile.cmake` (the
+CMake generates differ from `e3d8f58`'s for the same CMake only by T1's entry in `tests/CTestTestfile.cmake` (the
 comparison of the probe, repeated); M1 to M6 fail as stated; CI is green.
 
 Commit: `build: require CMake 4 (step 3/10)`.
@@ -417,7 +417,7 @@ Commit: `docs(plan): results for 029 — CMake 4 and C++23 (step 10/10)`.
 
 ## Self-review — risks and assumptions
 
-- **The probes flipped `4f08adb` by hand, not the commits this plan produces.** Steps 3, 5 and 6 repeat them on the real
+- **The probes flipped `e3d8f58` by hand, not the commits this plan produces.** Steps 3, 5 and 6 repeat them on the real
   commits and Step 8 on the tip. The probe of GCC 15.2 used apt's CMake 4.2.3 in a throwaway aarch64 container, not the
   runner's x86_64; CI is the arbiter, which is why Steps 2, 5 and 6 are pushed on their own.
 - **The container half is unmeasured at C++23.** GCC 13.3 is the oldest compiler anyone is likely to use here, and the one
@@ -448,7 +448,7 @@ Commit: `docs(plan): results for 029 — CMake 4 and C++23 (step 10/10)`.
 
 ## Outcome
 
-**Released as v1.0.0** (annotated tag on `6d28ad5`, 2026-11-04), CI green on it: CMake 4.4.5, GCC 15.2.0, 503 of 503. The
+**Released as v1.0.0** (annotated tag on `8bda94d`, 2026-11-04), CI green on it: CMake 4.4.5, GCC 15.2.0, 503 of 503. The
 `include/` diff since v0.6.0 is the guard header and two lines in each of seven headers; `src/CMakeLists.txt` has the six
 `cxx_std_23` lines and a comment; googletest moved to v1.18.0 for the tests. #32 is closed.
 
@@ -496,7 +496,7 @@ passed the same counts with the two of #26, up to Step 7; CI (ubuntu-26.04, GCC 
   started and stopped at Rob's instruction ("skip the performance testing … we can test more
   after it's pushed"); the two trees built, and no number was taken. All three follow the push.
 - Step 8 made a commit after all: the README sentence about an installed package, and the `v1.0.0` and `find_package(… 1)`
-  snippets (`62dd391`), pushed with the release.
+  snippets (`26ec81c`), pushed with the release.
 - T3, T4 and the mutant numbers were amended as above.
 
 **An incident, mine.** While Step 8 ran, my scratch copies filled the host's disk: I copied the checkout with
@@ -523,13 +523,13 @@ not force-restart Docker, and on Rob's instruction ("Docker is dead so skip any 
 | Step | Status | Notes |
 |---|---|---|
 | 0 — Approval | Done (2026-11-04) | Approved as written: D1 to D9 stood. |
-| 1 — Start from green | Done | At `3ab1e32`: Mac 499 of 499 (configure 26 s, build 18 s, ctest 6 s), the eight warnings of #24 and #26; container `release-linux-arm64` and `debug-linux-arm64` (GCC 13.3.0) and a hand-made `clang-linux-arm64` (Clang 18.1.3) 499 of 499, the two of #26. |
-| 2 — CI shows its tools | Done | `a26c0e3`; run 41838340297 green: CMake 4.4.5, GCC 15.2.0, 499 of 499. |
-| 3 — Require CMake 4 | Done | `cac0080`; T1 red then green, M1 to M6 as stated; 500 of 500 on the Mac and in the container; CI run 41839716936 green. |
-| 4 — googletest v1.18.0 | Done | `1e3d0e2`; 500 of 500, the Mac's eight warnings and no ninth; CI run 41842073731 green. |
-| 5 — Require C++23 | Done | `3931104`; T3 red then green (design amended), M7 to M9b as stated; 501 of 501 on the Mac and in the container; CI run 41844066017 green on GCC 15.2 (x86_64). |
-| 6 — Refuse to compile below C++23 | Done | `d371ae4`; T4 red (32 headers at both standards) then green, M10 to M13 as stated, M11 stops GCC 13.3's `-std=gnu++23` build at the `#error`; 502 of 502; CI run 41845554569 green. |
-| 7 — Hold what `find_package` accepts | Done | `a0b8b8a`; green at 0.6.0, seen red against M14 to M17; 503 of 503; CI run 41847319160 green. |
-| 8 — Verify, on the tip | Partly done | CMake 4.0.7, 3.31.12 and 3.20.6 as above; README commit `62dd391`. Not run: the container sanitizers and tip, and the benchmarks (Docker down; speed skipped on request). |
-| 9 — Release v1.0.0 | Done | `6d28ad5`, tag `v1.0.0`, pushed; the installed `cryptocogsConfigVersion.cmake` says 1.0.0; CI run 41849773159 green; #32 closed. |
+| 1 — Start from green | Done | At `2cab463`: Mac 499 of 499 (configure 26 s, build 18 s, ctest 6 s), the eight warnings of #24 and #26; container `release-linux-arm64` and `debug-linux-arm64` (GCC 13.3.0) and a hand-made `clang-linux-arm64` (Clang 18.1.3) 499 of 499, the two of #26. |
+| 2 — CI shows its tools | Done | `ae67ef5`; run 41838340297 green: CMake 4.4.5, GCC 15.2.0, 499 of 499. |
+| 3 — Require CMake 4 | Done | `cf9f09a`; T1 red then green, M1 to M6 as stated; 500 of 500 on the Mac and in the container; CI run 41839716936 green. |
+| 4 — googletest v1.18.0 | Done | `3ab3d68`; 500 of 500, the Mac's eight warnings and no ninth; CI run 41842073731 green. |
+| 5 — Require C++23 | Done | `7bd0f3e`; T3 red then green (design amended), M7 to M9b as stated; 501 of 501 on the Mac and in the container; CI run 41844066017 green on GCC 15.2 (x86_64). |
+| 6 — Refuse to compile below C++23 | Done | `a631e52`; T4 red (32 headers at both standards) then green, M10 to M13 as stated, M11 stops GCC 13.3's `-std=gnu++23` build at the `#error`; 502 of 502; CI run 41845554569 green. |
+| 7 — Hold what `find_package` accepts | Done | `1a30135`; green at 0.6.0, seen red against M14 to M17; 503 of 503; CI run 41847319160 green. |
+| 8 — Verify, on the tip | Partly done | CMake 4.0.7, 3.31.12 and 3.20.6 as above; README commit `26ec81c`. Not run: the container sanitizers and tip, and the benchmarks (Docker down; speed skipped on request). |
+| 9 — Release v1.0.0 | Done | `8bda94d`, tag `v1.0.0`, pushed; the installed `cryptocogsConfigVersion.cmake` says 1.0.0; CI run 41849773159 green; #32 closed. |
 | 10 — Close the plan | Done | This commit. |

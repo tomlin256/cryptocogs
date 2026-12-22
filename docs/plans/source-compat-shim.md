@@ -1,6 +1,6 @@
 # Source-compatibility shim for legacy `src/kraken_{ws,rest}_client.cpp` paths
 
-**Status:** Done — `0f047b5`
+**Status:** Done — `639cc47`
 
 ## Goal
 

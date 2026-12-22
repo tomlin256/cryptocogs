@@ -12,7 +12,7 @@ edits the same workflow file, in other hunks.
 ## Problem
 
 The workflow runs on every push and pull request to `main`, whatever changed. The issue's example, run `41875368976`, is the
-push of commit `1e4028c`, which added `docs/plans/ci-cache.md` and nothing else. It had used 467 s of runner time
+push of commit `e277af6`, which added `docs/plans/ci-cache.md` and nothing else. It had used 467 s of runner time
 (apt 156 s, configure 31 s, build 272 s) when it was cancelled, to build and test a project that the commit could not have
 changed.
 
@@ -155,12 +155,12 @@ reads it), and a `!docs/keep.md` entry was refused. My first attempt at four of 
 one-liner whose quoting broke on `*` and `!`, so those copies were unchanged and the check passed them; the table is from the
 second attempt, with an `awk` helper, and each of its cases was checked to have changed the file.
 
-**The pushes.** Push `8860993` changed the workflow and the tests, so it was not ignored: run 41883029251 was created 148 s
+**The pushes.** Push `ab05ec5` changed the workflow and the tests, so it was not ignored: run 41883029251 was created 148 s
 after the commit (committed 17:59:54Z, created 18:02:22Z) and was green, with ctest at 505 of 505 in CI, the two new checks
-included. Push `c334d88`, plan ci-cache's results, changed only `CLAUDE.md` and a plan, and **started no run**:
-`gh api …/actions/runs?head_sha=c334d88…` found none for 300 s after the push, and the newest run overall stayed run
-41883029251 of `8860993`. A window of 300 s is about twice the worst creation lag measured that afternoon, which was 148 s
-(105 s for `8b629bd`, and 4 s for `b3af7d9` before the lag began), because Actions was still catching up after its incident.
+included. Push `614895f`, plan ci-cache's results, changed only `CLAUDE.md` and a plan, and **started no run**:
+`gh api …/actions/runs?head_sha=614895f…` found none for 300 s after the push, and the newest run overall stayed run
+41883029251 of `ab05ec5`. A window of 300 s is about twice the worst creation lag measured that afternoon, which was 148 s
+(105 s for `7abcc4f`, and 4 s for `a302c4f` before the lag began), because Actions was still catching up after its incident.
 So it was asked again at 18:11:36Z, 6 min 23 s after the push: the query's `total_count` was still 0. That is the
 Done-when, in both directions.
 

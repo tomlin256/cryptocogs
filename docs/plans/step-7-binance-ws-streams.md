@@ -1,6 +1,6 @@
 # Step 7: Binance WebSocket market streams
 
-**Status**: Done — implemented in commits `7d461fc` (7.1), `5409a69` (7.2), `da8eda5` (7.3), `b833587` (7.4), `195d482` (7.5); suite 255 → 277 green; example live-verified against `stream.binance.com`
+**Status**: Done — implemented in commits `722c5d5` (7.1), `e135703` (7.2), `77bc523` (7.3), `e262b99` (7.4), `9df3ba7` (7.5); suite 255 → 277 green; example live-verified against `stream.binance.com`
 **Parent**: [Plan multi-exchange-abstraction, Step 7](multi-exchange-abstraction.md#step-7--binance-websocket-market-streams)
 **Branch**: `feature/multi-exchange-abstraction`
 **Message formats**: [appendix-binance-message-formats.md §3 + §5](appendix-binance-message-formats.md)

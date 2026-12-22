@@ -372,12 +372,12 @@ six `-Wunused-result` in `tests/unit/test_ws_client.cpp` ([#24](https://github.c
 deprecation warnings, from backward-cpp and CLI11 ([#26](https://github.com/tomlin256/cryptocogs/issues/26)). Every checkpoint below
 means "no warning beyond these".
 
-**Step 1** (`7e3af8d`). `test_sanitize_flags` was red (`include could not find requested file`) and green once the module existed.
+**Step 1** (`c003a5d`). `test_sanitize_flags` was red (`include could not find requested file`) and green once the module existed.
 Six hand-made changes to the module, in a scratch copy, each failed it for the right reason: `-fno-sanitize-recover=undefined`
 dropped (the asan options differ), `thread` accepted, the modes missing from the message, the error turned into a warning (`address`
 accepted), tsan's options reordered (the order counts), and `off` accepted. ctest 506 of 506; CI run 41891917990 green.
 
-**Step 2** (`463f59e`). `test_sanitize_option` was red (the cache lacked `CRYPTOCOGS_SANITIZE:STRING=OFF`, and there was no status
+**Step 2** (`9e2354b`). `test_sanitize_option` was red (the cache lacked `CRYPTOCOGS_SANITIZE:STRING=OFF`, and there was no status
 line) and green after the block. Five hand-made changes to the working tree, in a scratch copy:
 
 | Change | Result |
@@ -391,7 +391,7 @@ line) and green after the block. Five hand-made changes to the working tree, in 
 My first version counted missing options and not units, and said "87 of 29 units"; it counts units now. ctest 507 of 507; CI run
 41892709701 green.
 
-**Step 3** (`9836143`). The hand-made trees `build/asan-macos-arm64` and `build/tsan-macos-arm64`, canaries built only: asan 5 of 5,
+**Step 3** (`c872692`). The hand-made trees `build/asan-macos-arm64` and `build/tsan-macos-arm64`, canaries built only: asan 5 of 5,
 tsan 4 of 4. The coverage test scanned 127 compile units and 42 executable link lines in the asan tree and 126 and 41 in the tsan
 tree, in 0.07 s. The canaries stop with `AddressSanitizer: heap-use-after-free`, `runtime error: signed integer overflow` and
 `ThreadSanitizer: data race`. Five hand-made changes in a scratch copy, each configured and built for real from the fetched sources:
@@ -409,14 +409,14 @@ while 29 library units are uninstrumented, and only the compile-side half sees i
 above the block"; `src` needs the dependency targets that the block precedes, so it is the block that moves. ctest 507 of 507, and
 `ctest -N` lists no canary; CI run 41893861242 green.
 
-**Step 4** (`1a4cef5`). `test_platform_name` and `test_tree_name` were red ("accepted", and "the configure succeeded, want it
+**Step 4** (`7622d87`). `test_platform_name` and `test_tree_name` were red ("accepted", and "the configure succeeded, want it
 refused") and green after rule 2. The refusal reads: *cryptocogs: the build directory "asan-macos-arm64" is named for the asan
 sanitizer, but CRYPTOCOGS_SANITIZE is OFF. A sanitizer tree is configured for the mode in its name: use -DCRYPTOCOGS_SANITIZE=asan
 (cmake --preset asan-macos-arm64), or name the tree for what it is.* The hand-made trees of Step 3 still reconfigure. Three changes in
 a scratch copy each failed both tests: rule 2 disabled, the kind matched without its dash (so `asanx-` was refused), and the message
 hiding the value. ctest 507 of 507; CI run 41894693656 green.
 
-**Step 5** (`8b1231d`). `test_presets` was red (no kind preset `asan` or `tsan`, no visible preset) and green after the JSON;
+**Step 5** (`e72f06b`). `test_presets` was red (no kind preset `asan` or `tsan`, no visible preset) and green after the JSON;
 `cmake --list-presets` on the Mac shows `release`, `debug`, `asan` and `tsan`. Six changes to the file each failed it naming the rule:
 `tsan` setting `asan` (R4), `asan` setting `Release` (R4), `release` setting a mode (R4), `asan-linux-arm64` inheriting `tsan` (R5), a
 missing build preset (R6), and a test preset with `noTestsAction` `ignore` (R6). `cmake --preset`, `cmake --build --preset` and
@@ -424,7 +424,7 @@ missing build preset (R6), and a test preset with `noTestsAction` `ignore` (R6).
 word (zsh does not split `$tg`), so the asan build step "failed" with `No rule to make target`; with the targets spelled out it exited
 0. ctest 507 of 507; CI run 41895254455 green.
 
-**Step 6** (`fb28ce4`, `153f8cc`). The first dispatch of both modes, run 41895626568, with nothing cached:
+**Step 6** (`8fb6a1f`, `feed20e`). The first dispatch of both modes, run 41895626568, with nothing cached:
 
 | Job | Result | Time |
 |---|---|---|
@@ -439,9 +439,9 @@ exercised the explicit-asan path under the new ceiling and was green, 510 of 510
 varies, #41), configure 32 s, build 6 min 33 s, test 31 s. So the ceiling is 2.3 times the slowest run seen. **Not yet seen:** the
 first scheduled run.
 
-**Step 7** (`57e103d`, then the CI paragraph in the commit that records this Outcome). `CLAUDE.md` counts eleven `cmake -P` checks and
+**Step 7** (`38eade5`, then the CI paragraph in the commit that records this Outcome). `CLAUDE.md` counts eleven `cmake -P` checks and
 507 in ctest, and a Crypto.com-only tree registers all eleven (checked by configuring one); no stale count remains. The push changed
-only `CLAUDE.md` and started no run (`gh api …/actions/runs?head_sha=57e103d` found none).
+only `CLAUDE.md` and started no run (`gh api …/actions/runs?head_sha=38eade5` found none).
 
 **Step 8.** The Mac, after the push, whole suites, `RelWithDebInfo`:
 
@@ -458,19 +458,19 @@ TSan on the Mac reports #28 at `test_ws_reconnect_session.cpp:244` (CI at 233: t
 **Opened along the way.** [#42](https://github.com/tomlin256/cryptocogs/issues/42) (`test_ws_reconnect_session.cpp`
 sleeps and polls although `CLAUDE.md` says it is deterministic).
 
-**Step 9** (`a940546`). Plan tsan-races-in-the-tests fixed #27 and #28 (`6e711c0`, `b3ef1e2`; the Mac's tsan tree passes 514 of 514), and
-five consecutive `tsan` dispatch runs on `b3ef1e2` were green: 41903619210, 41904405730, 41905586543, 41906615392 and 41907779281,
+**Step 9** (`51b857b`). Plan tsan-races-in-the-tests fixed #27 and #28 (`01d35ba`, `9b18d25`; the Mac's tsan tree passes 514 of 514), and
+five consecutive `tsan` dispatch runs on `9b18d25` were green: 41903619210, 41904405730, 41905586543, 41906615392 and 41907779281,
 4 min 19 s to 7 min 6 s each. The matrix now falls through to both modes: `which == 'tsan'` gives tsan, `which == 'asan'` gives asan,
 anything else gives both. I checked the four inputs (`tsan`, `asan`, `both`, none) offline, and a dispatch with `which: both` exercised the
-branch that the schedule takes (run 41909134424, `a940546`): both jobs green, asan 515 of 515 in 10 min 2 s and tsan 514 of 514 in
+branch that the schedule takes (run 41909134424, `51b857b`): both jobs green, asan 515 of 515 in 10 min 2 s and tsan 514 of 514 in
 4 min 10 s. The asan run is the slowest of the three, and the build step is what varied (8 min 36 s, against 6 min 16 s on the first run;
 apt 13 s, configure 31 s, test 35 s), so the 20-minute ceiling is 2 times the slowest cold run and not the 2.3 that Step 6 wrote down; the
-comment and `CLAUDE.md` say so (`2ff151d`). `CLAUDE.md`'s CI paragraph says that both modes run nightly and what the runs cost.
+comment and `CLAUDE.md` say so (`cc503ea`). `CLAUDE.md`'s CI paragraph says that both modes run nightly and what the runs cost.
 
 **The scheduled run (2026-11-05).** The tick of 03:41 UTC made no run. A waiter polled
 `gh run list --workflow sanitizers.yml --event schedule` every ten minutes from 20:43 UTC on 2026-11-04 and gave up at 05:43 UTC with
 nothing found; `--event schedule` lists no run of any workflow in the repository, and the newest `Sanitizers` run is still the dispatch
-of both (41909134424). What I checked: the workflow is `active`; `main` is the default branch and has carried the cron since `153f8cc`
+of both (41909134424). What I checked: the workflow is `active`; `main` is the default branch and has carried the cron since `feed20e`
 (19:29 UTC on 2026-11-04); the repository is public and not a fork; githubstatus.com lists no incident in the window (its only Actions
 incident that day ran 17:40 to 18:16 UTC, before the cron was on `main`). GitHub's documentation says a scheduled run "can be delayed
 during periods of high loads" and that under load "some queued jobs may be dropped"; it says nothing about the first tick of a new

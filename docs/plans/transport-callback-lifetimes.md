@@ -67,7 +67,7 @@ the next frame calls `handle_inbound` on a destroyed object. The documented tear
 - **ASan is not an oracle for this bug.** One live run of the `asan-macos-arm64` example exited 0 with no report. My reading of why (not
   tested): `weak_ptr::lock()` runs inside the uninstrumented libc++ dylib, and ASan's quarantine keeps the freed block's strong count at
   -1, so `lock()` returns null. A deterministic test needs its own probe.
-- **History.** The callbacks have been declared after `ws_` since the class was added (`41fd609`, 2026-03-03, then in
+- **History.** The callbacks have been declared after `ws_` since the class was added (`51723aa`, 2026-03-03, then in
   `kraken_ix_ws_connection.hpp`), so there is no regression to bisect; whether an old build "passed" would be heap-layout luck. I did
   not build any.
 - **Linux** was not run (CI never runs the examples). The new test runs in CI's `release-linux-x86_64` job and in the nightly sanitizers.
@@ -298,25 +298,25 @@ this plan, unproven on the self-join path. A tag (D6).
 All six steps are done and pushed, with every default of D1 to D8 standing. Measured on the Mac (Apple clang 21.0.0, CMake 4.4.5,
 Unix Makefiles, 12 cores) and on `ubuntu-latest` (GCC 15.2.0). #39 and #43 were closed by the commits that say `Closes`.
 
-**Step 0** (`d0ba872`). Approved as written. #39 and #43 link the plan, and the plan links both and #44. At approval you also asked
+**Step 0** (`9d4304f`). Approved as written. #39 and #43 link the plan, and the plan links both and #44. At approval you also asked
 for a follow-up on why the CI sanitizers had not spotted either bug: that is [#45](https://github.com/tomlin256/cryptocogs/issues/45),
 which collected the evidence below (the free-fill ASan run, and this plan's tests run against the unfixed sources).
 
-**Step 1** (`60a9788`). `test_ix_ws_connection` was red on the old header (the regression test failed **300 of 300** runs, the other
+**Step 1** (`6c01b71`). `test_ix_ws_connection` was red on the old header (the regression test failed **300 of 300** runs, the other
 three passed) and green after the destructor (**600 of 600** runs of the whole binary). Two hand-made changes to the header, 300 runs
 each: `close()` instead of `stop()` red 300 of 300; `ws_` declared last with no destructor green 300 of 300. The first Linux run was
 green (CI run 42013031900, 516 of 516, GCC 15.2.0).
 
-**Step 2** (`f6521dc`). Red first in the debug tree: `ForwardsAFrameAfterTheResponderIsDestroyed` and
+**Step 2** (`4bd014f`). Red first in the debug tree: `ForwardsAFrameAfterTheResponderIsDestroyed` and
 `AnswersAHeartbeatAfterTheResponderIsDestroyed` died with a SegFault, `ForwardsAFrameAfterAStackResponderIsDestroyed` failed (the
 callback was destroyed with the responder, then called), and the guard passed, as planned. Green after. Hand-made changes, three runs
 each: the relay holding the connection strongly turned the guard and the `make_shared` forward test red; a relay that drops the
 heartbeat reply turned the heartbeat test and the existing `AnswersAndSwallows` red. The default tree: 520 of 520.
 
-**Step 3** (`161cff2`). `WsErrorIsolation.ThrowingIdentifierIsContained` was red (the `std::runtime_error` escaped `inject_message`,
+**Step 3** (`308f1b3`). `WsErrorIsolation.ThrowingIdentifierIsContained` was red (the `std::runtime_error` escaped `inject_message`,
 and the error handler saw nothing) and green after the `try`/`catch`. 521 of 521.
 
-**Step 4** (`ec7c8b4`). `ws_client_example` builds a `Session` per connection in all five `run_*` functions; the header says
+**Step 4** (`e7107b3`). `ws_client_example` builds a `Session` per connection in all five `run_*` functions; the header says
 `disconnect()` first; `CLAUDE.md` says twenty-seven executables, 510 tests, 521 in ctest. The Crypto.com-only count was taken from a
 tree built for the purpose (offline, from the fetched sources) and then removed: **120 gtests, 131 in ctest, all green**; the
 document had 112 and 123, before the four `IxWsConnection` tests (they build in every tree) and the four new Crypto.com ones.
@@ -334,8 +334,8 @@ document had 112 and 123, before the four `IxWsConnection` tests (they build in 
   passed `ctest --repeat until-fail:50` under TSan with `halt_on_error=1`, the first ixwebsocket threads in that tree.
 - **The tests against the unfixed sources, under ASan with CI's options** (for #45): the three #43 tests abort (heap-use-after-free,
   stack-use-after-scope, heap-use-after-free); the #39 test fails 20 of 20 runs through the probe with **no ASan report at all**.
-- **CI.** The main workflow was green for every push (`60a9788`, `f6521dc`, `161cff2`, `ec7c8b4`). The sanitizers workflow, dispatched
-  one mode at a time on `ec7c8b4`: `asan` run 42015292214 green, **524 of 524** in 7 min 29 s; `tsan` run 42016393346 green, **523 of
+- **CI.** The main workflow was green for every push (`6c01b71`, `4bd014f`, `308f1b3`, `e7107b3`). The sanitizers workflow, dispatched
+  one mode at a time on `e7107b3`: `asan` run 42015292214 green, **524 of 524** in 7 min 29 s; `tsan` run 42016393346 green, **523 of
   523** in 6 min 23 s, no report in either; the new tests ran in both. That is the Linux run of #39's test under both sanitizers.
 
 **What the plan got wrong.**
@@ -354,7 +354,7 @@ document had 112 and 123, before the four `IxWsConnection` tests (they build in 
 - **The plan said the `close()` mutation was a race, "so several runs".** It was red 300 of 300 once the test repeated until a `Close`.
 
 **Release (D6 flipped after the plan was done).** Rob asked for a tag once the work was finished. As for v0.5.6 and v1.0.0, the
-bump commit changes one line of `CMakeLists.txt` (1.0.0 to 1.0.1, `21c8d75`); `test_package_version` derives its table from the
+bump commit changes one line of `CMakeLists.txt` (1.0.0 to 1.0.1, `9614ab9`); `test_package_version` derives its table from the
 version and passed; the debug and the release tree both built and passed **521 of 521** (only the six known #24 warnings); CI was green
 on the bump commit (run 42018665984, 2 min 8 s); then the annotated tag `v1.0.1` went on that commit and was pushed. Its message says
 what changed for a user: nothing to edit, the destructor, the relay and the contained identifier, and what else is in the tag

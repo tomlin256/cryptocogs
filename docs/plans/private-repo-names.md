@@ -11,7 +11,7 @@ on, such as the container's image or the project's Claude memory, without naming
 
 ## Context — measured 2026-12-15
 
-- [34aaf58](https://github.com/tomlin256/cryptocogs/commit/34aaf58) rewrote the clang-tidy workflow's comment, the first
+- [cd63c5a](https://github.com/tomlin256/cryptocogs/commit/cd63c5a) rewrote the clang-tidy workflow's comment, the first
   place that cryptocogs#116 names.
 - Nine lines of four plans name a private repository. `docs/plans/clang-tidy-ci-job.md` (lines 89 and 289),
   `docs/plans/cmake4-cxx23.md` (70, 162, 412, 513 and 515, two of them linking an issue of that repository) and
@@ -38,7 +38,7 @@ on, such as the container's image or the project's Claude memory, without naming
 
 ## Outcome
 
-As planned, in `9942306`. The nine lines say what they rely on without the name: the `ubuntu-dev` container's image,
+As planned, in `3750895`. The nine lines say what they rely on without the name: the `ubuntu-dev` container's image,
 the image's own repository and its issue, and the project's Claude memory directory. The two links to that issue went,
 and the two bare references to its number, which here would read as this repository's issues, say "its issue". The full
 build and ctest pass in the debug tree, 817 of 817, `test_plan_docs` among them, and a `git grep` for each private

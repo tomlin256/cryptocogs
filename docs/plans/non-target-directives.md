@@ -25,7 +25,7 @@ cryptocogs calls two of the seven, at five places:
 | `tests/benchmarks/CMakeLists.txt:4` | the same | a configure with the benchmarks on |
 | `CMakeLists.txt:104`, `:105` | `add_compile_options`, `add_link_options` (the sanitizer options) | a configure with `CRYPTOCOGS_SANITIZE` set, at the top level or in a project that fetches cryptocogs |
 
-Measured at `e19b272` with Kitware's CMake 4.5.1 on macOS, offline, with `-Werror=author -Werror=deprecated`:
+Measured at `dcdac0c` with Kitware's CMake 4.5.1 on macOS, offline, with `-Werror=author -Werror=deprecated`:
 
 - **A project that fetches cryptocogs** (a parent with one executable that links `cryptocogs::common`, the tests off) stops at
   `src/CMakeLists.txt:7`; with `CRYPTOCOGS_SANITIZE=asan` it stops at `CMakeLists.txt:104` and `:105` too. cryptocogs's own CI
@@ -195,17 +195,17 @@ released.
 
 ## Outcome
 
-**Step 0** (`1cd5482`). The plan is committed as approved; #107 was filed before it.
+**Step 0** (`c079acc`). The plan is committed as approved; #107 was filed before it.
 
-**Step 1** (`4265ab5`). On the Mac (Apple clang 21, CMake 4.4.5), offline:
+**Step 1** (`41ca03c`). On the Mac (Apple clang 21, CMake 4.4.5), offline:
 
 - **The compare.** Before the change, `debug-macos-arm64` (with the benchmarks on) and `asan-macos-arm64` had 184 and 159 compile
   commands and 68 and 64 `link.txt` files. After it, every one of them is the same, byte for byte, in both trees: not even an
   option's place on a line moved, since no target of this repo, and no dependency's target that the sanitizer reaches here, sets
   options of its own. Each configure prints #26's two deprecation warnings and nothing else, as before.
 - **The suites.** Full builds of both trees with no warning; `ctest` passes 822 of 822 in `debug-macos-arm64` and 825 of 825 in
-  `asan-macos-arm64` (`ASAN_OPTIONS=symbolize=0 UBSAN_OPTIONS=symbolize=0`), five more than at `e19b272` in each (the same two
-  configurations of `e19b272` and of the change, configured and not built, list 65 and 70, and 68 and 73). On CMake 4.4.5
+  `asan-macos-arm64` (`ASAN_OPTIONS=symbolize=0 UBSAN_OPTIONS=symbolize=0`), five more than at `dcdac0c` in each (the same two
+  configurations of `dcdac0c` and of the change, configured and not built, list 65 and 70, and 68 and 73). On CMake 4.4.5
   `test_strict_configure` skips with its status line, `test_cmake_diagnostics` runs 5 cases and `test_target_options` 150.
 - **A project that sets `CRYPTOCOGS_SANITIZE=asan` and fetches cryptocogs** (the parent of the Problem section, CMake 4.4.5): its
   31 compile commands and 7 `link.txt` files are the same before and after; 30 of the commands, cryptocogs's, carry the options,
@@ -213,7 +213,7 @@ released.
 
 On Kitware's CMake 4.5.1, with `-Werror=author -Werror=deprecated`:
 
-| Configure | At `e19b272` | After |
+| Configure | At `dcdac0c` | After |
 |---|---|---|
 | The parent of the Problem section | 1 error, `src/CMakeLists.txt:7` | exit 0, no report |
 | The same with `CRYPTOCOGS_SANITIZE=asan` | 3 errors, `CMakeLists.txt:104`, `:105` too | exit 0, no report |
@@ -242,7 +242,7 @@ Hand-made changes to scratch copies of the checkout, each failing the test that 
 
 Nothing deviated from the plan.
 
-**Step 2** (`93d3ed2`, tag `v5.0.1`). The gate before the tag:
+**Step 2** (`4ff0c2a`, tag `v5.0.1`). The gate before the tag:
 
 - On the Mac: the clang-tidy gate (LLVM 23) on `debug-macos-arm64`, 120 of 120.
 - In `ubuntu-dev` (GCC 13.3, CMake 4.4.5, aarch64), at `-j4`: `debug-linux-arm64` built with no compiler warning, 822 of 822;
@@ -253,6 +253,6 @@ Nothing deviated from the plan.
   `release-linux-arm64`, and ran only the named tests of the tsan tree; CI's nightly runs the rest.
 
 Then the push, the annotated tag on the bump commit, and the release, Latest, with notes that list every commit since v5.0.0.
-CI on `main` at `93d3ed2`: "CMake on a single platform" (run 47513693231) and "clang-tidy" (run 47513693246) are green.
+CI on `main` at `4ff0c2a`: "CMake on a single platform" (run 47513693231) and "clang-tidy" (run 47513693246) are green.
 
 **Step 3.** This record, a closing comment on #107 and #107 closed.

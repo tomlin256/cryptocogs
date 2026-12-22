@@ -1,6 +1,6 @@
 # Relocate `TickPrice` from the Kraken adapter to the common layer
 
-**Status**: Done — implemented in commits `77f6eec` (move) + the docs/wrap-up commit
+**Status**: Done — implemented in commits `c70c119` (move) + the docs/wrap-up commit
 **Branch**: `feature/multi-exchange-abstraction`
 
 > **Done**: `TickPrice` now lives in `exchange::`

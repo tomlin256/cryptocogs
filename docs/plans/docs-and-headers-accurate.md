@@ -19,7 +19,7 @@ names that 8 old texts carry (D1); a release (D5).
 
 ## Problem
 
-Six issues, one cause: text that was true when it was written and was not changed when the tree was. Measured at `3096404`.
+Six issues, one cause: text that was true when it was written and was not changed when the tree was. Measured at `73fc68e`.
 
 | Issue | It says | Today |
 |---|---|---|
@@ -30,7 +30,7 @@ Six issues, one cause: text that was true when it was written and was not change
 | #62 | The playbook has line-number citations that drifted, and §4 mentions a removed compat shim | Both hold; the audit found three more false statements and one omission (below) |
 | #65 | 12 links in 8 GitHub texts point at plan files that were renamed | Holds: 2 issue bodies and 6 comments; the four plans exist under their new names |
 
-### What I checked (2026-11-23, `3096404`)
+### What I checked (2026-11-23, `73fc68e`)
 
 **README.** Statements about the build or the venue set that are false today, beyond the two issues:
 - the intro says Kraken and Binance and names two venue flags (L3 to L11); the option table (L335 to L343) has two venue flags of four;
@@ -186,7 +186,7 @@ number of tests, and every fetched library with its pin.
 
 *Start from green* as in Step 1, with the clang-tidy gate on for this step (`-DCRYPTOCOGS_CLANG_TIDY=clang-tidy`, off again after).
 
-*The gap, shown:* `clang-include-cleaner` over `ws.hpp` at `3096404` lists `<cstdio>` and `<type_traits>` (recorded above).
+*The gap, shown:* `clang-include-cleaner` over `ws.hpp` at `73fc68e` lists `<cstdio>` and `<type_traits>` (recorded above).
 
 *Change.* `<cstdio>` and `<type_traits>` leave `ws.hpp`; `<type_traits>` joins `ws_client.hpp`, which is the header whose `.inl`
 uses it. A file that fails to build because it took either from `ws.hpp` gets its own include: that is the fix, and not a reason to
@@ -252,7 +252,7 @@ once they have finished, and not waited for. A finding gets its own issue. *Done
   The edits go through the same `gh` that edited the other 50.
 - **This plan names no old numbered path with its directory in front,** because `test_plan_docs` reads every file of the checkout
   for `docs/plans/<x>` and the old names are gone.
-- **Hash and date assumptions:** every figure is at `3096404`, 2026-11-23, Apple clang 21 and LLVM 23; each is measured again in
+- **Hash and date assumptions:** every figure is at `73fc68e`, 2026-11-23, Apple clang 21 and LLVM 23; each is measured again in
   its step and the *Outcome* records the new figure, not this one.
 
 ## Outcome
@@ -264,10 +264,10 @@ measured.
 
 | Step | Commit |
 |---|---|
-| 0 | `15b7130` `docs(plan): docs-and-headers-accurate approved as written`: pushed, no CI run started (documentation only); the six issues commented with the plan's URL; `902ea22` links the two new issues |
-| 1 | `569895c` `docs: the playbook and two example comments name what the tree holds (plan docs-and-headers-accurate, step 1)`: pushed; the two CI runs it started (`cmake-single-platform.yml`, `clang-tidy.yml`) finished `success`; #53 and #62 closed with their comments |
-| 2 | `1f94a74` `docs: the README names four venues, six libraries and what CMake fetches (plan docs-and-headers-accurate, step 2)`: pushed; the two CI runs it started (`cmake-single-platform.yml`, 45363411696, and `clang-tidy.yml`, 45363411681) finished `success`; #31 and #35 closed with their comments; #74 opened |
-| 3, 4, 6 | `bee8078` `build: common/ws.hpp no longer includes <cstdio> and <type_traits> (plan docs-and-headers-accurate, step 3)`: pushed; #38 closed with its comment. Step 4 (#65: 8 GitHub texts) and Step 6 (the Mac sanitizers) have no commit of their own, so their records are in this one; #65 was closed with its comment |
+| 0 | `96c77e0` `docs(plan): docs-and-headers-accurate approved as written`: pushed, no CI run started (documentation only); the six issues commented with the plan's URL; `2bce848` links the two new issues |
+| 1 | `301a3b7` `docs: the playbook and two example comments name what the tree holds (plan docs-and-headers-accurate, step 1)`: pushed; the two CI runs it started (`cmake-single-platform.yml`, `clang-tidy.yml`) finished `success`; #53 and #62 closed with their comments |
+| 2 | `62b16ad` `docs: the README names four venues, six libraries and what CMake fetches (plan docs-and-headers-accurate, step 2)`: pushed; the two CI runs it started (`cmake-single-platform.yml`, 45363411696, and `clang-tidy.yml`, 45363411681) finished `success`; #31 and #35 closed with their comments; #74 opened |
+| 3, 4, 6 | `9221d06` `build: common/ws.hpp no longer includes <cstdio> and <type_traits> (plan docs-and-headers-accurate, step 3)`: pushed; #38 closed with its comment. Step 4 (#65: 8 GitHub texts) and Step 6 (the Mac sanitizers) have no commit of their own, so their records are in this one; #65 was closed with its comment |
 | 5 | the commit that holds this record: documentation only, so no CI run starts |
 
 ### Step 0
@@ -283,7 +283,7 @@ also reports 43 includes that a header uses and gets only through another one; b
 
 ### Step 1 — #53 and #62
 
-*Start from green.* `debug-macos-arm64`, Apple clang 21.0.0, at `902ea22`: the tree was up to date and built with no warning;
+*Start from green.* `debug-macos-arm64`, Apple clang 21.0.0, at `2bce848`: the tree was up to date and built with no warning;
 **598 of 598** (27.9 s).
 
 *The change.* `tests/examples/kraken_example.cpp:11` says `exchange/kraken/types.hpp` and `tests/examples/public_ws.cpp:10` says
@@ -313,7 +313,7 @@ none was a falsehood of the playbook, each was a pattern of mine that was too na
 `exchange::rest::HttpRequest&`). With these seven patterns corrected the script prints 180 OK and no FAIL. Each cited commit was also
 read with `git show --stat`: all 13 are on `main`, and each touches a header, a test or a CMake file that the playbook cites it for.
 The *Reference* column of §3 names commits to read for the pattern, not one commit per file: `src/binance/auth.cpp`, and the
-bodies in `src/binance/ws_api.cpp` and `ws_streams.cpp`, came later with plan declarative-headers (`5430030`, `c1a9479`), and the
+bodies in `src/binance/ws_api.cpp` and `ws_streams.cpp`, came later with plan declarative-headers (`6e4417e`, `ecbbbe6`), and the
 playbook says so for the WS bodies. That is left as it is.
 
 What the audit cannot check, and so was read and left as it is: the instructions to the reader (the per-item loop, the commit
@@ -343,7 +343,7 @@ third-party headers left out: 10 names, all of them placeholders in the playbook
 
 ### Step 2 — #31 and #35
 
-*Start from green.* Not measured again at the start of this step: `569895c` is the Step 1 checkpoint (598 of 598, no warning) and the
+*Start from green.* Not measured again at the start of this step: `301a3b7` is the Step 1 checkpoint (598 of 598, no warning) and the
 two CI runs it started finished `success` (45360953746 and 45360953853); the working tree held only this step's files.
 
 *The gap, shown.* `check_readme_dependencies.cmake` was written first and run over the unedited README: exit 1 and five problems,
@@ -431,10 +431,10 @@ and the 11 that read the README, `CLAUDE.md`, the workflows and the plans passed
 ### Step 3 — #38
 
 *Start from green.* `debug-macos-arm64` (Apple clang 21.0.0) with the gate on (`-DCRYPTOCOGS_CLANG_TIDY=clang-tidy`, LLVM 23.1.4), at
-`1f94a74`: up to date, no warning; **688 of 688** (24.3 s with `-j8`), the 88 `clang_tidy_*` tests among them.
+`62b16ad`: up to date, no warning; **688 of 688** (24.3 s with `-j8`), the 88 `clang_tidy_*` tests among them.
 
 *The gap, shown.* `clang-include-cleaner` over `include/exchange/common/ws.hpp` (`-p build/debug-macos-arm64 --print=changes`) at
-`1f94a74` lists `- <cstdio> @Line:40` and `- <type_traits> @Line:45`, beside the three entries that are #72's (`<nlohmann/json.hpp>`
+`62b16ad` lists `- <cstdio> @Line:40` and `- <type_traits> @Line:45`, beside the three entries that are #72's (`<nlohmann/json.hpp>`
 for `json_fwd.hpp`, and `<exception>` and `<utility>` to add).
 
 *The change.* `<cstdio>` and `<type_traits>` are gone from `ws.hpp`. `<cstdio>` is used only by `src/exchange/common/ws.cpp` (two
@@ -503,9 +503,9 @@ The plan puts this step after the push; the machine was idle while the GCC 15.2 
 
 | Issue | Closed by |
 |---|---|
-| #53 `kraken_example.cpp`'s comment, #62 the playbook | Step 1, `569895c`; the playbook's claims were audited one by one (above) |
-| #31 the README's test paragraph, #35 the README's build facts | Step 2, `1f94a74`; `test_readme_dependencies` now holds the dependency table |
-| #38 the two includes of `common/ws.hpp` | Step 3, `bee8078` (the enum half: v2.0.0) |
+| #53 `kraken_example.cpp`'s comment, #62 the playbook | Step 1, `301a3b7`; the playbook's claims were audited one by one (above) |
+| #31 the README's test paragraph, #35 the README's build facts | Step 2, `62b16ad`; `test_readme_dependencies` now holds the dependency table |
+| #38 the two includes of `common/ws.hpp` | Step 3, `9221d06` (the enum half: v2.0.0) |
 | #65 the 8 held GitHub texts | Step 4: 12 links edited, no file of the repository |
 
 *What the work opened.* [#71](https://github.com/tomlin256/cryptocogs/issues/71) (README sections for the Coinbase and Crypto.com

@@ -12,7 +12,7 @@ plans.
 
 Rob: "Remove the seq prefix from plan docs in docs/plans as its confusing."
 
-Why the prefix confuses, measured on 2026-11-08 at `cd6b118` (read-only; the counts come from `git grep` and `gh`, and the scripts
+Why the prefix confuses, measured on 2026-11-08 at `abd0a55` (read-only; the counts come from `git grep` and `gh`, and the scripts
 are in the scratchpad, not in the repository):
 
 - **It looks like an issue number and is not one.** Plan 037 is #46 and plan 046 is #64, so "plan 046" and "#46" are different
@@ -249,15 +249,15 @@ Steps 0 to 2 and 4 are done, and Step 3 is done for 50 of its 58 items (2026-11-
 
 | Step | Commit | What |
 |---|---|---|
-| 0 | `390bd6a` | this plan, approved as written |
-| 1 | `efb574d` | every citation by name, in 162 files; no file moved; `See #65` |
-| 2 | `5275739` | the 50 renames, the paths that named them, the rule in `CLAUDE.md`, `test_plan_docs` and its fixtures; `See #65` |
+| 0 | `1d016f9` | this plan, approved as written |
+| 1 | `19fa394` | every citation by name, in 162 files; no file moved; `See #65` |
+| 2 | `1d3d832` | the 50 renames, the paths that named them, the rule in `CLAUDE.md`, `test_plan_docs` and its fixtures; `See #65` |
 | 3 | none | 50 items of GitHub text edited (below) |
 | 4 | the commit that adds this section | the status line and this *Outcome*; `See #65`, and #65 stays open (below) |
 
 ### The census
 
-`git grep` over the tracked files, this file skipped. Before is `cd6b118`; the other columns are the tree after each step.
+`git grep` over the tracked files, this file skipped. Before is `abd0a55`; the other columns are the tree after each step.
 
 | What | Before | After step 1 | After step 2 |
 |---|---|---|---|
@@ -359,10 +359,10 @@ ids are not written here, because they would point at the text; Rob has them. Th
 
 | Tree | Result |
 |---|---|
-| CI `CMake on a single platform` (`release-linux-x86_64`, GCC 15.2), `efb574d`, run 42501887357 | 588 of 588, 17.80 s of tests, the job took 2 min 2 s |
-| CI `clang-tidy`, `efb574d`, run 42501887341 | 95 of 95, 211.42 s of tests, the job took 4 min 35 s |
-| CI `CMake on a single platform`, `5275739`, run 42502725328 | 590 of 590, 13.64 s of tests, the job took 1 min 3 s |
-| CI `clang-tidy`, `5275739`, run 42502725352 | 95 of 95, 111.35 s of tests, the job took 2 min 37 s |
+| CI `CMake on a single platform` (`release-linux-x86_64`, GCC 15.2), `19fa394`, run 42501887357 | 588 of 588, 17.80 s of tests, the job took 2 min 2 s |
+| CI `clang-tidy`, `19fa394`, run 42501887341 | 95 of 95, 211.42 s of tests, the job took 4 min 35 s |
+| CI `CMake on a single platform`, `1d3d832`, run 42502725328 | 590 of 590, 13.64 s of tests, the job took 1 min 3 s |
+| CI `clang-tidy`, `1d3d832`, run 42502725352 | 95 of 95, 111.35 s of tests, the job took 2 min 37 s |
 
 All four runs finished green when I looked.
 

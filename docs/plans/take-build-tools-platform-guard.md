@@ -63,7 +63,7 @@ Step 7 of build-tools' plan platform-guard
 
 ## Outcome
 
-As planned, in `d55fdd6`. The copy is build-tools v0.4.0, commit `b679e3e`.
+As planned, in `78ff5bb`. The copy is build-tools v0.4.0, commit `af835db`.
 
 - **Presets:** `cmake --list-presets=all`, `cmake --build --list-presets` and `ctest --list-presets` list the same
   before and after, on the Mac and in `ubuntu-dev`. Every visible preset resolves to the same directory, build type,

@@ -11,7 +11,7 @@ Closes [#21](https://github.com/tomlin256/cryptocogs/issues/21).
 ## Problem
 
 `cmake --install` of a tree with the tests on (the default) puts two files of backward-cpp into the prefix. Measured at
-`256a6f4` by installing `bench-macos-arm64` (Debug, tests and benchmarks on, so every fetched dependency is in it) into a scratch
+`0f0956c` by installing `bench-macos-arm64` (Debug, tests and benchmarks on, so every fetched dependency is in it) into a scratch
 prefix:
 
 | Installed | Whose |
@@ -54,7 +54,7 @@ file is how a person who installed the tree uninstalls it (`xargs rm < install_m
 `DESTDIR`, so a test's install would replace the list with `/usr/local/...` paths that the person never installed. Measured: the
 only file an install writes into the tree is that one.
 
-**Green at the start.** `debug-macos-arm64` at `256a6f4`: built with no warning, 747 of 747 (7.7 s with `-j8`).
+**Green at the start.** `debug-macos-arm64` at `0f0956c`: built with no warning, 747 of 747 (7.7 s with `-j8`).
 
 ## Decisions to confirm
 
@@ -194,12 +194,12 @@ the tree's `install_manifest.txt`: unchanged, byte for byte, if the case wrote o
 
 ### Step 0
 
-`9965393` `docs(plan): install-prefix-cryptocogs-only approved as written`, pushed (documentation only, so no CI run). #21 has a
+`1e23559` `docs(plan): install-prefix-cryptocogs-only approved as written`, pushed (documentation only, so no CI run). #21 has a
 comment with this plan's URL, the two files and the fix; it passed `check_public_leaks.py --tree` (exit 0) before it was posted.
 
 ### Step 1 — `test_install_prefix`, and backward-cpp added `EXCLUDE_FROM_ALL`
 
-`dea101d` `fix: cmake --install puts no backward-cpp files into the prefix`; CI's `CMake on a single platform` and `clang-tidy` runs
+`f0e3844` `fix: cmake --install puts no backward-cpp files into the prefix`; CI's `CMake on a single platform` and `clang-tidy` runs
 of it passed.
 
 **Before the fix**, with the check and its registration only, on `debug-macos-arm64`: `test_install_prefix_fixtures` passed, and
@@ -263,7 +263,7 @@ the cases predicted, and the unchanged copy passed:
 
 ### Step 2 — Every switch undone
 
-A scratch copy of `dea101d` (`git archive`), configured offline against `debug-macos-arm64`'s fetched sources (each at its pinned
+A scratch copy of `f0e3844` (`git archive`), configured offline against `debug-macos-arm64`'s fetched sources (each at its pinned
 tag) in a tree named `scratch`, Debug with the benchmarks on, and every switch undone at once: `EXCLUDE_FROM_ALL` removed from
 backward-cpp's declaration; `JSON_Install`, `TOMLPLUSPLUS_INSTALL`, `IXWEBSOCKET_INSTALL`, `INSTALL_GTEST` and
 `BENCHMARK_ENABLE_INSTALL` set ON in the source (each edit asserted to apply once, and read in a diff); `-DSPDLOG_INSTALL=ON`. The

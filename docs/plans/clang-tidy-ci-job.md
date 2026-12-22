@@ -311,14 +311,14 @@ grew from one commit to five. Both are under *Differences*.
 
 | Step | Commit | `debug-macos-arm64`, gate off | CI |
 |---|---|---|---|
-| 0 Approval | `9748954`; [comment on #49](https://github.com/tomlin256/cryptocogs/issues/49#issuecomment-6690180771) | none (documentation) | none: documentation only |
-| 1 The workflow (dispatch only) and `test_ci_clang_tidy` | `645be9b` | baseline **565 of 565**; red first; then **566 of 566**, no warning | main [run 42256584695](https://github.com/tomlin256/cryptocogs/actions/runs/42256584695) green: `release-linux-x86_64`, GCC 15.2, `-Werror`, **566 of 566**, no warning, 70 s |
+| 0 Approval | `2ec085c`; [comment on #49](https://github.com/tomlin256/cryptocogs/issues/49#issuecomment-6690180771) | none (documentation) | none: documentation only |
+| 1 The workflow (dispatch only) and `test_ci_clang_tidy` | `52f3ea4` | baseline **565 of 565**; red first; then **566 of 566**, no warning | main [run 42256584695](https://github.com/tomlin256/cryptocogs/actions/runs/42256584695) green: `release-linux-x86_64`, GCC 15.2, `-Werror`, **566 of 566**, no warning, 70 s |
 | 2 Two dispatches | none | none | lint [run 42256662878](https://github.com/tomlin256/cryptocogs/actions/runs/42256662878) and [run 42257284836](https://github.com/tomlin256/cryptocogs/actions/runs/42257284836): both green, **95 of 95** |
-| 3 The triggers, and `test_ci_paths` for every workflow | `b6285f6` | **566 of 566**, no warning | main [run 42258438871](https://github.com/tomlin256/cryptocogs/actions/runs/42258438871) green (566 of 566, 81 s); lint [run 42258438927](https://github.com/tomlin256/cryptocogs/actions/runs/42258438927), the first by a push: green, **95 of 95** |
-| 4a README sentence | `5905d3b` | `test_cmake_floor` and `test_ci_paths` only (*Differences*, 5) | main [run 42259335891](https://github.com/tomlin256/cryptocogs/actions/runs/42259335891) green (566 of 566, 56 s); lint [run 42259335975](https://github.com/tomlin256/cryptocogs/actions/runs/42259335975) green (95 of 95) |
-| 4b The workflow's header gives the measured cost | `acd96fd` | `test_ci_clang_tidy`, `test_ci_paths` and actionlint only (*Differences*, 5) | main [run 42259783112](https://github.com/tomlin256/cryptocogs/actions/runs/42259783112) green (566 of 566; 4 min 4 s, of which `apt` 3 min 12 s); lint [run 42259783147](https://github.com/tomlin256/cryptocogs/actions/runs/42259783147) green (95 of 95; 6 min 7 s, of which `apt` 3 min 5 s) |
-| 4c `test_ci_paths` says "nothing" when it found no list | `99062ab` | **566 of 566**, no warning | main [run 42260400305](https://github.com/tomlin256/cryptocogs/actions/runs/42260400305) green (566 of 566, 1 min 38 s); lint [run 42260400128](https://github.com/tomlin256/cryptocogs/actions/runs/42260400128) green (95 of 95; 7 min 8 s, of which `apt` 4 min 4 s) |
-| 4d `CLAUDE.md` | `31708cc` | not run (documentation only) | none started (*The ignore lists, on the real thing*) |
+| 3 The triggers, and `test_ci_paths` for every workflow | `d33765e` | **566 of 566**, no warning | main [run 42258438871](https://github.com/tomlin256/cryptocogs/actions/runs/42258438871) green (566 of 566, 81 s); lint [run 42258438927](https://github.com/tomlin256/cryptocogs/actions/runs/42258438927), the first by a push: green, **95 of 95** |
+| 4a README sentence | `c1d8be6` | `test_cmake_floor` and `test_ci_paths` only (*Differences*, 5) | main [run 42259335891](https://github.com/tomlin256/cryptocogs/actions/runs/42259335891) green (566 of 566, 56 s); lint [run 42259335975](https://github.com/tomlin256/cryptocogs/actions/runs/42259335975) green (95 of 95) |
+| 4b The workflow's header gives the measured cost | `f2d37ab` | `test_ci_clang_tidy`, `test_ci_paths` and actionlint only (*Differences*, 5) | main [run 42259783112](https://github.com/tomlin256/cryptocogs/actions/runs/42259783112) green (566 of 566; 4 min 4 s, of which `apt` 3 min 12 s); lint [run 42259783147](https://github.com/tomlin256/cryptocogs/actions/runs/42259783147) green (95 of 95; 6 min 7 s, of which `apt` 3 min 5 s) |
+| 4c `test_ci_paths` says "nothing" when it found no list | `dca161c` | **566 of 566**, no warning | main [run 42260400305](https://github.com/tomlin256/cryptocogs/actions/runs/42260400305) green (566 of 566, 1 min 38 s); lint [run 42260400128](https://github.com/tomlin256/cryptocogs/actions/runs/42260400128) green (95 of 95; 7 min 8 s, of which `apt` 4 min 4 s) |
+| 4d `CLAUDE.md` | `5d4f95d` | not run (documentation only) | none started (*The ignore lists, on the real thing*) |
 | 4e This Outcome | the commit that adds it | not run (documentation only) | none started, the same way |
 
 **Red first (Step 1).** `test_ci_clang_tidy` with no workflow: red, "`.github/workflows/clang-tidy.yml` does not exist". With the
@@ -345,12 +345,12 @@ flags only Clang has), not errors. The configure prints CMake's two deprecation 
 
 | Run | Trigger, commit | Job | Install | Configure | `clang_tidy_` tests |
 |---|---|---|---|---|---|
-| 42256662878 | dispatch, `645be9b` | 3 min 12 s | 15 s | 32 s | 2 min 22 s |
-| 42257284836 | dispatch, `645be9b` | 4 min 26 s | 15 s | 35 s | 3 min 30 s |
-| 42258438927 | push, `b6285f6` | 4 min 19 s | 14 s | 36 s | 3 min 23 s |
-| 42259335975 | push, `5905d3b` | 4 min 16 s | 13 s | 33 s | 3 min 25 s |
-| 42259783147 | push, `acd96fd` | 6 min 7 s | **3 min 5 s** | 35 s | 2 min 20 s |
-| 42260400128 | push, `99062ab` | 7 min 8 s | **4 min 4 s** | 34 s | 2 min 22 s |
+| 42256662878 | dispatch, `52f3ea4` | 3 min 12 s | 15 s | 32 s | 2 min 22 s |
+| 42257284836 | dispatch, `52f3ea4` | 4 min 26 s | 15 s | 35 s | 3 min 30 s |
+| 42258438927 | push, `d33765e` | 4 min 19 s | 14 s | 36 s | 3 min 23 s |
+| 42259335975 | push, `c1d8be6` | 4 min 16 s | 13 s | 33 s | 3 min 25 s |
+| 42259783147 | push, `f2d37ab` | 6 min 7 s | **3 min 5 s** | 35 s | 2 min 20 s |
+| 42260400128 | push, `dca161c` | 7 min 8 s | **4 min 4 s** | 34 s | 2 min 22 s |
 
 When the install is quick the tests are the cost: 95 translation units on four cores, 2 min 20 s to 3 min 30 s. The install is the
 other cost, and it is not the workflow's: 13 s to 15 s in four runs, and 3 min 5 s and 4 min 4 s in the last two, where 5 MB to 6 MB of
@@ -367,7 +367,7 @@ a code push now waits about two to three minutes longer for its last green, the 
 push, none. `timeout-minutes: 15` stands, about twice the slowest run. D1 stands too: a dependency cache would save about 23 s.
 
 **Hand-made changes (Step 3).** 21 changes to the workflows, on a scratch copy made the same way, each through the real check; the
-previous check (the one at `HEAD` before `b6285f6`) was run alongside on the first 20:
+previous check (the one at `HEAD` before `d33765e`) was run alongside on the first 20:
 
 | | Change | `test_ci_paths` | Previous check |
 |---|---|---|---|
@@ -428,9 +428,9 @@ workflows.
 7. **The gate stayed off in the Mac tree** throughout. Nothing a unit reads changed in this plan, so CI's 95 of 95 is the new
    measurement and the Mac's 88 and 95 are as they were.
 
-**The ignore lists, on the real thing.** `31708cc` changed only `CLAUDE.md`, and was the first documentation-only push since the lint
+**The ignore lists, on the real thing.** `5d4f95d` changed only `CLAUDE.md`, and was the first documentation-only push since the lint
 workflow had its triggers. `gh run list`, for each of the two workflows, about a minute and a half after the push, showed no run for it:
-the newest of both were still those of `99062ab`. (The approval commit `9748954`, which changed only `docs/`, started no run either, but then the
+the newest of both were still those of `dca161c`. (The approval commit `2ec085c`, which changed only `docs/`, started no run either, but then the
 lint workflow had no `push` trigger.) The commit that adds this Outcome is documentation only too; the same check is in the comment
 that closes #49.
 

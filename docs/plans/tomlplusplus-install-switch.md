@@ -91,9 +91,9 @@ Tests: none written or changed (D1).
 
 ## Outcome
 
-**Step 0** (`73105e0`). The plan is committed and #89 links it.
+**Step 0** (`dc8ad1d`). The plan is committed and #89 links it.
 
-**Step 1** (`d254dd3`). Before the edit, `debug-macos-arm64` configured with the two warnings of #26 and compiled nothing, and
+**Step 1** (`ee72ca0`). Before the edit, `debug-macos-arm64` configured with the two warnings of #26 and compiled nothing, and
 `test_install_prefix` said "the install writes 101 files into the prefix, all of them this project's". After the edit, each tree
 was configured with `-UTOMLPLUSPLUS_INSTALL`, built and tested:
 

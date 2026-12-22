@@ -37,9 +37,9 @@ the close callback runs that takes `queue_mu_` deadlocks. Today that is a discon
 client (the same happens inside a send, on one thread). A fix of #94 that releases callbacks in the close adds the destructor
 of what a settled subscribe's callback captured, which may make a request too.
 
-Measured at `74af164` with the tests below (Apple clang 21, arm64), then with the change:
+Measured at `74f5854` with the tests below (Apple clang 21, arm64), then with the change:
 
-| Call | At `74af164` | With the change |
+| Call | At `74f5854` | With the change |
 |---|---|---|
 | `execute_async`, then a close | the future never becomes ready; after a reopen, the answer to its id still runs the handler | ready: `ok=false`, `"connection closed"`; the answer reaches nothing |
 | `subscribe_async`, then a close | never ready; the callback's capture alive | ready: `"connection closed"` and an inactive handle; the capture released |
@@ -182,11 +182,11 @@ before, unless the transport reports a close first (ixwebsocket reports a close 
 `Error`) or `execute` / `subscribe` gave it up, and then it is never sent. A queued frame whose send throws fails its own request
 and no other. A disconnect callback, or a released callback's destructor, may make requests of the client.
 
-**What it costs.** A scratch harness, Release `-O2`, Apple clang 21, arm64, linking `ws_client.cpp` and `ws.cpp` of `74af164` or
+**What it costs.** A scratch harness, Release `-O2`, Apple clang 21, arm64, linking `ws_client.cpp` and `ws.cpp` of `74f5854` or
 of the change; each figure the median of seven repetitions of 200 000 calls on a fresh client, two sets of three runs, the
 binaries run in turn:
 
-| Path | At `74af164` | With the change | Allocations a call |
+| Path | At `74f5854` | With the change | Allocations a call |
 |---|---|---|---|
 | `execute_async`, its answer and `get()` | 524–535 ns | 531–541 ns | 21, then 21 |
 | the same, with one thread blocked in `execute` | 540–561 ns | 546–556 ns | 21, then 21 |
@@ -215,7 +215,7 @@ Seventeen, in `tests/unit/test_ws_client.cpp`, after `RequestThatTimesOut`, whos
 No test sleeps or polls: a second thread waits on `wait_for_sent`, and a timeout of an hour shows that a wait was ended by
 something else.
 
-| Test | Holds | At `74af164` |
+| Test | Holds | At `74f5854` |
 |---|---|---|
 | `RequestWhoseConnectionCloses.ExecuteAsyncIsSettled` | a close makes `execute_async`'s future ready with `"connection closed"`; a reopen sends nothing again, and the answer reaches no handler | fails: not ready |
 | `.SubscribeAsyncIsSettled` | the same for `subscribe_async`: an inactive handle, the capture released; a later acknowledgement and push reach nothing | fails: not ready |
@@ -235,7 +235,7 @@ something else.
 | `.NewRequestIsSentAfterTheBacklog` | after that flush, a new request is sent at once, after frame 3 | fails: it goes out ahead of frame 3 |
 | `.UnsubscribeThatThrowsIsReported` | an unsubscribe queued while closed, whose send throws in the flush, is told to the error handler, and the frame after it is sent | fails: the open throws |
 
-Prototyped on a worktree made from `74af164`: against the code there thirteen fail and four never finish, and the file's 55
+Prototyped on a worktree made from `74f5854`: against the code there thirteen fail and four never finish, and the file's 55
 tests pass; with the change all 72 pass. A `debug-macos-arm64` tree passes 776 of 776 (759 before) with no warning, and with the
 clang-tidy gate 889, the gate's 113 among them, with no finding. Kraken-only trees under ThreadSanitizer and under
 AddressSanitizer and UBSan (with `max_free_fill_size=4096:free_fill_byte=221`) pass the file, and the 22 tests of
@@ -246,7 +246,7 @@ A first prototype (see *D4*) passed fourteen of these tests and deadlocked in th
 `DisconnectCallbackMayRequestInsideASend`.
 
 An eighteenth test, a send that throws something that is not a `std::exception`, ran on the scratch copy only: it fails at
-`74af164`, passes with the change and is red under the mutants of the flush below that redden `SendThatThrowsFailsOnlyItsRequest`
+`74f5854`, passes with the change and is red under the mutants of the flush below that redden `SendThatThrowsFailsOnlyItsRequest`
 (but the one that never takes frames off the queue). `throw 7` is `bugprone-std-exception-baseclass`, and a `NOLINT` needs your
 OK; the client's other `catch (...)` branches have no test for the same reason.
 
@@ -263,7 +263,7 @@ compiled five objects with no warning:
 | the close clears `connected_` after it destroys the requests | `ReleasedCallbackMayUseTheClient` (the destructor's request is sent, not queued); the three `CallbackReleased…` (124) |
 | the close clears `connected_` after the disconnect callback | the same, and the two `DisconnectCallbackMayRequest…` (124) |
 | the disconnect callback runs before the settling | `DisconnectCallbackRunsAfterTheSettling` and the two `DisconnectCallbackMayRequest…` |
-| a request sends under `queue_mu_`, as at `74af164` | `CallbackReleasedInsideARequestsSendMayUseTheClient`, `CallbackReleasedWhileAnotherThreadSendsMayUseTheClient`, the two `DisconnectCallbackMayRequest…` (124) |
+| a request sends under `queue_mu_`, as at `74f5854` | `CallbackReleasedInsideARequestsSendMayUseTheClient`, `CallbackReleasedWhileAnotherThreadSendsMayUseTheClient`, the two `DisconnectCallbackMayRequest…` (124) |
 | a request takes `send_mu_` first, even when `connected_` reads false | the two `CallbackReleasedInside…`, `CallbackReleasedWhileAnotherThreadSendsMayUseTheClient`, the two `DisconnectCallbackMayRequest…` (124) |
 | the flush sends a frame whose request is gone | `QueuedRequestIsSettledAndNeverSent`, `GivenUpRequestIsNotSent` |
 | the flush stops at a send that throws and queues the rest again | `SendThatThrowsFailsOnlyItsRequest`, `NewRequestIsSentAfterTheBacklog`, `UnsubscribeThatThrowsIsReported` |
@@ -333,7 +333,7 @@ Defaults stand if you approve the plan as written.
   takes, the frame then goes out on the new connection, ahead of the flush, where the venue may act on it or make the
   subscription, and its answer reaches no handler. An independent review showed it with a model transport that follows
   ixwebsocket's order; the thread must stall through a TCP, TLS and WebSocket handshake between two adjacent statements. At
-  `74af164` the same interleaving was answered as usual, since the close settled nothing. The client cannot tell which
+  `74f5854` the same interleaving was answered as usual, since the close settled nothing. The client cannot tell which
   connection the transport used: `IWsConnection` says nothing of it, and every design that closes this needs a transport that
   does. *Default:* the comments above `execute_async` and `subscribe_async` say it (`"connection closed"` already says that the
   venue may have acted), and Step 0 opens an issue (D6's third). *Alternative:* add to `IWsConnection` what the client needs
@@ -344,21 +344,21 @@ Defaults stand if you approve the plan as written.
   1. *Common WS client: cancelling a subscription destroys its callback while the client holds its lock.* Labels `bug`,
      `common`; milestone 7. `cancel_subscription` erases the subscription's callback from `subscriptions_` under `subs_mu_`. When
      that callback holds the last reference to an object whose destructor cancels another subscription of the client, the second
-     cancel takes `subs_mu_` again and the thread deadlocks. Measured at `74af164` with a scratch harness: `cancel()` never
+     cancel takes `subs_mu_` again and the thread deadlocks. Measured at `74f5854` with a scratch harness: `cancel()` never
      returns (killed by `timeout 10`). The same defect in `CoinbaseStreamClient` is
      [#96](https://github.com/tomlin256/cryptocogs/issues/96), an issue of plan coinbase-subscribe-that-throws. It is
      [#95](https://github.com/tomlin256/cryptocogs/issues/95).
   2. *Common WS client: each push runs a fresh copy of the subscription's callback.* Labels `bug`, `common`; no milestone (none
      of the milestones is about dispatch). `on_raw_message` copies the callback out of `subscriptions_` for every push and calls
      the copy, so state that the callback keeps does not persist, and each push copies what it captured (an allocation, since the
-     wrapper around the caller's callback does not fit `std::function`'s buffer). Measured at `74af164` with a scratch harness: a
+     wrapper around the caller's callback does not fit `std::function`'s buffer). Measured at `74f5854` with a scratch harness: a
      `mutable` counter in a subscription's callback reads 1 on each of three pushes. Plan coinbase-subscribe-that-throws makes
      Coinbase's callback one object whose state persists, so the two clients would differ until this is fixed. It is
      [#97](https://github.com/tomlin256/cryptocogs/issues/97).
   3. *Common WS client: a frame that is being sent when the connection closes can go out on the transport's next connection,
      after its request was settled.* Labels `bug`, `common`; milestone 7. What D5 describes, and its alternative as the fix:
      `IWsConnection` tells the client which connection a send went to, or refuses a frame meant for an earlier one. Shown by the
-     review's model transport; the plan's change makes the request's outcome `"connection closed"`, where at `74af164` the request
+     review's model transport; the plan's change makes the request's outcome `"connection closed"`, where at `74f5854` the request
      was answered on the new connection. It is [#98](https://github.com/tomlin256/cryptocogs/issues/98).
 
 ## Steps
@@ -376,7 +376,7 @@ labels and milestone (read back with `gh issue view`) and is linked from here.
 
 ### Step 1: the tests, then the change
 
-The prototype is one commit on a worktree branch made from `74af164`, whose diff touches only the five files above.
+The prototype is one commit on a worktree branch made from `74f5854`, whose diff touches only the five files above.
 
 1. Before the change, read each checkpoint tree's number of tests with `ctest -N`.
 2. Cherry-pick the prototype onto `main`, and read its diff.
@@ -395,7 +395,7 @@ The prototype is one commit on a worktree branch made from `74af164`, whose diff
 - the gate reports nothing in `bench-macos-arm64`, and no build has a warning;
 - the commit is pushed.
 
-(That the seventeen fail or hang at `74af164`, and the mutants, are recorded above from the prototype.)
+(That the seventeen fail or hang at `74f5854`, and the mutants, are recorded above from the prototype.)
 
 ### Step 2: the record
 
@@ -454,7 +454,7 @@ The prototype is one commit on a worktree branch made from `74af164`, whose diff
 
 ## Outcome
 
-**Step 0** (`ffb4076`). The plan is committed and pushed, with plan coinbase-subscribe-that-throws. The push changes
+**Step 0** (`38c2d93`). The plan is committed and pushed, with plan coinbase-subscribe-that-throws. The push changes
 documentation only and starts no CI run, so `debug-macos-arm64` was built first (it compiled nothing) and its suite run: 759 of
 759. #94 and #92 each have a comment with this plan's path, what was measured, the change, the answers to D2 to D5, the issues
 of D6 and the release. The issues of D6 are [#95](https://github.com/tomlin256/cryptocogs/issues/95),
@@ -462,7 +462,7 @@ of D6 and the release. The issues of D6 are [#95](https://github.com/tomlin256/c
 `common`; #95 and #98 in milestone 7, #97 in none), read back with `gh issue view`. Each text was audited before it was posted.
 The prototype's worktree was removed after its commit was checked to be on its branch.
 
-**Step 1** (`e9b1674`). Before the change the five checkpoint trees had 773, 893, 773, 776 and 775 tests, in the order of the
+**Step 1** (`4fc5a15`). Before the change the five checkpoint trees had 773, 893, 773, 776 and 775 tests, in the order of the
 table below (plan coinbase-subscribe-that-throws's fourteen among them). The prototype was cherry-picked onto `main` unchanged:
 `git diff` of its five files against the prototype's branch showed nothing. Each tree was then built and its whole suite run:
 
@@ -489,5 +489,5 @@ sees, the answers to D2 to D5, the release and the issues of D6. Not in the plan
 common-ws-request-that-times-out and common-ws-request-that-throws, which said that #94, #91 and #92 are open, now say that they
 are closed.
 
-Left for later: the CI runs on `e9b1674`, which were queued when this was written, and the nightly sanitizers run, the first
+Left for later: the CI runs on `4fc5a15`, which were queued when this was written, and the nightly sanitizers run, the first
 build of this code with GCC 15 under ThreadSanitizer.

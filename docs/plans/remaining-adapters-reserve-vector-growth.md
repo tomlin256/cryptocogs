@@ -2,7 +2,7 @@
 
 **Status:** Done
 **Depends on:** [Kraken performance profiling](kraken-performance-profiling.md),
-[Kraken `.reserve()` fix](kraken-reserve-vector-growth.md) (v0.5.3, HEAD `cd521c8`)
+[Kraken `.reserve()` fix](kraken-reserve-vector-growth.md) (v0.5.3, HEAD `46b45f9`)
 **Closes:** [GitHub issue #22](https://github.com/tomlin256/cryptocogs/issues/22) — "Review
 Binance/Coinbase/Crypto.com adapters for the same JSON-parse + unreserved-vector patterns as plan 025/026"
 

@@ -1,7 +1,7 @@
 # Pre-size `std::vector` growth in Kraken `from_json` (`.reserve()`)
 
 **Status:** Done
-**Depends on:** [Kraken performance profiling](kraken-performance-profiling.md) (v0.5.3, HEAD `d844f42`)
+**Depends on:** [Kraken performance profiling](kraken-performance-profiling.md) (v0.5.3, HEAD `a82731e`)
 
 ## Motivation
 

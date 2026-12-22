@@ -1,6 +1,6 @@
 # Install rules + CMake package config
 
-**Status**: Done — implemented in commits `cbbe1a8` + docs wrap-up
+**Status**: Done — implemented in commits `ccb241b` + docs wrap-up
 **Branch**: `feature/multi-exchange-abstraction`
 
 > **Done**: `cmake --install` lays down the four static libs, the public headers

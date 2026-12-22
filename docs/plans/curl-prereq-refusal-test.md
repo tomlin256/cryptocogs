@@ -24,7 +24,7 @@ refuses it, so no test can make `perform` meet a refusal, and the plan of v2.2.0
 dropped the check from `perform` should therefore leave every test green; Step 1 begins by showing it. A defect that a known design
 can close is closed and not parked as a known gap: this plan is that design, with its cost.
 
-### What I checked (2026-11-23, `8f28558`)
+### What I checked (2026-11-23, `df237f9`)
 
 A scratch harness, not in the repo: Apple clang 21.0.0, libcurl 8.7.1, `-std=c++23 -O2 -Wall -Wextra -Wpedantic`, no warning. It
 makes the two `curl_easy_setopt` calls that `perform` makes for a POST or a DELETE, each answer compared with `CURLE_OK`, directly
@@ -183,16 +183,16 @@ Steps 0 to 3 are done (2026-11-23). Counts and figures are measured.
 
 | Step | Commit |
 |---|---|
-| 0 | `367e387` `docs(plan): curl-prereq-refusal-test approved as written`; pushed, and #70 commented with the plan's URL |
-| 1 | `6aad06c` `test: hold_to_one_write is handed a libcurl that refuses a pre-request option` |
-| 2 | `8bbe726` `docs: plan curl-prereq-refusal-test records its outcome`; pushed with Step 1, and #70 closed with its comment |
+| 0 | `933e0d9` `docs(plan): curl-prereq-refusal-test approved as written`; pushed, and #70 commented with the plan's URL |
+| 1 | `9deaf59` `test: hold_to_one_write is handed a libcurl that refuses a pre-request option` |
+| 2 | `12dae87` `docs: plan curl-prereq-refusal-test records its outcome`; pushed with Step 1, and #70 closed with its comment |
 | 3 | the commit that holds this record |
 
 ### Start from green, and the gap shown
 
-`debug-macos-arm64`, Apple clang 21.0.0, libcurl 8.7.1, the clang-tidy gate on, at `367e387`: built with no warning, **683 of 683**.
+`debug-macos-arm64`, Apple clang 21.0.0, libcurl 8.7.1, the clang-tidy gate on, at `933e0d9`: built with no warning, **683 of 683**.
 
-The gap: a scratch copy of `367e387` (298 files, an offline tree named `scratch`) in which the two `require_option` wrappers of `perform`
+The gap: a scratch copy of `933e0d9` (298 files, an offline tree named `scratch`) in which the two `require_option` wrappers of `perform`
 were removed, so that the answers are ignored. 42 objects built, no warning. `test_http_client`: **22 of 22 green**, and the options
 test and the three POST and DELETE connection tests green when run alone. Nothing in the suite notices: the problem of #70, measured.
 
@@ -256,7 +256,7 @@ of a request on a reused connection (plan curl-post-connection-reuse, table 1) i
 
 ### After the push (Step 3)
 
-The push was `367e387..8bbe726`, Steps 1 and 2 together. The Mac sanitizer trees were run after it, and its two CI runs were read once
+The push was `933e0d9..12dae87`, Steps 1 and 2 together. The Mac sanitizer trees were run after it, and its two CI runs were read once
 they had finished; none was waited for or dispatched.
 
 | Run | Result |

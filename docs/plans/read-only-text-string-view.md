@@ -11,7 +11,7 @@ this serves none of them, so #86 stays without one.
 
 ## Problem
 
-Measured at `a453ef4` (v3.0.0) with `grep -rn "const char\*" src include tests`: 167 lines.
+Measured at `0dd95cf` (v3.0.0) with `grep -rn "const char\*" src include tests`: 167 lines.
 
 | Kind | Where | Lines | Here |
 |---|---|---|---|
@@ -27,7 +27,7 @@ Every function of the first row has internal linkage (an anonymous namespace, or
 
 ### What a `std::string_view` breaks (measured)
 
-A scratch copy of `a453ef4` with the 160 in-scope lines turned into `std::string_view`, and every unit of the project compiled with
+A scratch copy of `0dd95cf` with the 160 in-scope lines turned into `std::string_view`, and every unit of the project compiled with
 `-fsyntax-only` and the flags of its compile database (the 107 of `debug-macos-arm64`, and the 7 benchmarks of the bench tree):
 17 of the 114 units fail, on 76 lines; the unchanged copy compiles all 114. Every failure is of one kind, a view where a
 `std::string` is wanted: a `const std::string&` or `std::string` parameter, a `std::string` member of an aggregate, or
@@ -195,7 +195,7 @@ Each step adds its record here when it is done.
 
 ### Step 0
 
-`462ef64` `docs(plan): read-only-text-string-view approved as written`, pushed (documentation only, so no CI run). D1's issue is
+`33dfe0a` `docs(plan): read-only-text-string-view approved as written`, pushed (documentation only, so no CI run). D1's issue is
 #87 (`enhancement`, no milestone, as none of the open ones fits), its body the measurement of D1 and the two designs a major
 could choose. #86 has a comment with this plan's URL and what it does and leaves. Both texts passed `check_public_leaks.py --tree`
 (exit 0) before they were posted; the label and milestone of #87 were read back with `gh issue view`. The repository has kind
@@ -203,22 +203,22 @@ labels only, so #87 has no area.
 
 ### Step 1 — Library helpers
 
-`fbb353e`: the eight files of the table, fifteen helper lines and the three digit tables (D2). `grep -rn "const char\*" src`
+`e172428`: the eight files of the table, fifteen helper lines and the three digit tables (D2). `grep -rn "const char\*" src`
 prints `credentials_file.cpp:49` alone. *Checkpoint:* `debug-macos-arm64` 736 of 736; `build/bench-macos-arm64` built, and the
 `clang_tidy_` tests of the eight units pass; `release-`, `asan-` and `tsan-linux-arm64` (GCC 13) recompiled the eight units with
-no warning, and pass 736, 739 and 738. CI on `fbb353e`: both workflows green.
+no warning, and pass 736, 739 and 738. CI on `e172428`: both workflows green.
 
 ### Step 2 — Test fixtures
 
-`ea75590`: the 111 fixtures, the five helpers, the 13 `inject_message` and 4 `return` calls, and the two benchmarks. *Checkpoint:*
+`781cb25`: the 111 fixtures, the five helpers, the 13 `inject_message` and 4 `return` calls, and the two benchmarks. *Checkpoint:*
 the 10 unit tests and 4 benchmarks that include a fixture rebuilt; 736 of 736; 120 of 120 `clang_tidy_` tests; both benchmarks
-run; the Linux trees pass 736, 739 and 738 with no warning. CI on `ea75590`: both workflows green.
+run; the Linux trees pass 736, 739 and 738 with no warning. CI on `781cb25`: both workflows green.
 
 *The two benchmarks, before and after* (left for later; measured after the push). `coinbase_benchmarks` and `kraken_benchmarks`
-built `RelWithDebInfo` from `git archive` copies of `fbb353e` (the frame built in the timed loop) and `ea75590` (built before it),
+built `RelWithDebInfo` from `git archive` copies of `e172428` (the frame built in the timed loop) and `781cb25` (built before it),
 `BM_OnRawMessage_TickerPush`, two rounds of ten repetitions:
 
-| Benchmark | `fbb353e`, mean of each round | `ea75590`, mean of each round | Change |
+| Benchmark | `e172428`, mean of each round | `781cb25`, mean of each round | Change |
 |---|---|---|---|
 | Kraken | 2263, 2252 ns | 2221, 2202 ns | −46 ns (−2.0%) |
 | Coinbase | 2266, 2232 ns | 2273, 2277 ns | +26 ns, inside the 34 ns between its two rounds before |
@@ -229,20 +229,20 @@ plan kraken-performance-profiling) are from another machine state and are not co
 
 ### Step 3 — Test strings and demos
 
-`3a4171e`: the 24 lines; 53 calls convert, and the loop of `GetsKeepSharingOneConnection` takes a `const std::string`, the 54th
+`4daa07c`: the 24 lines; 53 calls convert, and the loop of `GetsKeepSharingOneConnection` takes a `const std::string`, the 54th
 line that the measurement found. `performance-for-range-copy` does not report that loop variable. *Checkpoint:* 12 units rebuilt;
 736 of 736; the `--help` and `ticker --help` of both demos are byte for byte what they printed before; 120 of 120 `clang_tidy_`
 tests; the Linux trees pass 736, 739 and 738. `grep -rn "const char\*" src include tests` prints the seven C-interface lines and
-the two constants of #87. CI on `3a4171e`: both workflows green.
+the two constants of #87. CI on `4daa07c`: both workflows green.
 
 ### Step 4 — The gate
 
-`a734d0d`: `check_read_only_text.cmake` and its fixtures, registered at the top level in a section of their own in
+`1aac452`: `check_read_only_text.cmake` and its fixtures, registered at the top level in a section of their own in
 `tests/CMakeLists.txt`, and the rule in `CLAUDE.md`'s coding conventions (19918 → 20234 bytes). The rule says a little more than
 the line quoted in Step 4: the `const std::string_view` parameter, and `std::string(view)` where a `std::string` is wanted.
 
 - The checkout passes: 182 files read, 7 lines of a C interface, 2 of the constants; 0.09 s.
-- A copy of `a453ef4` is refused on 158 lines: the same file-and-line list that `grep` gives there, less the exceptions.
+- A copy of `0dd95cf` is refused on 158 lines: the same file-and-line list that `grep` gives there, less the exceptions.
 - The fixtures have 14 checkouts, 5 accepted and 9 refused, five more than Step 4 lists (two kinds of file outside what it reads,
   a comment, the line numbers, and an exception on another line). Ten hand-made changes to a copy of the check each fail at least
   one case: no taking out of signed and unsigned char (`bytes_and_buffers`); no swap of the characters a list treats as its own
@@ -255,7 +255,7 @@ the line quoted in Step 4: the `const std::string_view` parameter, and `std::str
   `src/coinbase/rest_api.cpp:26`.
 
 *Checkpoint:* `debug-macos-arm64` 738 of 738; the Linux trees pass 738, 741 and 740, the two new tests in each. No C++ changed, so
-no `clang_tidy_` test was run again; the bench tree was configured again and its checks pass. CI on `a734d0d`: both workflows
+no `clang_tidy_` test was run again; the bench tree was configured again and its checks pass. CI on `1aac452`: both workflows
 green.
 
 ### Step 5 — Outcome

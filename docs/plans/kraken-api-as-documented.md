@@ -22,7 +22,7 @@ answers to one request (D4); Kraken's FIX, Futures and WebSocket v1 APIs; the ot
 
 ## Problem
 
-Measured at `1696513` (v2.2.1) against Kraken's docs as downloaded on 2026-11-29: the Spot REST OpenAPI document
+Measured at `3e52f96` (v2.2.1) against Kraken's docs as downloaded on 2026-11-29: the Spot REST OpenAPI document
 (`openapi/spot-rest.yaml`, version 1.1.0) and the 19 Spot WebSocket v2 reference pages.
 
 | Area | Types | Documented, and not covered by the type | Found by reading, not by name |
@@ -51,7 +51,7 @@ answers of `batch_add` and `cancel_order` are read from keys that the documented
 because the fixtures are synthetic and were written to the code (F27). The REST order request loses a stop-limit's limit price,
 sends a leverage of 5 for any margin order, and drops nine order fields without a word (F2 to F4).
 
-### What the two issues say, and what holds (`1696513`)
+### What the two issues say, and what holds (`3e52f96`)
 
 - **#66.** `SubscribeRequest` has `snapshot` and `snapshot_trades` and no `snap_orders` or `snap_trades`
   (`include/exchange/kraken/ws_api.hpp:278`, `src/kraken/ws_api.cpp:319`): holds. The executions page lists, besides the two, four
@@ -64,7 +64,7 @@ sends a leverage of 5 for any margin order, and drops nine order fields without 
   more parameters (the appendix); `OrderInfo` lacks ten more fields, and reads the nullable `userref` with `get<int64_t>()`, which
   throws on `null` (F8).
 
-### What I checked (2026-11-29, `1696513`)
+### What I checked (2026-11-29, `3e52f96`)
 
 - **The docs.** The OpenAPI document and the Markdown of each WebSocket page, downloaded into a scratch directory; Kraken's
   authentication guide for `otp` and the signature; Kraken's Go SDK for how a request with a query is signed (F12).
@@ -342,7 +342,7 @@ closed.
 The README's Kraken sections (the sentence that one `OrderParams` serves both transports; the subscription parameters; the level3
 sentence; the dead man's switch), the comment at the top of each header that Steps 1 to 6 changed (R8), and
 `docs/agent-add-exchange.md` where it names a Kraken type that changed. The migration table for the release notes, written into
-this plan's *Outcome* from the diff of `include/` (`git diff 1696513 -- include`): every member removed or renamed, and what
+this plan's *Outcome* from the diff of `include/` (`git diff 3e52f96 -- include`): every member removed or renamed, and what
 replaces it.
 *Done when:* every C++ block of the README is held (`test_readme_snippets`) and no README or header text names a member that is
 gone.
@@ -396,7 +396,7 @@ they have finished. A finding gets its own issue.
 - **clang-tidy 23** reads every new optional through `ASSERT_HAS_VALUE` (`CLAUDE.md`, *Tests*).
 - **`CLAUDE.md`** (19918 of 21000 bytes) changes at the release only, by one number.
 - **This plan names no plan path that does not exist,** because `test_plan_docs` reads every file for `docs/plans/<x>`.
-- **Hash and date assumptions:** every figure is at `1696513`, 2026-11-29; each step measures again.
+- **Hash and date assumptions:** every figure is at `3e52f96`, 2026-11-29; each step measures again.
 
 ## Outcome
 
@@ -404,7 +404,7 @@ Each step adds its record here when it is done.
 
 ### Step 0
 
-`3f84946` `docs(plan): kraken-api-as-documented approved as written`: the plan and its appendix, pushed (documentation only, so no
+`135b644` `docs(plan): kraken-api-as-documented approved as written`: the plan and its appendix, pushed (documentation only, so no
 CI run). Issues opened, each body naming this plan and quoting its rows: #77 WS subscriptions (`bug`, `enhancement`), #78 WS
 channel messages (`enhancement`), #79 WS trading methods (`bug`), #80 REST account data (`bug`, `enhancement`), #81 REST trading
 (`bug`) and #82 REST market data, funding, earn and `otp` (`enhancement`), all in the milestone; #83 the common client's second
@@ -414,7 +414,7 @@ labels and milestones were read back with `gh issue list`.
 
 ### Step 1 — WebSocket subscriptions (#66, #77)
 
-*Start from green.* `debug-macos-arm64` at `e1b631f`: the **602 of 602** of *What I checked*; nothing but documentation changed
+*Start from green.* `debug-macos-arm64` at `7d77756`: the **602 of 602** of *What I checked*; nothing but documentation changed
 since.
 
 *Measured first* (scratch scripts on `wss://ws.kraken.com/v2`, 2026-11-29):
@@ -459,7 +459,7 @@ cancelled through its handle, and the four unsubscribes were answered `"success"
   `debug-linux-arm64`, `-j4`): `release-`, `asan-` and `tsan-linux-arm64` built in full, 156, 158 and 157 objects, no warning.
 - The comparison scripts: the subscribe, acknowledgement and unsubscribe columns of the channel table read "—".
 
-Committed as `9f08a7b` and pushed; #66 and #77 are closed with their comments.
+Committed as `62fa74b` and pushed; #66 and #77 are closed with their comments.
 
 *What differed from the plan.*
 - The instrument unsubscribe sends two members that its page does not list there, because the venue needs them. They are
@@ -473,7 +473,7 @@ Committed as `9f08a7b` and pushed; #66 and #77 are closed with their comments.
 
 ### Step 2 — WebSocket channel messages (#78)
 
-*Start from green.* `9f08a7b`, the Step 1 checkpoint.
+*Start from green.* `62fa74b`, the Step 1 checkpoint.
 
 *Measured first.* Frames captured from the public endpoint (2026-11-29) for the fixtures: a ticker snapshot (with `timestamp`, and
 a `trades` that the page does not list), a book update (with `timestamp`), the instrument snapshot (3787 assets and 1793 pairs; a
@@ -518,7 +518,7 @@ them tokenised, with a `multiplier`), 1793 pairs, and 291 with a `margin_initial
 - The comparison scripts: the message columns of the channel table read "—", once the script read the level3 types and the
   status structs of `types.cpp`.
 
-Committed as `ec21b65` and pushed; #78 is closed with its comment.
+Committed as `283e8e4` and pushed; #78 is closed with its comment.
 
 *What differed from the plan.*
 - Fields that a live frame or a page's example carries and the page's field list does not (`trades` on the ticker,
@@ -529,7 +529,7 @@ Committed as `ec21b65` and pushed; #78 is closed with its comment.
 
 ### Step 3 — WebSocket trading methods (#79)
 
-*Start from green.* `ec21b65`, the Step 2 checkpoint.
+*Start from green.* `283e8e4`, the Step 2 checkpoint.
 
 *The change.*
 - `CancelAllOrdersAfterRequest` and `CancelAllOrdersAfterResponse` (D6) send and read `cancel_all_orders_after`, the answer's
@@ -561,7 +561,7 @@ error example), and nine concepts hold the removed members gone. `test_order_typ
 - GCC 15.2: the three trees built in full, 157, 159 and 158 objects, no warning.
 - The comparison scripts: every row of the methods table reads "—".
 
-Committed as `0d36e00` and pushed; #79 is closed with its comment. Nothing was run live: every method is private.
+Committed as `25bbacf` and pushed; #79 is closed with its comment. Nothing was run live: every method is private.
 
 *What differed from the plan.*
 - `OrderParams` keeps its `symbol`, `deadline` and `validate` members until Step 5: the REST AddOrder reads them, and Step 5
@@ -571,7 +571,7 @@ Committed as `0d36e00` and pushed; #79 is closed with its comment. Nothing was r
 
 ### Step 4 — REST account data (#67, #80)
 
-*Start from green.* `0d36e00`, the Step 3 checkpoint.
+*Start from green.* `25bbacf`, the Step 3 checkpoint.
 
 *Measured first.* The known answer for the signature over a path and its query: `openssl dgst` and the system `base64` reproduce
 `Sign_KnownAnswers`' documented `/0/private/Balance` answer exactly, and give
@@ -606,7 +606,7 @@ every order, trade, position and ledger field that no example carries. In `test_
 - The comparison scripts: the eleven account-data rows of both REST tables read "—" (Ledgers' list form shows its per-item
   `aclass`, which is not the deprecated parameter).
 
-Committed as `f3b5ae6` and pushed; #67 and #80 are closed with their comments. Nothing was run live: every request is private.
+Committed as `656761c` and pushed; #67 and #80 are closed with their comments. Nothing was run live: every request is private.
 
 *What differed from the plan.*
 - Two defects that the appendix did not list, found by testing against the document's examples (R7): the QueryOrders example
@@ -617,7 +617,7 @@ Committed as `f3b5ae6` and pushed; #67 and #80 are closed with their comments. N
 
 ### Step 5 — REST trading (#81)
 
-*Start from green.* `f3b5ae6`, the Step 4 checkpoint.
+*Start from green.* `656761c`, the Step 4 checkpoint.
 
 *The change.*
 - The trading section of `rest_api.hpp`: `RestPrice` (`absolute`, and `plus`, `minus` and `either` with a percent form; `str()`
@@ -655,7 +655,7 @@ examples of AddOrderBatch (two), EditOrder (two), AmendOrder, CancelAll, CancelO
   object and, for CancelOrderBatch, `txid` and `cl_ord_id`: the script compares them with the top-level parameters, and each is
   documented under `orders[]` or `cl_ord_ids[]`.
 
-Committed as `53e5e6d` and pushed; #81 is closed with its comment. Nothing was run live: every request is private.
+Committed as `cd40cd4` and pushed; #81 is closed with its comment. Nothing was run live: every request is private.
 
 *What differed from the plan.*
 - Two parse failures that the appendix did not list, found with the document's examples (R7): an AddOrderBatch order's `txid`
@@ -667,7 +667,7 @@ Committed as `53e5e6d` and pushed; #81 is closed with its comment. Nothing was r
 
 ### Step 6 — REST market data, funding, earn, subaccounts, and `otp` (#82)
 
-*Start from green.* `53e5e6d`, the Step 5 checkpoint, and `b806550`, its record.
+*Start from green.* `cd40cd4`, the Step 5 checkpoint, and `ae1ecbd`, its record.
 
 *Measured first.* The public parameters against `api.kraken.com` with curl, 2026-11-29. `execution_venue=bitnomial-exchange` (the
 WebSocket spelling) is answered "EGeneral:Invalid arguments", and `bitnomial_exchange` with the venue's pairs. Assets' `margin_rate`
@@ -719,7 +719,7 @@ AddOrder's body.
   every documented field read except AssetPairs' deprecated `lot`, `fees` and `fees_maker`. The cells that are not "—" are those
   that Steps 4 and 5 explain: the per-item fields of the Ledgers list form and of the two batches.
 
-Committed as `8de843c` and pushed; #82 is closed with its comment.
+Committed as `4d7b29c` and pushed; #82 is closed with its comment.
 
 *What differed from the plan.*
 - The DepositMethods example has `"limit":false`, which the appendix did not name: the old parser read `limit` as a string and threw
@@ -733,7 +733,7 @@ Committed as `8de843c` and pushed; #82 is closed with its comment.
 
 ### Step 7 — The prose
 
-*Start from green.* `8de843c`, the Step 6 checkpoint, and `ccaf065`, its record.
+*Start from green.* `4d7b29c`, the Step 6 checkpoint, and `8e03e72`, its record.
 
 *The change.*
 - The README's Kraken sections:
@@ -764,9 +764,9 @@ Committed as `8de843c` and pushed; #82 is closed with its comment.
 
 ### Step 8 — Record, and the milestone
 
-The commits, one for each step: Step 0 `3f84946` and `e1b631f`, Step 1 `9f08a7b`, Step 2 `ec21b65`, Step 3 `0d36e00`, Step 4
-`f3b5ae6`, Step 5 `53e5e6d`, Step 6 `8de843c`, Step 7 `7f1216c`; the records of Steps 1 to 6 are `f82381c`, `b806550` and
-`ccaf065`. Each step's checkpoint is in its record: green on Apple clang with the clang-tidy gate, on GCC 13.3 with the gate in
+The commits, one for each step: Step 0 `135b644` and `7d77756`, Step 1 `62fa74b`, Step 2 `283e8e4`, Step 3 `25bbacf`, Step 4
+`656761c`, Step 5 `cd40cd4`, Step 6 `4d7b29c`, Step 7 `716026a`; the records of Steps 1 to 6 are `213fbf0`, `ae1ecbd` and
+`8e03e72`. Each step's checkpoint is in its record: green on Apple clang with the clang-tidy gate, on GCC 13.3 with the gate in
 `ubuntu-dev`, and in the three trees of the workflows (and, from Step 5, a debug tree with the benchmarks) on GCC 15.2, with no
 warning anywhere. `debug-macos-arm64` went from 602 tests to 736, and from 746 to 856 with the gate. CI on `main`: both
 workflows green for each of the six commits of Steps 1 to 6; Step 7's runs had not finished when this was written.
@@ -783,8 +783,8 @@ change to code in a step of prose.
 ### Step 9 — Release v3.0.0 (D8)
 
 *Before the notes* (`docs/dev-recipes.md`).
-- `git log v2.2.1..HEAD`: every commit since the tag is this plan's, besides `1696513`, the docs commit that marked the plans of
-  v2.2.1 released. The tag is `4ce070b`; this plan measured at `1696513`, which has the same `include/` and `src/`.
+- `git log v2.2.1..HEAD`: every commit since the tag is this plan's, besides `3e52f96`, the docs commit that marked the plans of
+  v2.2.1 released. The tag is `e25fcb6`; this plan measured at `3e52f96`, which has the same `include/` and `src/`.
 - `git diff v2.2.1 -- include` changes only the Kraken headers. The eight issues that the release fixes are closed; #57 and
   #69, which the v2.2.1 notes list as open, are open still, and this release does not touch them.
 - The layout: a generated program printed `sizeof` and `alignof` of each struct of the Kraken headers at `v2.2.1` (`git archive`
@@ -792,34 +792,34 @@ change to code in a step of prose.
   change size, none changes alignment, 3 are gone and 17 are new; the notes list them.
 
 *The release.*
-- `decaf29` `chore: bump version to 3.0.0`: the `project(...)` line; the README's `GIT_TAG`, its two `find_package(cryptocogs 3)`
+- `e8989f0` `chore: bump version to 3.0.0`: the `project(...)` line; the README's `GIT_TAG`, its two `find_package(cryptocogs 3)`
   lines and a sentence on moving from 2.x; the sentence of `CLAUDE.md`.
-- The gate on `decaf29`, no warning anywhere: `debug-macos-arm64` with the clang-tidy gate and the benchmarks, **856 of 856**;
+- The gate on `e8989f0`, no warning anywhere: `debug-macos-arm64` with the clang-tidy gate and the benchmarks, **856 of 856**;
   `release-macos-arm64`, **736 of 736**; in `ubuntu-dev`, `debug-linux-arm64` with the gate and the benchmarks, **856 of 856**
   (the bump recompiles nothing), and the `release-`, `asan-` and `tsan-linux-arm64` trees built; with GCC 15.2, the three trees
   and a debug tree with the benchmarks, built in full.
-- The annotated tag `v3.0.0` on `decaf29`, whose message starts `v3.0.0 - The Kraken API as documented`; `gh api` shows the tag
+- The annotated tag `v3.0.0` on `e8989f0`, whose message starts `v3.0.0 - The Kraken API as documented`; `gh api` shows the tag
   object pointing at the bump.
 - The [GitHub Release](https://github.com/tomlin256/cryptocogs/releases/tag/v3.0.0), marked Latest: the migration table,
   what was sent or read wrongly, what is added, the layout, the issues that stay open, and the gate. Its text and the tag's
   passed `check_public_leaks.py` (exit 0) first.
 - The notes say that an AddOrderBatch order carried six of its sixteen fields (`ordertype`, `type`, `volume`, `price`,
-  `cl_ord_id`, `userref`): the message of the Step 5 commit, `53e5e6d`, says four.
+  `cl_ord_id`, `userref`): the message of the Step 5 commit, `cd40cd4`, says four.
 
 ### Step 10 — After the push
 
-- On `decaf29`, with the options of `CLAUDE.md`, no warning in either build:
+- On `e8989f0`, with the options of `CLAUDE.md`, no warning in either build:
   - `asan-macos-arm64` (`ASAN_OPTIONS=detect_stack_use_after_return=1:strict_string_checks=1`,
     `UBSAN_OPTIONS=print_stacktrace=1`): **739 of 739**;
   - `tsan-macos-arm64` (`TSAN_OPTIONS=second_deadlock_stack=1`), configured here for the first time: **738 of 738**.
-- CI on `main`: both workflows green for each commit of Steps 1 to 7, and for the release commit `decaf29`. On `decaf29`,
+- CI on `main`: both workflows green for each commit of Steps 1 to 7, and for the release commit `e8989f0`. On `e8989f0`,
   `CMake on a single platform` is one job of 14 steps with no annotation, and `clang-tidy` is one job of 9 steps with no annotation. The docs commits start no
   run, and the nightly `sanitizers.yml` covers the x86_64 sanitizer trees.
 - No finding, so no issue.
 
 ### Migration from v2.2.1
 
-From `git diff 1696513 -- include`, compared member by member: every public member that is removed, renamed or retyped, and
+From `git diff 3e52f96 -- include`, compared member by member: every public member that is removed, renamed or retyped, and
 what replaces it. New members, types and converters are not listed; the header comments say what each sends and reads.
 
 **REST** (`exchange::kraken::rest`)

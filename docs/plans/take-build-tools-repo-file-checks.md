@@ -47,7 +47,7 @@ One step, one commit.
 
 ## Outcome
 
-- **Step 1** (`748ce52`). The copy is v0.2.0, build-tools `5ea672f`. The full build and ctest pass on the Mac (release
+- **Step 1** (`b741d2e`). The copy is v0.2.0, build-tools `349b597`. The full build and ctest pass on the Mac (release
   819 of 819, debug 819 of 819, asan 822 of 822, tsan 821 of 821) and in `ubuntu-dev` (release 819 of 819, asan 822 of
   822, tsan 821 of 821), as does clang-tidy there as its workflow runs it, 120 of 120. Each tree lost
   `test_claude_md_budget_fixtures` and gained nothing.

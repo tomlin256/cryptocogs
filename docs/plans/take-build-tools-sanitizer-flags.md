@@ -57,7 +57,7 @@ Step 6 of build-tools' plan sanitizer-flags
 
 ## Outcome
 
-- **Step 1** (`a78d728`). The copy is v0.3.0, build-tools `92b2d06`. The full build and ctest pass on the Mac (release
+- **Step 1** (`ee449b2`). The copy is v0.3.0, build-tools `1fdac0c`. The full build and ctest pass on the Mac (release
   818 of 818, debug 818 of 818, asan 821 of 821, tsan 820 of 820) and in `ubuntu-dev` (release 818 of 818, asan 821 of
   821, tsan 820 of 820), as does clang-tidy there as its workflow runs it, 120 of 120. Each tree lost
   `test_sanitize_flags` and gained nothing.

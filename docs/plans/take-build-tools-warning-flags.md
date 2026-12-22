@@ -62,7 +62,7 @@ One step, one commit.
 
 ## Outcome
 
-As planned, in `40889a3`, with two parameters other than the plan's. The copy is build-tools v0.5.0, commit `68a8a2f`.
+As planned, in `7ad102c`, with two parameters other than the plan's. The copy is build-tools v0.5.0, commit `8d55556`.
 
 - **Mac** (CMake 4.5.1, Apple clang 21): release 818 of 818, debug 818 of 818, asan 821 of 821, tsan 820 of 820, and
   the benchmark tree (`build/bench-macos-arm64`: Debug, with the benchmarks and the clang-tidy gate on) 938 of 938. Each

@@ -53,7 +53,7 @@ One step, one commit.
 
 ## Outcome
 
-- **Step 1** (`f326e29`). The copy is v0.1.1, build-tools `73afc71`. Every compile and link argument of the three Mac
+- **Step 1** (`f7cb1ea`). The copy is v0.1.1, build-tools `7f60aea`. Every compile and link argument of the three Mac
   trees, of a debug tree with the benchmarks and of a sanitized parent is as before, order included; the two scratch trees
   differ only in the version directory of an OpenSSL that Homebrew upgraded between their two configures. Four hand-made
   changes to scratch copies each fail the parent cases of `test_sanitize_option`: the include at the top level only, the

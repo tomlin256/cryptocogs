@@ -17,7 +17,7 @@ out (`Server returned nothing`, `Failure when receiving data from the peer`): a 
 `perform` sets no timeout. libcurl's `CURLOPT_TIMEOUT` defaults to 0 (no limit), so a server that accepts a connection and never answers
 blocks the caller's thread forever; one that never completes the TCP handshake blocks it for libcurl's default connect timeout, 300 s.
 Every adapter's `execute()` calls `perform` on the caller's own thread, so in a trading loop the thread that hangs is the one that would
-cancel orders, and the adapters' `catch` never gets to report `request failed: …`. The issue's reproduction (2026-11-06, `c4780f2`):
+cancel orders, and the adapters' `catch` never gets to report `request failed: …`. The issue's reproduction (2026-11-06, `9bc7306`):
 `perform` on a plain GET was still blocked when a 6 s alarm fired (exit 142).
 
 ### What I checked (2026-11-06)
@@ -264,10 +264,10 @@ for it, and `v2.1.0` was released on 2026-11-06 for [#48](https://github.com/tom
 
 | Step | Commit | What |
 |---|---|---|
-| 0 | `3e6f2e8` | this plan, approved as written |
-| 1 | `f4d74cf` | `HttpTimeouts`; `perform` sets `CURLOPT_NOSIGNAL`, `CURLOPT_CONNECTTIMEOUT_MS` and `CURLOPT_TIMEOUT_MS` on each call, after the reset; the text of a timeout; `SilentListener`; seven tests |
-| 2 | `7359107` | the four REST clients take `HttpTimeouts` and hand it to the transport; four tests |
-| 3 | `023fa0b` | `README.md`, `CLAUDE.md` and this *Outcome*; #56 closed by hand after the push |
+| 0 | `e796429` | this plan, approved as written |
+| 1 | `e8baa6f` | `HttpTimeouts`; `perform` sets `CURLOPT_NOSIGNAL`, `CURLOPT_CONNECTTIMEOUT_MS` and `CURLOPT_TIMEOUT_MS` on each call, after the reset; the text of a timeout; `SilentListener`; seven tests |
+| 2 | `6432373` | the four REST clients take `HttpTimeouts` and hand it to the transport; four tests |
+| 3 | `d7f54e5` | `README.md`, `CLAUDE.md` and this *Outcome*; #56 closed by hand after the push |
 | 4 | the commit that adds the last section below | the record of the sanitizer runs |
 
 ### Red, then green
@@ -343,10 +343,10 @@ Each test sees its own client alone, which is what a test of the wiring should d
 | Crypto.com-only (the other three exchanges off), gate on, after Step 2 | built with no warning and listed with `ctest -N`, not run: 205 tests, 35 gate tests and 170 others, of which 153 gtests, 14 of them `CurlHttpClient` (9 `CurlHttpClientPerform`, 5 `CurlHttpClientTimeouts`) and 7 `CryptoComClient` |
 | `ubuntu-dev` `debug-linux-arm64` (GCC 13.3, `-Werror`), after Step 1 | 577 of 577; no warning |
 | `ubuntu-dev` `debug-linux-arm64`, after Step 2 | 581 of 581; no warning; the eight gate units of the files that Step 2 touched pass under clang-tidy 23 |
-| CI `release-linux-x86_64` (GCC 15.2), `f4d74cf` | 577 of 577, 20.4 s of tests; the job took 2 min 11 s |
-| CI `clang-tidy`, `f4d74cf` | 95 of 95, 157.0 s of tests; the job took 3 min 37 s |
-| CI `release-linux-x86_64`, `7359107` | 581 of 581, 16.6 s of tests; the job took 4 min 36 s |
-| CI `clang-tidy`, `7359107` | 95 of 95, 148.1 s of tests; the job took 3 min 25 s |
+| CI `release-linux-x86_64` (GCC 15.2), `e8baa6f` | 577 of 577, 20.4 s of tests; the job took 2 min 11 s |
+| CI `clang-tidy`, `e8baa6f` | 95 of 95, 157.0 s of tests; the job took 3 min 37 s |
+| CI `release-linux-x86_64`, `6432373` | 581 of 581, 16.6 s of tests; the job took 4 min 36 s |
+| CI `clang-tidy`, `6432373` | 95 of 95, 148.1 s of tests; the job took 3 min 25 s |
 
 The gate's 95 units did not change, as planned: no `.cpp` was added. `CLAUDE.md` carries the new numbers: 552 → 563 gtests and 570 → 581
 in ctest; the Crypto.com-only line 145 → 153 gtests (the Crypto.com suite 94 → 95) and 162 → 170; 7 `CurlHttpClient::perform` tests → 14
@@ -378,7 +378,7 @@ constructor, the namespace row, and the two *Coding conventions* bullets (the on
 
 ### After the push (Step 4)
 
-Run on `023fa0b`, which has the code of `7359107`. No finding, so no issue.
+Run on `d7f54e5`, which has the code of `6432373`. No finding, so no issue.
 
 | Tree | Result |
 |---|---|
@@ -386,7 +386,7 @@ Run on `023fa0b`, which has the code of `7359107`. No finding, so no issue.
 | `tsan-macos-arm64` with `TSAN_OPTIONS=second_deadlock_stack=1` | 583 of 583, 21.7 s of tests; no report; no warning |
 | CI `Sanitizers`, `which=asan` (Linux, GCC 15.2, LeakSanitizer on), run 42286334863 | 584 of 584, 39.0 s of tests; no report; the job took 10 min 26 s |
 | CI `Sanitizers`, `which=tsan`, run 42287925386 | 583 of 583, 35.0 s of tests; no report; the job took 5 min 31 s |
-| CI on the documentation commit `023fa0b`: `release-linux-x86_64`, `clang-tidy` | 581 of 581 (14.5 s of tests; the job took 40 s), 95 of 95 (101.9 s of tests; 2 min 41 s) |
+| CI on the documentation commit `d7f54e5`: `release-linux-x86_64`, `clang-tidy` | 581 of 581 (14.5 s of tests; the job took 40 s), 95 of 95 (101.9 s of tests; 2 min 41 s) |
 
 The 584 and 583 are the 581 and the sanitizer's own tests (the canaries and the coverage test). TSan was the one the plan watched: its
 slowdown moves the 1 ms limits, and every live test passed under it, on the Mac and in CI (the phase moves, the outcome does not).

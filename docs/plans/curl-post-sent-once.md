@@ -28,7 +28,7 @@ answering: a crash or restart after processing, a proxy that gives up on its ups
 the server is about to time out, is the request most exposed. Whether an exchange rejects a replay of the same signed request (a nonce
 that must increase, a client order id) is not checked here, as in the issue.
 
-### What I checked (2026-11-06, `db66a0a`)
+### What I checked (2026-11-06, `bca6539`)
 
 A scratch program, not in the repo: a raw-socket HTTP/1.1 keep-alive server on 127.0.0.1 (one `poll()` thread) that records every request
 it reads, with the connection it came on and how many requests that connection had carried, and that either answers 200 `ok` and keeps the
@@ -272,11 +272,11 @@ Steps 0 to 4 are done (2026-11-06); Steps 3 and 4 are at the end of this section
 
 | Step | Commit | What |
 |---|---|---|
-| 0 | `03d2d94` | this plan, approved as written |
-| 1 | `1a34a3e` | `perform` sets `CURLOPT_FRESH_CONNECT` on every request that is not a GET, on each call, after the reset; `KeepAliveServer`; five tests |
-| 2 | `7ae151c` | `README.md`, `CLAUDE.md` and this *Outcome*; #58 closed by hand after the push |
-| 3 | `a46fbf8` | the record of the sanitizer runs |
-| 4 | `cec63b5` | `chore: bump version to 2.1.0`; the annotated tag `v2.1.0` on it and the GitHub release (Latest) |
+| 0 | `41317e4` | this plan, approved as written |
+| 1 | `ee35bd7` | `perform` sets `CURLOPT_FRESH_CONNECT` on every request that is not a GET, on each call, after the reset; `KeepAliveServer`; five tests |
+| 2 | `053cac0` | `README.md`, `CLAUDE.md` and this *Outcome*; #58 closed by hand after the push |
+| 3 | `924eb60` | the record of the sanitizer runs |
+| 4 | `3aa5b28` | `chore: bump version to 2.1.0`; the annotated tag `v2.1.0` on it and the GitHub release (Latest) |
 | 4 | the commit that adds the last section below | the record of the release, and the status lines of plans curl-header-list-append-failure, curl-handle-reset and curl-timeouts |
 
 ### Red, then green
@@ -336,8 +336,8 @@ Each new test 200 times in a row, `ctest --repeat until-fail:200`, as ctest runs
 | Crypto.com-only (the other three exchanges off), gate on, after Step 1 | built with no warning and run: 210 of 210, 35 gate tests and 175 others, of which 158 gtests, 19 of them `CurlHttpClient` (14 `CurlHttpClientPerform`, 5 `CurlHttpClientTimeouts`) |
 | `ubuntu-dev` `debug-linux-arm64` (GCC 13.3, `-Werror`), after Step 1 | 586 of 586; no warning; 18 objects compiled |
 | `ubuntu-dev` `debug-linux-arm64`, gate on (clang-tidy 23.1.6) | the 88 `clang_tidy_*` pass, `clang_tidy_tests_unit_test_http_client` (which includes the new header) among them; the gate switched off in the tree again |
-| CI `release-linux-x86_64` (GCC 15.2), `1a34a3e` | 586 of 586, 17.8 s of tests; the job took 6 min 4 s, of which the apt step took 3 min 57 s ([#41](https://github.com/tomlin256/cryptocogs/issues/41)) |
-| CI `clang-tidy`, `1a34a3e` | 95 of 95, 214.5 s of tests; the job took 4 min 42 s (clang-tidy 23.1.6) |
+| CI `release-linux-x86_64` (GCC 15.2), `ee35bd7` | 586 of 586, 17.8 s of tests; the job took 6 min 4 s, of which the apt step took 3 min 57 s ([#41](https://github.com/tomlin256/cryptocogs/issues/41)) |
+| CI `clang-tidy`, `ee35bd7` | 95 of 95, 214.5 s of tests; the job took 4 min 42 s (clang-tidy 23.1.6) |
 
 The gate's units did not change, as planned: no `.cpp` was added (88 in a default tree, 95 with the benchmarks, 35 in a Crypto.com-only
 one). `CLAUDE.md` carries the new numbers: 563 → 568 gtests and 581 → 586 in ctest; the Crypto.com-only line 153 → 158 gtests and 170 →
@@ -365,7 +365,7 @@ that a POST can reach the server twice, and a new bullet records this plan. `REA
 
 ### After the push (Step 3)
 
-Run on `7ae151c`, which has the code of `1a34a3e`. No finding, so no issue.
+Run on `053cac0`, which has the code of `ee35bd7`. No finding, so no issue.
 
 | Tree | Result |
 |---|---|
@@ -373,7 +373,7 @@ Run on `7ae151c`, which has the code of `1a34a3e`. No finding, so no issue.
 | `tsan-macos-arm64` with `TSAN_OPTIONS=second_deadlock_stack=1` | 588 of 588, 84.2 s of tests; no report; no warning; 18 objects compiled |
 | CI `Sanitizers`, `which=asan` (Linux, GCC 15.2, LeakSanitizer on), run 42295809369 | 589 of 589, 33.4 s of tests; no report; the job took 8 min 22 s |
 | CI `Sanitizers`, `which=tsan`, run 42297040688 | 588 of 588, 35.0 s of tests; no report; the job took 5 min 31 s |
-| CI on the documentation commit `7ae151c`: `release-linux-x86_64`, `clang-tidy` | 586 of 586 (16.1 s of tests; the job took 43 s), 95 of 95 (125.6 s of tests; 2 min 59 s) |
+| CI on the documentation commit `053cac0`: `release-linux-x86_64`, `clang-tidy` | 586 of 586 (16.1 s of tests; the job took 43 s), 95 of 95 (125.6 s of tests; 2 min 59 s) |
 
 The 589 and 588 are the 586 and the sanitizer's own tests (the canaries and the coverage test). The two Mac runs were serial, as the
 commands in `CLAUDE.md` are written, which is why their times are longer than the parallel runs of plan curl-timeouts. TSan was the one the plan
@@ -387,16 +387,16 @@ tests in CI and reported nothing.
 
 Rob asked for it (*"Do the release"*), so D4's "yes" ran, with the version that plans curl-timeouts and curl-post-sent-once named: `v2.1.0`,
 a minor release, for the fixes of plans curl-header-list-append-failure (#48), curl-handle-reset (#51), curl-timeouts (#56) and this one
-(#58), none of which was in a tag. The bump commit `cec63b5` changes `project(CRYPTOCOGS VERSION …)` in `CMakeLists.txt` and the `GIT_TAG`
+(#58), none of which was in a tag. The bump commit `3aa5b28` changes `project(CRYPTOCOGS VERSION …)` in `CMakeLists.txt` and the `GIT_TAG`
 example in `README.md`, and nothing else.
 
 | Check | Result |
 |---|---|
 | `debug-macos-arm64` and `release-macos-arm64` after the bump | both build with no warning (0 and 21 objects compiled) and pass 586 of 586 |
 | an install of the release tree to a scratch prefix | `find_package(cryptocogs 2)`, `2.1` and `2.1.0` find 2.1.0; `1`, `3` and `2.2` are refused with "The version found is not compatible with the version requested" |
-| CI `release-linux-x86_64` (GCC 15.2), `cec63b5` | 586 of 586, 12.9 s of tests; the job took 55 s |
-| CI `clang-tidy`, `cec63b5` | 95 of 95, 143.9 s of tests; the job took 6 min 25 s |
-| the tag | annotated, `v2.1.0` on `cec63b5`, pushed after both runs were green; the GitHub release is not a draft and is Latest |
+| CI `release-linux-x86_64` (GCC 15.2), `3aa5b28` | 586 of 586, 12.9 s of tests; the job took 55 s |
+| CI `clang-tidy`, `3aa5b28` | 95 of 95, 143.9 s of tests; the job took 6 min 25 s |
+| the tag | annotated, `v2.1.0` on `3aa5b28`, pushed after both runs were green; the GitHub release is not a draft and is Latest |
 
 - **The notes name more than the plan said.** Step 4 named #51, #56 and #58. The notes also name #48, which was fixed after v2.0.0 (plan
   curl-header-list-append-failure) while v2.0.0's own notes list it as still open, and, under *Also in this tag*, #49, #50 and #52 (CI and

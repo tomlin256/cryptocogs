@@ -62,7 +62,7 @@ Two always-built common libraries and one peer library per adapter:
 Your new exchange becomes another peer library, `<name>`, behind a
 `CRYPTOCOGS_BUILD_<NAME>` flag (default `ON`). When the flag is `OFF`, none of its
 targets exist. See [checklist item 8](#3--implementation-checklist) and
-reference commits `9e73dc1`, `28179fd`.
+reference commits `20c0e18`, `5b7a945`.
 
 ---
 
@@ -91,7 +91,7 @@ the docs lacked one) as `synthetic` in a comment.
 ## 2 — Architecture primer
 
 The contracts your adapter must satisfy. All but the REST request bases, which
-are each adapter's own (below), live in `include/exchange/common/` (`b20dc35`,
+are each adapter's own (below), live in `include/exchange/common/` (`6bcf22f`,
 step 1). Read them once before starting.
 
 ### REST: typed request → response binding
@@ -155,7 +155,7 @@ return a `RestResponse`-shaped type the client can hand back. Always check
 struct BinanceCredentials { std::string api_key, secret_key; int recv_window_ms{5000}; };  // auth.hpp
 ```
 
-Reference: `4350ce6` (step 4) introduced both the auth header and the REST
+Reference: `020809c` (step 4) introduced both the auth header and the REST
 client infra together.
 
 ### Enums: re-export the canonical four
@@ -173,7 +173,7 @@ using exchange::TimeInForce; using exchange::OrderStatus;
 
 `OrderType` is the one enum whose wire string almost always differs per exchange
 — give it a dedicated `<name>_order_type_{to,from}_string` pair. Reference:
-`145bf70` (step 6.1).
+`e525034` (step 6.1).
 
 ### WebSocket: the one contract that matters — `MessageIdentifier`
 
@@ -202,13 +202,13 @@ FrameDescriptor`, that classifies every inbound frame:
 - Otherwise → `Unknown`.
 
 Two worked examples, two shapes:
-- `binance_ws_api_frame_descriptor` (`ws_api.hpp`, `398d2a8`) — *every* reply is
+- `binance_ws_api_frame_descriptor` (`ws_api.hpp`, `e4ca21a`) — *every* reply is
   a `MethodResponse` by `id`; no push concept on the trading endpoint.
-- `binance_stream_frame_descriptor` (`ws_streams.hpp`, `7d461fc`) — `"stream"`
+- `binance_stream_frame_descriptor` (`ws_streams.hpp`, `722c5d5`) — `"stream"`
   key → `PushMessage` by stream name; `"id"`+`result`/`error` → `MethodResponse`.
 
 > **Optional, not required**: a richer caller-facing classifier like Kraken's
-> `identify_message(json) -> MessageKind` (`exchange/kraken/ws_api.hpp`, `13671f1`)
+> `identify_message(json) -> MessageKind` (`exchange/kraken/ws_api.hpp`, `da85792`)
 > is for code that bypasses the typed client and handles raw frames. It is
 > **separate from** `<name>_frame_descriptor` (which is what the client needs).
 > Binance ships none. Add one only if your callers want fine-grained manual
@@ -225,11 +225,11 @@ Two worked examples, two shapes:
   `to_json()`: the caller gets the exception, and the client sends nothing and
   keeps nothing.
   Reference: `BinanceWsPingRequest`/`BinanceWsNewOrderRequest` (`ws_api.hpp`,
-  `398d2a8`, `d9592c7`).
+  `e4ca21a`, `daac95c`).
 - **Subscriptions** (request → ack + continuous pushes): your subscribe request
   supplies `route_key()` and `unsubscribe_json()` — the two members the generic
   `subscribe_async` calls. Reference: `TypedStreamSubscribeRequest` in
-  `ws_streams.hpp` (`b833587`).
+  `ws_streams.hpp` (`e262b99`).
 
 ### WebSocket: the client is a bare alias + a one-line factory
 
@@ -268,16 +268,16 @@ pattern from (and a commit for the non-obvious ones). `<name>` is your slug.
 
 | # | Implement | Create | Reference (file · commit) |
 |---|---|---|---|
-| 1 | **Auth** | `include/exchange/<name>/auth.hpp`, `src/<name>/auth.cpp` | `exchange/binance/auth.hpp`, `src/binance/auth.cpp` · `4350ce6` |
-| 2 | **Exchange types + enum converters** | `include/exchange/<name>/types.hpp` | `exchange/binance/types.hpp` · `145bf70` |
-| 3 | **REST request/response structs** (`+ parse_<name>_response`) | `include/exchange/<name>/rest_api.hpp` | `exchange/binance/rest_api.hpp` · `352efd0`, `c8e42c4` |
-| 4 | **REST client** | `include/exchange/<name>/rest_client.hpp`, `src/<name>/rest_client.cpp` | `exchange/binance/rest_client.hpp`, `src/binance/rest_client.cpp` · `4350ce6` |
-| 5 | **REST fixtures + tests** | `tests/unit/<name>_rest_example_json.hpp`, `test_<name>_auth.cpp`, `test_<name>_rest_requests.cpp`, `test_<name>_rest_responses.cpp`, `test_<name>_client.cpp` | `binance_rest_example_json.hpp`, `binance_account_example_json.hpp`, `test_binance_auth.cpp`, `test_binance_rest_*.cpp`, `test_binance_client.cpp` · `352efd0`, `8b63fa9` |
-| 6 | **WS structs + `<name>_frame_descriptor`** *(+ separate `ws_streams.hpp` if the exchange splits stream vs. trading protocols)* | `include/exchange/<name>/ws_api.hpp`, `src/<name>/ws_api.cpp` *(`ws_streams.hpp`, `ws_streams.cpp`)* | `exchange/binance/ws_api.hpp`, `exchange/binance/ws_streams.hpp` (bodies in `src/binance/`) · `7d461fc`, `398d2a8` |
+| 1 | **Auth** | `include/exchange/<name>/auth.hpp`, `src/<name>/auth.cpp` | `exchange/binance/auth.hpp`, `src/binance/auth.cpp` · `020809c` |
+| 2 | **Exchange types + enum converters** | `include/exchange/<name>/types.hpp` | `exchange/binance/types.hpp` · `e525034` |
+| 3 | **REST request/response structs** (`+ parse_<name>_response`) | `include/exchange/<name>/rest_api.hpp` | `exchange/binance/rest_api.hpp` · `ffa1f98`, `0139a3a` |
+| 4 | **REST client** | `include/exchange/<name>/rest_client.hpp`, `src/<name>/rest_client.cpp` | `exchange/binance/rest_client.hpp`, `src/binance/rest_client.cpp` · `020809c` |
+| 5 | **REST fixtures + tests** | `tests/unit/<name>_rest_example_json.hpp`, `test_<name>_auth.cpp`, `test_<name>_rest_requests.cpp`, `test_<name>_rest_responses.cpp`, `test_<name>_client.cpp` | `binance_rest_example_json.hpp`, `binance_account_example_json.hpp`, `test_binance_auth.cpp`, `test_binance_rest_*.cpp`, `test_binance_client.cpp` · `ffa1f98`, `675028d` |
+| 6 | **WS structs + `<name>_frame_descriptor`** *(+ separate `ws_streams.hpp` if the exchange splits stream vs. trading protocols)* | `include/exchange/<name>/ws_api.hpp`, `src/<name>/ws_api.cpp` *(`ws_streams.hpp`, `ws_streams.cpp`)* | `exchange/binance/ws_api.hpp`, `exchange/binance/ws_streams.hpp` (bodies in `src/binance/`) · `722c5d5`, `e4ca21a` |
 | 7 | **WS client alias + factory** | in `ws_api.hpp` / `ws_streams.hpp` — bare `using` alias + the `make_<name>_*_client` declaration; the body is in `src/<name>/ws_api.cpp` / `ws_streams.cpp` | factories in `exchange/binance/ws_api.hpp` + `ws_streams.hpp`; separate-header style: `exchange/kraken/ws_client.hpp` + `src/kraken/ws_client.cpp` |
 | — | **WS source** — *almost never needed*; only if you have genuinely non-template WS code beyond the bodies above | `src/<name>/ws_client.cpp` | *(Binance has none: its WS bodies are in `ws_api.cpp` and `ws_streams.cpp`)* |
-| 8 | **CMake wiring** | `CRYPTOCOGS_BUILD_<NAME>` option, the flag in the two "all venues OFF" conditions, and the header install rule, all in `CMakeLists.txt`; `<name>` target and its install-list entry in `src/CMakeLists.txt`; test + example targets behind the guard in `tests/CMakeLists.txt` + `tests/unit/CMakeLists.txt` (details below) | Binance blocks in each · `9e73dc1`, `28179fd` |
-| 9 | **WS fixtures + tests** | `tests/unit/<name>_ws_example_json.hpp`, `test_<name>_ws_client.cpp` | `binance_ws_stream_example_json.hpp`, `binance_ws_api_example_json.hpp`, `test_binance_ws_client.cpp` · `b833587`, `d9592c7` |
+| 8 | **CMake wiring** | `CRYPTOCOGS_BUILD_<NAME>` option, the flag in the two "all venues OFF" conditions, and the header install rule, all in `CMakeLists.txt`; `<name>` target and its install-list entry in `src/CMakeLists.txt`; test + example targets behind the guard in `tests/CMakeLists.txt` + `tests/unit/CMakeLists.txt` (details below) | Binance blocks in each · `20c0e18`, `5b7a945` |
+| 9 | **WS fixtures + tests** | `tests/unit/<name>_ws_example_json.hpp`, `test_<name>_ws_client.cpp` | `binance_ws_stream_example_json.hpp`, `binance_ws_api_example_json.hpp`, `test_binance_ws_client.cpp` · `e262b99`, `daac95c` |
 | 10 | **REST CLI example** | `tests/examples/<name>/<name>_rest_client_example.cpp` | `tests/examples/binance/binance_rest_client_example.cpp` |
 | 11 | **WS CLI example** | `tests/examples/<name>/<name>_ws_client_example.cpp` | `tests/examples/binance/binance_ws_client_example.cpp`, `binance_ws_api_example.cpp` |
 | 12 | **README section** | `## <Name>` in `README.md` (what the adapter covers and what it does not, a command line for each example, a public REST, a private REST and a WebSocket block, a pointer to the header comments), and a `tests/readme_snippets/<name>_*.cpp` file for each C++ block, which the build compiles and `test_readme_snippets` holds the block to | the `## Binance`, `## Coinbase` and `## Crypto.com` sections; `tests/readme_snippets/binance_*.cpp` |
@@ -296,7 +296,7 @@ pattern from (and a commit for the non-obvious ones). `<name>` is your slug.
   the adapter) inside `if(CRYPTOCOGS_BUILD_<NAME>)`; link
   `PUBLIC exchange_common exchange_http OpenSSL::SSL OpenSSL::Crypto`
   (OpenSSL is **PUBLIC** because `auth.hpp` declares HMAC helpers in a public
-  header; libcurl reaches consumers through `exchange_http`; see `9e73dc1`).
+  header; libcurl reaches consumers through `exchange_http`; see `20c0e18`).
   Give the library `target_compile_features(<name> PUBLIC
   cxx_std_23)` like the others: the install export hands it to a `find_package`
   consumer, and `test_standard_requirement` fails for a library in `src/` that
@@ -317,11 +317,11 @@ pattern from (and a commit for the non-obvious ones). `<name>` is your slug.
   `make_cryptocom_test_client`: `fn` takes an `HttpRequest` and returns an `HttpResponse`;
   Kraken's is `make_test_client`, with no venue in its name, and returns the body as a
   string); assert `http.path`/`method`/`body` on the way out and feed canned
-  JSON back. See `test_binance_client.cpp` (`8b63fa9`).
+  JSON back. See `test_binance_client.cpp` (`675028d`).
 - **WS**: drive `MockWsConnection` (`tests/unit/mock_ws_connection.hpp`, shared):
   `fire_open()`, inspect `sent()` (a copy of the outbound messages, taken under a lock), `inject_message(raw)`, `fire_close()`.
   Like a real transport, it refuses a frame for a connection that is not open (`refused()` lists them), so a test that sends
-  on it directly calls `fire_open()` first. See `test_binance_ws_client.cpp` (`b833587`, `d9592c7`).
+  on it directly calls `fire_open()` first. See `test_binance_ws_client.cpp` (`e262b99`, `daac95c`).
 - **Signing**: if no official signature vector exists, recompute the expectation
   with the same primitives and pin the *construction* (the `test_binance_client`
   precedent) — and say so in a comment.

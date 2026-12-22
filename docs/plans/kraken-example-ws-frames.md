@@ -12,7 +12,7 @@ private endpoint with it); any library change (see *Designs I rejected*); a tag 
 ## Problem
 
 `tests/examples/kraken_example.cpp` is a demo with a stubbed transport: `ws_send` prints each frame as `[WS SEND] <json>` and sends
-nothing. Two defects in what it prints, read from `build/debug-macos-arm64/bin/kraken_example` at `85a16ec` (2026-11-06):
+nothing. Two defects in what it prints, read from `build/debug-macos-arm64/bin/kraken_example` at `0865d11` (2026-11-06):
 
 **#50, the `add_order` frame** (lines 145-150). The comment says "same params, just change the symbol to WS format", and only
 `order_type` is copied:
@@ -220,8 +220,8 @@ assigned into, but only the dispatch shows. *Done when:* the Mac trees are green
 
 | Step | Commit | `debug-macos-arm64`, clang-tidy gate on | CI |
 |---|---|---|---|
-| 0 Approval | `f1d17a7`; comments on [#50](https://github.com/tomlin256/cryptocogs/issues/50#issuecomment-6689282235) and [#52](https://github.com/tomlin256/cryptocogs/issues/52#issuecomment-6689282658) | none (documentation) | none: documentation only |
-| 1 The check and the fixes | `047d02c` | baseline **652 of 652**; red first; then **653 of 653** (565 + 88 gate), no warning | [run 42249330660](https://github.com/tomlin256/cryptocogs/actions/runs/42249330660) green: `release-linux-x86_64`, GCC 15.2, `-Werror`; 565 of 565, `test_kraken_example` among them |
+| 0 Approval | `7fae9d8`; comments on [#50](https://github.com/tomlin256/cryptocogs/issues/50#issuecomment-6689282235) and [#52](https://github.com/tomlin256/cryptocogs/issues/52#issuecomment-6689282658) | none (documentation) | none: documentation only |
+| 1 The check and the fixes | `32f85d9` | baseline **652 of 652**; red first; then **653 of 653** (565 + 88 gate), no warning | [run 42249330660](https://github.com/tomlin256/cryptocogs/actions/runs/42249330660) green: `release-linux-x86_64`, GCC 15.2, `-Werror`; 565 of 565, `test_kraken_example` among them |
 | 2 Docs | the commit that adds this row | not rebuilt (documentation only); the gate turned off again: **565 of 565** | none: documentation only |
 | 3 After the push | none | not run (*Differences*, 1) | the `Sanitizers` run, below |
 
@@ -269,4 +269,4 @@ header comment names `kraken_types.hpp`, which went in v0.1.1; the other mention
 | both, gate on | 652 | **653** |
 | Crypto.com-only tree, ctest | 157 | 157 (Differences, 2) |
 
-**Step 3, after the push.** The `Sanitizers` workflow, dispatched for both modes at `047d02c` ([run 42249623424](https://github.com/tomlin256/cryptocogs/actions/runs/42249623424)): **green**. `asan` **568 of 568** (the 565, the two canaries and the coverage test) in 6 min 39 s, `tsan` **567 of 567** (the 565, the canary and the coverage test) in 6 min 46 s; `test_kraken_example` passed in both; GCC 15.2 with `-Werror` reported nothing on `ws_req`, which was Step 3's risk; no warning and no sanitizer report in either log.
+**Step 3, after the push.** The `Sanitizers` workflow, dispatched for both modes at `32f85d9` ([run 42249623424](https://github.com/tomlin256/cryptocogs/actions/runs/42249623424)): **green**. `asan` **568 of 568** (the 565, the two canaries and the coverage test) in 6 min 39 s, `tsan` **567 of 567** (the 565, the canary and the coverage test) in 6 min 46 s; `test_kraken_example` passed in both; GCC 15.2 with `-Werror` reported nothing on `ws_req`, which was Step 3's risk; no warning and no sanitizer report in either log.
