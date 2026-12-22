@@ -23,7 +23,7 @@ moves to flywheel-dag's way in both (the first bullet of the self-review says ho
    flywheel-dag's maps only the exact `Darwin`, so those two give `darwin-arm64`. CMake always names the host `Darwin`, so no real
    host is affected.
 
-### What I checked (2026-11-07; this checkout at `1e0f375`, flywheel-dag at `6bf1442`; both read-only)
+### What I checked (2026-11-07; this checkout at `1e0f375`, flywheel-dag at `95ac0dd`; both read-only)
 
 A throwaway harness in the scratchpad (not in the repo) includes both modules and gives both the same rows: three hosts
 (`linux-arm64`, `linux-x86_64`, `macos-arm64`) × three remembered platforms (none, `linux-arm64`, `macos-arm64`) × five values of
@@ -152,7 +152,7 @@ The issue of D1, if confirmed; I tell you its number. *Left for later:* a run of
 - **The module is two pure functions**, so a Mac run says the same on Linux; CI's `release-linux-x86_64` is the Linux evidence.
 - **The harness is not kept.** A test that reads a sibling checkout would break this repository's standing alone (`CLAUDE.md`). The
   figures are recorded here; the rows that hold the behaviour are in `check_platform.cmake`.
-- **flywheel-dag may move** between the measurement (`6bf1442`) and Step 2; Step 2 records the commit it was run against.
+- **flywheel-dag may move** between the measurement (`95ac0dd`) and Step 2; Step 2 records the commit it was run against.
 
 ## Outcome
 
@@ -194,7 +194,7 @@ before each edit; the module restored from a saved copy between rows; the copy d
 
 ### The two modules, measured again
 
-The harness of the *Problem*, over this checkout at `7244f25` and flywheel-dag at `6bf1442` (unchanged since the first run):
+The harness of the *Problem*, over this checkout at `7244f25` and flywheel-dag at `95ac0dd` (unchanged since the first run):
 
 | Group | Rows | Differ before | Differ after |
 |---|---|---|---|
@@ -213,7 +213,7 @@ The harness of the *Problem*, over this checkout at `7244f25` and flywheel-dag a
 ### Opened outside this plan
 
 - [tomlin256/flywheel-dag#73](https://github.com/tomlin256/flywheel-dag/issues/73) (enhancement, priority low in the body): D1. Its table
-  has no row for a digit-led kind or for `darwin`. Measured read-only at `6bf1442` on scratch copies: its own 56 cases stay green when
+  has no row for a digit-led kind or for `darwin`. Measured read-only at `95ac0dd` on scratch copies: its own 56 cases stay green when
   the kind pattern is `[a-z0-9]+` at its three sites, and when `darwin` is matched after the lower-casing; the 16 rows of this plan,
   written in its macros and added to a copy of its table, hold against its module as it is (72 cases) and fail 9 and 2 rows against the
   two changes. Nothing in its checkout was edited.
