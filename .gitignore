@@ -4,3 +4,4 @@ build*
 .cache/
 # The copy of build-tools in cmake/shared/ (docs/dev-recipes.md): build* would match its modules.
 !/cmake/shared/**
+.DS_Store
