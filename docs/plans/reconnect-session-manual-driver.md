@@ -1,6 +1,6 @@
 # A reconnect session a test can step
 
-**Status:** Approved (2026-12-25), in progress.
+**Status:** Done (2026-12-25). Rob approved the plan as written; released in v5.1.0. What differs from the design is under "As built".
 
 Closes [#42](https://github.com/tomlin256/cryptocogs/issues/42).
 
