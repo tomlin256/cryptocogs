@@ -1,6 +1,6 @@
 # A reconnect session a test can step
 
-**Status:** Proposed (2026-12-25). Not approved; nothing but this document is changed.
+**Status:** Approved (2026-12-25), in progress.
 
 Closes [#42](https://github.com/tomlin256/cryptocogs/issues/42).
 
@@ -108,3 +108,48 @@ Each step ends in a checkpoint commit with the full build and `ctest` green on t
   does.
 - **Not here:** the other wall-clock waits in the suite, if any remain outside this file (a grep in step 2 lists them and
   they go to an issue).
+
+## As built (2026-12-25)
+
+- **The shared state is its own object.** The session, its worker thread and the driver hold a `detail::ReconnectCore` by
+  `shared_ptr` (the callbacks, the flags, the backoff, and the attempt of D2). The driver holds it weakly, so it refers to
+  no session and a driver that outlives its session does nothing. `stop()` takes the mutex a manual attempt holds, which is
+  the self-review's "non-owning link" made safe without a raw pointer.
+- **`stop()` and the callbacks.** Neither callback may call `stop()` or destroy the session, in either mode: `stop()` waits
+  for the attempt that is running. This was already so in the threaded mode (a join of the calling thread).
+- **Layout.** `sizeof(WsReconnectSession)` changes (the header is inline and no compiled library holds one), which the
+  release notes say.
+- **Step 3.** The three `CLAUDE.md` lines #42 cites were already gone; the one line that named this file as the exception
+  now states the rule. The recipe is the header's comment block, so `docs/dev-recipes.md` is not changed.
+- **No other waits.** Every other `wait_for(` in `tests/unit/` is a `wait_for(0s)` readiness check on a future, which does
+  not wait. No issue was needed.
+
+### Mutants (a scratch copy of the header, the real test file)
+
+| Mutant | Result |
+|---|---|
+| a failed attempt does not double the backoff | killed |
+| the doubling has no cap | killed |
+| a success does not reset the backoff | killed |
+| the attempt does not disconnect | killed |
+| the attempt does not contain a throwing `DisconnectFn` | killed (the process ends) |
+| the pending flag is not cleared by an attempt | killed |
+| the pending flag is cleared after the attempt, not before | killed |
+| a failed attempt is no longer pending | killed |
+| `attempt()` ignores a stopped session | killed |
+| a second live session may take the driver | killed |
+| `stop()` does not notify the worker | killed (hang) |
+| `stop()` does not disconnect | killed |
+| `scheduleReconnect()` does not check for stop | survives: equivalent, since `pending()` and `attempt()` check it too |
+| a manual session starts the worker thread as well | survives: the thread would attempt only after the backoff, which no test waits for |
+| the backoff wait does not wake for stop | survives when `stop()` reaches the worker before it enters the wait, which it did here |
+
+The last two are what a test with no clock cannot pin: nothing a callback can signal says "the worker is now inside the
+backoff wait". `StopDuringBackoffExitsPromptly` can only hang, never flake, and catches that mutant whenever the worker
+gets to the wait first.
+
+### Measured
+
+Mac (Apple clang): `debug` 830 of 830, `tsan` 832 of 832, `asan` 833 of 833, and the session's tests 20 times under `tsan`
+with no report. Container (GCC 13): `debug`, `release`, `tsan` and `asan` trees all pass. The clang-tidy unit for the
+test file passes. Left for later: CI's GCC 15.2 leg, read after the push.

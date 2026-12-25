@@ -14,27 +14,19 @@
 #include <atomic>
 #include <chrono>
 #include <future>
+#include <memory>
 #include <stdexcept>
-#include <thread>
+#include <string>
+#include <vector>
 
 using namespace exchange::ws;
 using namespace std::chrono_literals;
 
-// ── Test helpers ──────────────────────────────────────────────────────────────
+// Nothing here sleeps, polls or reads a clock. A reconnect is stepped on this thread through a ManualReconnect; the few
+// tests whose subject is the worker thread itself block, untimed, on a promise that one of the session's callbacks
+// fulfils, so a regression there is a hang that the test's timeout reports.
 
-// Poll `pred` up to `timeout`, sleeping 1 ms between checks.
-// Returns true if pred() became true within the deadline.
-template<typename Pred>
-static bool waitFor(Pred&& pred, std::chrono::milliseconds timeout = 500ms) {
-    auto deadline = std::chrono::steady_clock::now() + timeout;
-    while (!pred()) {
-        if (std::chrono::steady_clock::now() >= deadline) return false;
-        std::this_thread::sleep_for(1ms);
-    }
-    return true;
-}
-
-// Short backoff used across all tests so the suite runs fast.
+// The threaded tests never wait this long: every attempt they need is the first of its reconnect.
 static constexpr auto kTestBackoff = 5ms;
 
 // ── start() ──────────────────────────────────────────────────────────────────
@@ -101,163 +93,97 @@ TEST(WsReconnectSession, DestructorStopsCleanly) {
     // If we reach here without deadlock, the destructor worked correctly.
 }
 
-// ── scheduleReconnect() ───────────────────────────────────────────────────────
+// ── The worker thread ────────────────────────────────────────────────────────
 
+// With no driver, a scheduled reconnect runs by itself: the worker disconnects, then connects.
 TEST(WsReconnectSession, ScheduleReconnectTriggersFurtherConnect) {
     std::atomic<int> connects{0};
+    std::promise<void> reconnected;
 
     WsReconnectSession session(
-        [&]{ ++connects; },
+        [&]{ if (++connects == 2) reconnected.set_value(); },   // the initial connect is 1, the reconnect is 2
         []{},
         kTestBackoff
     );
     session.start();
 
     session.scheduleReconnect("test disconnect");
-
-    // Wait for the second connect (initial + 1 reconnect)
-    EXPECT_TRUE(waitFor([&]{ return connects.load() >= 2; }));
+    reconnected.get_future().get();
 
     session.stop();
+    EXPECT_EQ(connects.load(), 2);
 }
 
 TEST(WsReconnectSession, ScheduleReconnectCallsDisconnectBeforeReconnect) {
     std::atomic<int> disconnects{0};
     std::atomic<int> connects{0};
+    std::atomic<int> disconnectsSeenByReconnect{-1};
+    std::promise<void> reconnected;
 
     WsReconnectSession session(
-        [&]{ ++connects; },
+        [&]{
+            if (++connects == 2) {
+                disconnectsSeenByReconnect = disconnects.load();
+                reconnected.set_value();
+            }
+        },
         [&]{ ++disconnects; },
         kTestBackoff
     );
     session.start();
-    int disconnectsAfterStart = disconnects.load();
 
     session.scheduleReconnect();
+    reconnected.get_future().get();
 
-    // Wait for reconnect to complete
-    EXPECT_TRUE(waitFor([&]{ return connects.load() >= 2; }));
-
-    // disconnect_fn should have been called at least once during the reconnect attempt
-    // (in addition to the final call from stop())
-    EXPECT_GT(disconnects.load(), disconnectsAfterStart);
-
+    EXPECT_EQ(disconnectsSeenByReconnect.load(), 1);
     session.stop();
 }
 
-TEST(WsReconnectSession, ScheduleReconnectAfterStopIsNoOp) {
+// The worker retries a failed attempt by itself until one connects.
+TEST(WsReconnectSession, FailedConnectIsRetriedWithBackoff) {
+    std::atomic<int> connects{0};
+    std::promise<void> reconnected;
+
+    WsReconnectSession session(
+        [&]{
+            const int n = ++connects;
+            if (n == 2 || n == 3) throw std::runtime_error("transient failure");
+            if (n == 4) reconnected.set_value();
+        },
+        []{},
+        1ms
+    );
+    session.start();
+
+    session.scheduleReconnect("dropped");
+    reconnected.get_future().get();
+
+    session.stop();
+    EXPECT_EQ(connects.load(), 4);
+}
+
+// stop() interrupts the wait. The backoff is an hour and the attempt that follows it would fail the test, so a stop()
+// that waited the backoff out is a hang, and a stop() that let the attempt run is a failure.
+TEST(WsReconnectSession, StopDuringBackoffExitsPromptly) {
     std::atomic<int> connects{0};
 
     WsReconnectSession session(
         [&]{ ++connects; },
         []{},
-        kTestBackoff
-    );
-    session.start();
-    session.stop();
-
-    int connectsAfterStop = connects.load();
-    session.scheduleReconnect("too late");
-
-    // Give the worker thread a moment (it is already stopped)
-    std::this_thread::sleep_for(20ms);
-
-    EXPECT_EQ(connects.load(), connectsAfterStop);
-}
-
-// ── Reconnect on failure / backoff ───────────────────────────────────────────
-
-TEST(WsReconnectSession, FailedConnectIsRetriedWithBackoff) {
-    std::atomic<int> connects{0};
-    // Fail the first two reconnect attempts, succeed on the third.
-    // (The initial connect in start() always succeeds.)
-
-    WsReconnectSession session(
-        [&]{
-            int n = ++connects;
-            if (n == 2 || n == 3) throw std::runtime_error("transient failure");
-        },
-        []{},
-        kTestBackoff
-    );
-    session.start();
-
-    session.scheduleReconnect("dropped");
-
-    // Wait for the successful reconnect (4th total connect call)
-    EXPECT_TRUE(waitFor([&]{ return connects.load() >= 4; }, 2000ms));
-
-    session.stop();
-}
-
-TEST(WsReconnectSession, StopDuringBackoffExitsPromptly) {
-    // Use a long backoff to make the timing observable.
-    static constexpr auto kLongBackoff = 10s;
-
-    std::atomic<int> connects{0};
-
-    WsReconnectSession session(
-        [&]{
-            int n = ++connects;
-            if (n >= 2) throw std::runtime_error("down");
-        },
-        []{},
-        kLongBackoff
+        1h
     );
     session.start();
     session.scheduleReconnect();
 
-    // Give the worker time to enter the backoff wait
-    std::this_thread::sleep_for(20ms);
-
-    auto t0 = std::chrono::steady_clock::now();
     session.stop();
-    auto elapsed = std::chrono::steady_clock::now() - t0;
 
-    // stop() must unblock the worker well before the 10 s backoff expires.
-    EXPECT_LT(elapsed, 2s);
-}
-
-// ── Backoff reset ─────────────────────────────────────────────────────────────
-
-TEST(WsReconnectSession, BackoffResetsAfterSuccessfulReconnect) {
-    // Fail twice on first reconnect, then succeed.
-    // On second reconnect, the first attempt should succeed immediately
-    // (backoff reset to min_backoff), not take doubled time.
-    std::atomic<int> connects{0};
-    // Decremented by the session's worker thread (the connect callback) and read by this thread in the
-    // waitFor predicates below, so it is atomic, like connects (#28).
-    std::atomic<int> failsRemaining{2};
-
-    WsReconnectSession session(
-        [&]{
-            int n = ++connects;
-            if (n >= 2 && failsRemaining > 0) {
-                --failsRemaining;
-                throw std::runtime_error("transient");
-            }
-        },
-        []{},
-        kTestBackoff
-    );
-    session.start();
-
-    // First reconnect: fails twice, then succeeds.
-    session.scheduleReconnect("first drop");
-    EXPECT_TRUE(waitFor([&]{ return failsRemaining == 0 && connects.load() >= 4; }, 1000ms));
-
-    // Second reconnect: should succeed on the first attempt (backoff reset).
-    int connectsBeforeSecond = connects.load();
-    session.scheduleReconnect("second drop");
-    EXPECT_TRUE(waitFor([&]{ return connects.load() > connectsBeforeSecond; }, 500ms));
-
-    session.stop();
+    EXPECT_EQ(connects.load(), 1);
 }
 
 // ── A DisconnectFn that throws ────────────────────────────────────────────────
 //
-// reconnect_session.hpp says DisconnectFn must not throw. The two empty catch blocks around it, in stop() and in the worker
-// loop, defend that contract (they carry a NOLINT that says so): stop() runs from the destructor, which must not throw,
+// reconnect_session.hpp says DisconnectFn must not throw. The two empty catch blocks around it, in stop() and in the
+// attempt, defend that contract (they carry a NOLINT that says so): stop() runs from the destructor, which must not throw,
 // and a throw that escaped the worker thread would end the process. These tests are what keeps those blocks honest. Without
 // a catch, the destructor test and the worker test end the process (std::terminate) instead of failing politely.
 
@@ -311,4 +237,231 @@ TEST(WsReconnectSession, WorkerContainsAThrowFromDisconnectAndStillReconnects) {
     EXPECT_GE(disconnects.load(), 1);
     EXPECT_EQ(connects.load(), 2);
     session.stop();
+}
+
+// ── ManualReconnect ──────────────────────────────────────────────────────────
+//
+// A session given a driver starts no thread, so everything below runs on this thread and the counters are plain ints.
+
+namespace {
+
+// A manual session whose connect and disconnect are recorded in order, and whose connect fails while failNext > 0.
+struct ManualSession {
+    std::vector<std::string>         calls;
+    int                              failNext{0};
+    WsReconnectSession::ManualPtr    manual{std::make_shared<ManualReconnect>()};
+    WsReconnectSession               session;
+
+    explicit ManualSession(const std::chrono::milliseconds minBackoff = 1s)
+        : session(
+              [this]{
+                  calls.emplace_back("connect");
+                  if (failNext > 0) { --failNext; throw std::runtime_error("down"); }
+              },
+              [this]{ calls.emplace_back("disconnect"); },
+              minBackoff,
+              manual) {}
+};
+
+} // namespace
+
+TEST(ManualReconnect, StartConnectsOnTheCallerAndNothingIsPending) {
+    ManualSession s;
+    s.session.start();
+
+    EXPECT_EQ(s.calls, std::vector<std::string>{"connect"});
+    EXPECT_FALSE(s.manual->pending());
+    EXPECT_EQ(s.manual->nextBackoff(), 1s);
+}
+
+TEST(ManualReconnect, StartPropagatesConnectException) {
+    ManualSession s;
+    s.failNext = 1;
+    EXPECT_THROW(s.session.start(), std::runtime_error);
+}
+
+TEST(ManualReconnect, AScheduledReconnectIsPendingUntilAttempted) {
+    ManualSession s;
+    s.session.start();
+    s.calls.clear();
+
+    s.session.scheduleReconnect("dropped");
+    EXPECT_TRUE(s.manual->pending());
+    EXPECT_TRUE(s.calls.empty()) << "nothing runs until attempt()";
+
+    EXPECT_TRUE(s.manual->attempt());
+    EXPECT_FALSE(s.manual->pending());
+    EXPECT_EQ(s.calls, (std::vector<std::string>{"disconnect", "connect"}));
+}
+
+TEST(ManualReconnect, AttemptWithNothingPendingDoesNothing) {
+    ManualSession s;
+    s.session.start();
+    s.calls.clear();
+
+    EXPECT_FALSE(s.manual->attempt());
+    EXPECT_TRUE(s.calls.empty());
+}
+
+TEST(ManualReconnect, TwoSchedulesAreOneReconnect) {
+    ManualSession s;
+    s.session.start();
+    s.session.scheduleReconnect("first");
+    s.session.scheduleReconnect("second");
+
+    EXPECT_TRUE(s.manual->attempt());
+    EXPECT_FALSE(s.manual->pending());
+    EXPECT_FALSE(s.manual->attempt());
+}
+
+TEST(ManualReconnect, AFailedAttemptStaysPendingAndDoublesTheBackoff) {
+    ManualSession s(1s);
+    s.session.start();
+    s.session.scheduleReconnect("dropped");
+    s.failNext = 2;
+
+    EXPECT_FALSE(s.manual->attempt());
+    EXPECT_TRUE(s.manual->pending());
+    EXPECT_EQ(s.manual->nextBackoff(), 2s);
+
+    EXPECT_FALSE(s.manual->attempt());
+    EXPECT_TRUE(s.manual->pending());
+    EXPECT_EQ(s.manual->nextBackoff(), 4s);
+
+    EXPECT_TRUE(s.manual->attempt());
+    EXPECT_FALSE(s.manual->pending());
+}
+
+TEST(ManualReconnect, ASuccessfulAttemptResetsTheBackoff) {
+    ManualSession s(1s);
+    s.session.start();
+    s.session.scheduleReconnect("first drop");
+    s.failNext = 2;
+    EXPECT_FALSE(s.manual->attempt());
+    EXPECT_FALSE(s.manual->attempt());
+    EXPECT_TRUE(s.manual->attempt());
+    EXPECT_EQ(s.manual->nextBackoff(), 1s);
+
+    // The next reconnect starts from the minimum, not from where the last one got to.
+    s.session.scheduleReconnect("second drop");
+    EXPECT_EQ(s.manual->nextBackoff(), 1s);
+    s.failNext = 1;
+    EXPECT_FALSE(s.manual->attempt());
+    EXPECT_EQ(s.manual->nextBackoff(), 2s);
+}
+
+TEST(ManualReconnect, TheBackoffIsCappedAtTheMaximum) {
+    ManualSession s(1s);
+    s.session.start();
+    s.session.scheduleReconnect("dropped");
+    s.failNext = 8;
+
+    std::chrono::milliseconds last{0};
+    for (int i = 0; i < 8; ++i) {
+        EXPECT_FALSE(s.manual->attempt());
+        EXPECT_GE(s.manual->nextBackoff(), last);
+        last = s.manual->nextBackoff();
+    }
+    // 1 s doubled six times is 64 s, over the cap.
+    EXPECT_EQ(last, WsReconnectSession::kMaxBackoff);
+    static_assert(WsReconnectSession::kMaxBackoff == 60s);
+}
+
+TEST(ManualReconnect, AReconnectScheduledByTheConnectItselfIsStillPending) {
+    const auto manual = std::make_shared<ManualReconnect>();
+    int connects = 0;
+    std::unique_ptr<WsReconnectSession> session;
+    session = std::make_unique<WsReconnectSession>(
+        [&]{ if (++connects == 2) session->scheduleReconnect("closed while connecting"); },
+        []{},
+        1s,
+        manual);
+    session->start();
+    session->scheduleReconnect("dropped");
+
+    EXPECT_TRUE(manual->attempt());
+    EXPECT_TRUE(manual->pending());
+    EXPECT_TRUE(manual->attempt());
+    EXPECT_FALSE(manual->pending());
+    EXPECT_EQ(connects, 3);
+}
+
+TEST(ManualReconnect, AThrowFromDisconnectIsContainedAndTheAttemptConnects) {
+    const auto manual = std::make_shared<ManualReconnect>();
+    int connects = 0;
+    int disconnects = 0;
+    WsReconnectSession session(
+        [&]{ ++connects; },
+        [&]{ ++disconnects; throw std::runtime_error("disconnect failed"); },
+        1s,
+        manual);
+    session.start();
+    session.scheduleReconnect("dropped");
+
+    EXPECT_TRUE(manual->attempt());
+    EXPECT_EQ(disconnects, 1);
+    EXPECT_EQ(connects, 2);
+}
+
+TEST(ManualReconnect, StopDisconnectsAndLeavesNothingToAttempt) {
+    ManualSession s;
+    s.session.start();
+    s.session.scheduleReconnect("dropped");
+    s.calls.clear();
+
+    s.session.stop();
+    EXPECT_EQ(s.calls, std::vector<std::string>{"disconnect"});
+    EXPECT_FALSE(s.manual->pending());
+    EXPECT_FALSE(s.manual->attempt());
+    EXPECT_EQ(s.calls, std::vector<std::string>{"disconnect"});
+}
+
+TEST(ManualReconnect, ScheduleReconnectAfterStopIsNoOp) {
+    ManualSession s;
+    s.session.start();
+    s.session.stop();
+    s.calls.clear();
+
+    s.session.scheduleReconnect("too late");
+
+    EXPECT_FALSE(s.manual->pending());
+    EXPECT_FALSE(s.manual->attempt());
+    EXPECT_TRUE(s.calls.empty());
+}
+
+TEST(ManualReconnect, ADriverWithNoSessionDoesNothing) {
+    ManualReconnect manual;
+    EXPECT_FALSE(manual.pending());
+    EXPECT_EQ(manual.nextBackoff(), 0ms);
+    EXPECT_FALSE(manual.attempt());
+}
+
+TEST(ManualReconnect, ADriverOutlivesItsSessionAndDoesNothing) {
+    const auto manual = std::make_shared<ManualReconnect>();
+    int connects = 0;
+    {
+        WsReconnectSession session([&]{ ++connects; }, []{}, 1s, manual);
+        session.start();
+        session.scheduleReconnect("dropped");
+        EXPECT_TRUE(manual->pending());
+    }
+    EXPECT_FALSE(manual->pending());
+    EXPECT_EQ(manual->nextBackoff(), 0ms);
+    EXPECT_FALSE(manual->attempt());
+    EXPECT_EQ(connects, 1);
+}
+
+TEST(ManualReconnect, ADriverTakesOneLiveSessionAtATime) {
+    const auto manual = std::make_shared<ManualReconnect>();
+    {
+        const WsReconnectSession first([]{}, []{}, 1s, manual);
+        EXPECT_THROW(WsReconnectSession([]{}, []{}, 1s, manual), std::logic_error);
+    }
+    // The first is gone, so the driver is free again.
+    int connects = 0;
+    WsReconnectSession second([&]{ ++connects; }, []{}, 1s, manual);
+    second.start();
+    second.scheduleReconnect("dropped");
+    EXPECT_TRUE(manual->attempt());
+    EXPECT_EQ(connects, 2);
 }

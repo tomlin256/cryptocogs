@@ -34,55 +34,152 @@
 //
 // Backoff: initial = minBackoff (default 1 s), doubles per consecutive failure,
 // caps at 60 s.  Resets to minBackoff after a successful connect.
+//
+// Two modes, chosen at construction:
+//
+//   threaded (the default)  a worker thread of the session's own waits out the
+//                           backoff on the real clock and runs each attempt.
+//   manual                  given a ManualReconnect, the session starts no thread
+//                           and waits for nothing: a scheduled reconnect stays
+//                           pending until ManualReconnect::attempt() runs one
+//                           attempt on its caller's thread. It is how a test of
+//                           code that holds a session steps a reconnect with no
+//                           clock and no second thread:
+//
+//   auto manual = std::make_shared<ManualReconnect>();
+//   WsReconnectSession session(connect, disconnect, 1s, manual);
+//   session.start();
+//   session.scheduleReconnect("dropped");   // manual->pending() is true
+//   manual->attempt();                      // disconnect, connect: here, now
+//
+// Both modes run the same attempt (DisconnectFn, then ConnectFn, then the backoff
+// arithmetic); the worker thread adds only the waiting.
+//
+// Neither callback may call stop() or destroy the session: stop() waits for the
+// attempt that is running.
 
 #include "exchange/common/cxx_standard.hpp"
 
-#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 
 namespace exchange::ws {
 
+namespace detail {
+
+// The cap on the backoff; WsReconnectSession::kMaxBackoff is its public name.
+inline constexpr std::chrono::milliseconds kMaxReconnectBackoff{60000};
+
+// What a session, its worker thread and its ManualReconnect share. The worker
+// and the driver hold it by shared_ptr, so neither refers to the session.
+struct ReconnectCore {
+    using Fn = std::function<void()>;
+
+    ReconnectCore(Fn connectFn, Fn disconnectFn, std::chrono::milliseconds minBackoffIn);
+
+    // One attempt on the calling thread: disconnect, then connect. True when it
+    // connected, which puts the backoff back at minBackoff; false when connect
+    // threw, which doubles it up to the cap. One caller at a time.
+    bool attemptOnce();
+
+    // The threaded mode's loop: wait for a request, wait out the backoff, attempt,
+    // until one connects; return when stop is requested.
+    void workerLoop();
+
+    const Fn                        connect;
+    const Fn                        disconnect;
+    const std::chrono::milliseconds minBackoff;
+
+    std::mutex                mu;                      // guards the four below
+    std::condition_variable   cv;
+    bool                      stopRequested{false};
+    bool                      reconnectRequested{false};
+    std::chrono::milliseconds backoff;                 // the wait before the next attempt
+
+    // Held across a manual attempt; stop() takes it, so stop() returns only when
+    // no attempt is running and none can start.
+    std::mutex attemptMu;
+};
+
+} // namespace detail
+
+class WsReconnectSession;
+
+// Runs the reconnects of the one WsReconnectSession it was given to, on the
+// caller's thread, one attempt per call. With no session (none constructed with
+// it yet, or that one destroyed) nothing is pending and attempt() does nothing.
+// attempt() must not be called from a callback of the connection that
+// DisconnectFn tears down, as DisconnectFn may join that connection's thread.
+class ManualReconnect {
+public:
+    // A reconnect has been scheduled, no attempt has connected since, and the
+    // session has not been stopped.
+    bool pending() const;
+
+    // What a threaded session would wait before the next attempt: minBackoff for
+    // the first attempt of a reconnect, doubled after each failed one, capped at
+    // WsReconnectSession::kMaxBackoff. Zero with no session.
+    std::chrono::milliseconds nextBackoff() const;
+
+    // One attempt, here and now: DisconnectFn, then ConnectFn. True when it
+    // connected (nothing is pending unless ConnectFn scheduled another reconnect,
+    // and the backoff is back at minBackoff). False when ConnectFn threw (still
+    // pending, backoff doubled) and when there was nothing to attempt: none
+    // pending, the session stopped, or no session.
+    bool attempt();
+
+private:
+    friend class WsReconnectSession;
+
+    std::shared_ptr<detail::ReconnectCore> core() const;
+
+    mutable std::mutex                   mu_;
+    std::weak_ptr<detail::ReconnectCore> core_;   // the attached session's; guarded by mu_
+};
+
 class WsReconnectSession {
 public:
     using ConnectFn    = std::function<void()>;
     using DisconnectFn = std::function<void()>;
+    using ManualPtr    = std::shared_ptr<ManualReconnect>;
 
-    static constexpr std::chrono::milliseconds kMaxBackoff{60000};
+    static constexpr std::chrono::milliseconds kMaxBackoff = detail::kMaxReconnectBackoff;
 
+    // A session given `manual` is in the manual mode and that driver runs its
+    // reconnects; throws std::logic_error if the driver already has a live session.
     WsReconnectSession(ConnectFn    connect,
                        DisconnectFn disconnect,
-                       std::chrono::milliseconds minBackoff = std::chrono::seconds{1});
+                       std::chrono::milliseconds minBackoff = std::chrono::seconds{1},
+                       const ManualPtr& manual = nullptr);
 
     ~WsReconnectSession();
 
-    // Establish the initial connection and start the background reconnect thread.
-    // Calls connect_fn_() on the calling thread; throws if the initial connect fails.
+    WsReconnectSession(const WsReconnectSession&)            = delete;
+    WsReconnectSession& operator=(const WsReconnectSession&) = delete;
+
+    // Establish the initial connection and, in the threaded mode, start the
+    // background reconnect thread. Calls ConnectFn on the calling thread; throws
+    // if the initial connect fails.
     void start();
 
-    // Signal the reconnect thread to stop, wait for it to exit, then call
-    // disconnect_fn_() to tear down the live connection.
+    // Stop reconnecting (the worker thread has exited and no manual attempt is
+    // running or can start when this returns), then call DisconnectFn to tear
+    // down the live connection.
     void stop();
 
-    // Schedule a reconnect attempt.  Safe to call from any thread.
+    // Schedule a reconnect attempt.  Safe to call from any thread. Does nothing
+    // once stop() has been called.
     void scheduleReconnect(const std::string& reason = "");
 
 private:
-    ConnectFn                 connect_fn_;
-    DisconnectFn              disconnect_fn_;
-    std::chrono::milliseconds min_backoff_;
-
-    std::atomic<bool>       stop_requested_{false};
-    std::atomic<bool>       reconnect_requested_{false};
-    std::mutex              mu_;
-    std::condition_variable cv_;
-    std::thread             worker_;
-
-    void workerLoop();
+    std::shared_ptr<detail::ReconnectCore> core_;
+    bool                                   manual_;
+    std::thread                            worker_;
 };
 
 } // namespace exchange::ws
