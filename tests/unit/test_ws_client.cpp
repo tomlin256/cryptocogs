@@ -2454,3 +2454,32 @@ TEST(PushFromFrame, AThrowIsReportedWithTheFrameAndTheNextFrameIsDelivered) {
     EXPECT_EQ(handler->calls.size(), 1u);
     handle.cancel();
 }
+
+// A book subscription is given each level's two numbers as the frame printed them: the client builds a BookMessage from the
+// frame's text.
+TEST(PushFromFrame, ABookSubscriptionDeliversTheTextsOfItsLevels) {
+    static_assert(exchange::ws::detail::BuiltFromFrame<exchange::kraken::ws::BookMessage>);
+
+    auto handler        = std::make_shared<RecordingErrorHandler>();
+    auto [client, conn] = make_client_with_handler(handler);
+    exchange::kraken::ws::BookSubscribeRequest req;
+    req.symbols = std::vector<std::string>{"SPELL/USD"};
+    std::vector<exchange::kraken::ws::BookMessage> got;
+    auto fut = client->subscribe_async(std::move(req),
+                                       [&got](const exchange::kraken::ws::BookMessage& m) { got.push_back(m); });
+    conn->inject_message(make_subscribe_ack(json::parse(conn->sent().back())["req_id"].get<int64_t>(), true, "book"));
+    ASSERT_TRUE(fut.get().first.ok);
+
+    conn->inject_message(R"({"channel":"book","type":"update","data":[{"symbol":"SPELL/USD","bids":[{"price":0.00004876,"qty":36430436.79559571}],"asks":[{"price":0.00005033,"qty":0.00000000}],"checksum":2624475784,"timestamp":"2026-12-26T11:17:44.435490Z"}]})");
+
+    EXPECT_TRUE(handler->calls.empty());
+    ASSERT_EQ(got.size(), 1u);
+    ASSERT_EQ(got[0].data.size(), 1u);
+    ASSERT_EQ(got[0].data[0].bids.size(), 1u);
+    ASSERT_EQ(got[0].data[0].asks.size(), 1u);
+    EXPECT_EQ(got[0].data[0].bids[0].price_text.text(), "0.00004876");
+    EXPECT_EQ(got[0].data[0].bids[0].qty_text.text(), "36430436.79559571");
+    EXPECT_EQ(got[0].data[0].asks[0].price_text.text(), "0.00005033");
+    EXPECT_EQ(got[0].data[0].asks[0].qty_text.text(), "0.00000000");
+    EXPECT_EQ(got[0].data[0].checksum, 2624475784u);
+}

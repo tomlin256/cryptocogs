@@ -10,7 +10,11 @@
 #include "exchange/kraken/ws_api.hpp"
 
 #include <algorithm>
+#include <array>
+#include <clocale>
+#include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -27,6 +31,169 @@ std::optional<T> get_optional(const json& j, const std::string_view key) {
     const auto it = j.find(key);
     if (it == j.end()) return std::nullopt;
     return it->template get<T>();
+}
+
+// ── The numbers of a frame's levels, as the venue printed them ───────────────
+
+enum class Side : std::uint8_t { Bids, Asks };
+
+// One number that a walk of a frame's text found: the level it belongs to, by the place of the level in the message, which
+// of the level's two numbers it is, and its token in the text.
+struct LevelNumber {
+    std::size_t      data_index{0};
+    Side             side{Side::Bids};
+    std::size_t      level_index{0};
+    bool             second{false};
+    std::string_view token;
+};
+
+// The members of a level type that its two numbers are read into, and the wire names of the two.
+template<typename Level>
+struct LevelMembers {
+    std::string_view   first_key;
+    double Level::*    first;
+    WireNumber Level::* first_text;
+    std::string_view   second_key;
+    double Level::*    second;
+    WireNumber Level::* second_text;
+};
+
+bool is_json_space(const char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+
+bool is_number_char(const char c) {
+    return (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '+' || c == 'e' || c == 'E';
+}
+
+// Walks the text of a frame that json::parse accepted, once, and calls found(LevelNumber) for each number that is the value
+// of first_key or of second_key in an object of the "bids" or the "asks" array of an object of the root's "data" array. It
+// follows the text's own nesting and reads every string to its closing quote, so a key is told from a string that holds
+// the same characters, and a level is placed by where it stands in its own array, in whatever order the venue writes the
+// keys. It reads no number itself: whoever uses a token checks it against the parsed frame.
+template<typename Found>
+void walk_level_numbers(const std::string_view raw, const std::string_view first_key, const std::string_view second_key,
+                        const Found& found) {
+    // The nesting of the levels: the root is 1 deep, its "data" array 2, an object of it 3, that object's "bids" or "asks"
+    // array 4, a level 5.
+    std::size_t         depth = 0;
+    bool                in_data = false;
+    std::optional<Side> side;
+    std::size_t         data_count = 0;
+    std::size_t         level_count = 0;
+    std::size_t         i = 0;
+    const auto skip_space = [&raw, &i] {
+        while (i < raw.size() && is_json_space(raw[i])) ++i;
+    };
+    while (i < raw.size()) {
+        const char c = raw[i];
+        if (c == '{') {
+            if (depth == 2 && in_data) ++data_count;
+            if (depth == 4 && side) ++level_count;
+            ++depth;
+            ++i;
+        } else if (c == '[') {
+            ++depth;
+            ++i;
+        } else if (c == '}' || c == ']') {
+            if (depth > 0) --depth;
+            if (c == ']' && depth == 1) in_data = false;
+            if (c == ']' && depth == 3) side.reset();
+            ++i;
+        } else if (c == '"') {
+            std::size_t end = i + 1;
+            while (end < raw.size() && raw[end] != '"') end += raw[end] == '\\' ? 2 : 1;
+            end = std::min(end, raw.size());
+            const std::string_view name = raw.substr(i + 1, end - (i + 1));
+            i = std::min(end + 1, raw.size());
+            skip_space();
+            if (i >= raw.size() || raw[i] != ':') continue;   // a string that is a value
+            ++i;
+            skip_space();
+            if (i >= raw.size()) break;
+            if (raw[i] == '[') {
+                if (depth == 1 && name == "data") {
+                    in_data = true;
+                } else if (depth == 3 && in_data && (name == "bids" || name == "asks")) {
+                    side        = name == "bids" ? Side::Bids : Side::Asks;
+                    level_count = 0;
+                }
+            } else if (depth == 5 && side && (name == first_key || name == second_key)) {
+                const std::size_t begin = i;
+                while (i < raw.size() && is_number_char(raw[i])) ++i;
+                found(LevelNumber{data_count - 1, *side, level_count - 1, name == second_key,
+                                  raw.substr(begin, i - begin)});
+            }
+        } else {
+            ++i;
+        }
+    }
+}
+
+// The character that std::strtod reads as the decimal point: the locale's, '.' in the "C" locale.
+char locale_decimal_point() {
+    const std::lconv* const locale = std::localeconv();
+    return locale != nullptr && locale->decimal_point != nullptr ? *locale->decimal_point : '.';
+}
+
+// Whether text is a number that nlohmann's parser reads as value. The parser reads a number with a point or an exponent by
+// std::strtod, having written the locale's decimal point (point) for the '.', and this does the same, so the two agree in
+// any locale; a number without either it reads as an integer, which converts to the double that std::strtod gives.
+bool parses_to(const WireNumber& text, const double value, const char point) {
+    std::array<char, WireNumber::kMaxSize + 1> buffer{};
+    const std::string_view                     digits = text.text();
+    std::ranges::copy(digits, buffer.begin());
+    if (point != '.')
+        std::ranges::replace(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(digits.size()), '.', point);
+    char*        end    = nullptr;
+    const double parsed = std::strtod(buffer.data(), &end);
+    return !digits.empty() && end == buffer.data() + digits.size() && parsed == value;
+}
+
+std::runtime_error frame_text_error(const std::string_view channel, const std::string_view symbol,
+                                    const std::string_view key, const std::string_view problem,
+                                    const std::string_view token) {
+    std::string what = "kraken ";
+    what.append(channel).append(" frame");
+    if (!symbol.empty()) what.append(" for ").append(symbol);
+    what.append(": \"").append(key).append("\" ").append(problem);
+    if (!token.empty()) what.append(": ").append(token);
+    return std::runtime_error(what);
+}
+
+// Writes into each level of data the text of its two numbers, read from raw, the text of the frame that data was parsed
+// from. Throws std::runtime_error naming the symbol and the token unless every level ends with both texts and each text
+// parses to the double beside it; a number longer than a WireNumber holds throws its std::length_error. So a level's text
+// is the venue's, or the frame is refused.
+template<typename Data, typename Level>
+void read_level_texts(const std::string_view raw, std::vector<Data>& data, const LevelMembers<Level>& members,
+                      const std::string_view channel) {
+    walk_level_numbers(raw, members.first_key, members.second_key, [&](const LevelNumber& number) {
+        const std::string_view key = number.second ? members.second_key : members.first_key;
+        if (number.data_index >= data.size())
+            throw frame_text_error(channel, "", key, "is in the frame's text for a level the parsed frame has not", number.token);
+        Data&               entry  = data[number.data_index];
+        std::vector<Level>& levels = number.side == Side::Bids ? entry.bids : entry.asks;
+        if (number.level_index >= levels.size())
+            throw frame_text_error(channel, entry.symbol, key, "is in the frame's text for a level the parsed frame has not",
+                                   number.token);
+        levels[number.level_index].*(number.second ? members.second_text : members.first_text) = WireNumber(number.token);
+    });
+    const char point = locale_decimal_point();
+    const auto check = [&](const Data& entry, const Level& level, const std::string_view key, const double Level::* value,
+                           const WireNumber Level::* text) {
+        if ((level.*text).empty())
+            throw frame_text_error(channel, entry.symbol, key, "of a level was not found as a number in the frame's text", "");
+        if (!parses_to(level.*text, level.*value, point))
+            throw frame_text_error(channel, entry.symbol, key, "in the frame's text is not the number that was parsed",
+                                   (level.*text).text());
+    };
+    for (const Data& entry : data) {
+        for (const std::vector<Level>* const levels : {&entry.bids, &entry.asks}) {
+            for (const Level& level : *levels) {
+                check(entry, level, members.first_key, members.first, members.first_text);
+                check(entry, level, members.second_key, members.second, members.second_text);
+            }
+        }
+    }
 }
 
 } // namespace
@@ -474,18 +641,20 @@ void WireNumber::append_digits(std::string& out) const {
     }
 }
 
+BookEntry::BookEntry(const double price, const double qty) noexcept : price(price), qty(qty) {}
+
 BookData BookData::from_json(const json& j) {
     BookData b;
     b.symbol = j.value("symbol", "");
     if (j.contains("bids")) {
         b.bids.reserve(j["bids"].size());
         for (const auto& item : j["bids"])
-            b.bids.push_back({item["price"].get<double>(), item["qty"].get<double>()});
+            b.bids.push_back({item.at("price").get<double>(), item.at("qty").get<double>()});
     }
     if (j.contains("asks")) {
         b.asks.reserve(j["asks"].size());
         for (const auto& item : j["asks"])
-            b.asks.push_back({item["price"].get<double>(), item["qty"].get<double>()});
+            b.asks.push_back({item.at("price").get<double>(), item.at("qty").get<double>()});
     }
     if (j.contains("checksum")) b.checksum = j["checksum"].get<unsigned int>();
     b.timestamp = j.value("timestamp", "");
@@ -501,6 +670,15 @@ BookMessage BookMessage::from_json(const json& j) {
         for (const auto& item : j["data"])
             m.data.push_back(BookData::from_json(item));
     }
+    return m;
+}
+
+BookMessage BookMessage::from_frame(const json& j, const std::string_view raw) {
+    BookMessage m = from_json(j);
+    read_level_texts(raw, m.data,
+                     LevelMembers<BookEntry>{"price", &BookEntry::price, &BookEntry::price_text,
+                                             "qty", &BookEntry::qty, &BookEntry::qty_text},
+                     "book");
     return m;
 }
 

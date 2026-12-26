@@ -19,8 +19,14 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdlib>
+#include <fstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 using json = nlohmann::json;
@@ -767,4 +773,243 @@ TEST(ParseEditOrderResponse, FieldsFromSampleJson) {
     EXPECT_EQ(r.req_id, 1234567890);
     EXPECT_EQ(r.order_id, "ORDERX-IDXXX-XXXXX2");
     EXPECT_EQ(r.original_order_id, "ORDERX-IDXXX-XXXXX1");
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BookMessage::from_frame: each level carries its two numbers as the venue printed them
+// ─────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+using exchange::kraken::ws::BookEntry;
+using exchange::kraken::ws::BookMessage;
+
+// A level is its two doubles and its two texts.
+static_assert(sizeof(BookEntry) == 80);
+
+BookMessage book_from_frame(const std::string_view raw) { return BookMessage::from_frame(json::parse(raw), raw); }
+
+// The frames of tests/unit/data/kraken_book_large_qty.jsonl, one a line: the snapshot and the 1,887 updates that the public
+// endpoint sent for SPELL/USD at depth 10 on 2026-12-26 from 11:17 to 11:21 UTC, as it sent them. The pair prints a
+// quantity with 8 decimals and the book held levels above 2^25 units throughout.
+const std::vector<std::string>& large_qty_frames() {
+    static const std::vector<std::string> frames = [] {
+        std::vector<std::string> lines;
+        std::ifstream            in(std::string(CRYPTOCOGS_TEST_DATA_DIR) + "/kraken_book_large_qty.jsonl");
+        for (std::string line; std::getline(in, line);)
+            if (!line.empty()) lines.push_back(line);
+        return lines;
+    }();
+    return frames;
+}
+
+// The token after each occurrence of key in raw, in the order of the text. Enough for the fixture, whose frames have no
+// space and no string that holds a key.
+std::vector<std::string_view> tokens_after(const std::string_view raw, const std::string_view key) {
+    std::vector<std::string_view> tokens;
+    for (std::size_t at = raw.find(key); at != std::string_view::npos; at = raw.find(key, at + 1)) {
+        const std::size_t begin = at + key.size();
+        tokens.push_back(raw.substr(begin, raw.find_first_of(",}", begin) - begin));
+    }
+    return tokens;
+}
+
+// What from_frame throws for raw read against the parse of parsed, or "" when it throws nothing.
+std::string refusal_of(const std::string_view parsed, const std::string_view raw) {
+    try {
+        std::ignore = BookMessage::from_frame(json::parse(parsed), raw);
+    } catch (const std::runtime_error& e) {
+        return e.what();
+    }
+    return "";
+}
+
+constexpr std::string_view kOneLevelFrame =
+    R"({"channel":"book","type":"update","data":[{"symbol":"SPELL/USD","bids":[{"price":0.00004876,"qty":36430436.79559571}],"asks":[],"checksum":1,"timestamp":"2026-12-26T11:17:44.435490Z"}]})";
+
+} // namespace
+
+// From 2^26 units a double is coarser than the 8 decimals the venue prints: two quantities it prints differently are one
+// double, and the text tells them apart.
+TEST(BookFromFrame, AQuantityOfSeventeenDigitsKeepsEveryDigitThatItsDoubleDoesNot) {
+    const auto one = book_from_frame(
+        R"({"channel":"book","type":"update","data":[{"symbol":"SPELL/USD","bids":[{"price":0.00004876,"qty":67108864.00000001}],"asks":[]}]})");
+    const auto two = book_from_frame(
+        R"({"channel":"book","type":"update","data":[{"symbol":"SPELL/USD","bids":[{"price":0.00004876,"qty":67108864.00000002}],"asks":[]}]})");
+    ASSERT_EQ(one.data.size(), 1u);
+    ASSERT_EQ(two.data.size(), 1u);
+    ASSERT_EQ(one.data[0].bids.size(), 1u);
+    ASSERT_EQ(two.data[0].bids.size(), 1u);
+
+    EXPECT_EQ(one.data[0].bids[0].qty, two.data[0].bids[0].qty);
+    EXPECT_EQ(one.data[0].bids[0].qty_text.text(), "67108864.00000001");
+    EXPECT_EQ(two.data[0].bids[0].qty_text.text(), "67108864.00000002");
+    EXPECT_EQ(one.data[0].bids[0].price_text.text(), "0.00004876");
+
+    std::string digits;
+    one.data[0].bids[0].qty_text.append_digits(digits);
+    EXPECT_EQ(digits, "6710886400000001");
+}
+
+TEST(BookFromFrame, EveryLevelOfTheCapturedRunHasBothTextsAndEachParsesToItsDouble) {
+    const auto& frames = large_qty_frames();
+    ASSERT_EQ(frames.size(), 1888u);
+    std::size_t levels = 0;
+    double      largest = 0.0;
+    for (const std::string& raw : frames) {
+        const auto m = book_from_frame(raw);
+        ASSERT_EQ(m.data.size(), 1u) << raw;
+        // The fixture writes "bids" before "asks", so the tokens of the text are the bids' and then the asks'.
+        ASSERT_LT(raw.find("\"bids\""), raw.find("\"asks\"")) << raw;
+        const auto prices = tokens_after(raw, "\"price\":");
+        const auto qtys   = tokens_after(raw, "\"qty\":");
+        std::vector<BookEntry> in_order = m.data[0].bids;
+        in_order.insert(in_order.end(), m.data[0].asks.begin(), m.data[0].asks.end());
+        ASSERT_EQ(prices.size(), in_order.size()) << raw;
+        ASSERT_EQ(qtys.size(), in_order.size()) << raw;
+        for (std::size_t i = 0; i < in_order.size(); ++i) {
+            const BookEntry& level = in_order[i];
+            ASSERT_EQ(level.price_text.text(), prices[i]) << raw;
+            ASSERT_EQ(level.qty_text.text(), qtys[i]) << raw;
+            ASSERT_EQ(std::strtod(std::string(level.price_text.text()).c_str(), nullptr), level.price) << raw;
+            ASSERT_EQ(std::strtod(std::string(level.qty_text.text()).c_str(), nullptr), level.qty) << raw;
+            largest = std::max(largest, level.qty);
+            ++levels;
+        }
+    }
+    EXPECT_EQ(levels, 2708u);
+    // The run holds what the texts are for: a level above 2^25 units.
+    EXPECT_GT(largest, 33554432.0);
+}
+
+TEST(BookFromFrame, ANumberPrintedWithoutAPoint) {
+    const auto m = book_from_frame(
+        R"({"channel":"book","type":"update","data":[{"symbol":"BTC/USD","bids":[],"asks":[{"price":60000,"qty":5}]}]})");
+    ASSERT_EQ(m.data.size(), 1u);
+    ASSERT_EQ(m.data[0].asks.size(), 1u);
+    EXPECT_EQ(m.data[0].asks[0].price_text.text(), "60000");
+    EXPECT_EQ(m.data[0].asks[0].qty_text.text(), "5");
+    EXPECT_DOUBLE_EQ(m.data[0].asks[0].price, 60000.0);
+    EXPECT_DOUBLE_EQ(m.data[0].asks[0].qty, 5.0);
+}
+
+// A removal is a level with a zero quantity: its text is the venue's zero, and it has no digits.
+TEST(BookFromFrame, ARemovalKeepsItsZero) {
+    const auto m = book_from_frame(
+        R"({"channel":"book","type":"update","data":[{"symbol":"SPELL/USD","bids":[{"price":0.00004993,"qty":0.00000000}],"asks":[]}]})");
+    ASSERT_EQ(m.data.size(), 1u);
+    ASSERT_EQ(m.data[0].bids.size(), 1u);
+    EXPECT_EQ(m.data[0].bids[0].qty, 0.0);
+    EXPECT_EQ(m.data[0].bids[0].qty_text.text(), "0.00000000");
+    std::string digits;
+    m.data[0].bids[0].qty_text.append_digits(digits);
+    EXPECT_EQ(digits, "");
+}
+
+TEST(BookFromFrame, FromJsonLeavesTheTextsEmpty) {
+    const auto m = BookMessage::from_json(json::parse(kOneLevelFrame));
+    ASSERT_EQ(m.data.size(), 1u);
+    ASSERT_EQ(m.data[0].bids.size(), 1u);
+    EXPECT_DOUBLE_EQ(m.data[0].bids[0].qty, 36430436.79559571);
+    EXPECT_TRUE(m.data[0].bids[0].price_text.empty());
+    EXPECT_TRUE(m.data[0].bids[0].qty_text.empty());
+}
+
+// A level made by hand has its two doubles and no text.
+TEST(BookFromFrame, ALevelBuiltFromTwoNumbersHasNoText) {
+    const BookEntry level{0.5, 2.0};
+    EXPECT_EQ(level.price, 0.5);
+    EXPECT_EQ(level.qty, 2.0);
+    EXPECT_TRUE(level.price_text.empty());
+    EXPECT_TRUE(level.qty_text.empty());
+    EXPECT_EQ(BookEntry{}.price, 0.0);
+}
+
+// The walk follows the text, not one layout of it: the venue may write the keys in another order, put space around a
+// colon, send several books in a frame, and send a string that holds the characters of a key.
+TEST(BookFromFrame, ALevelIsPlacedByWhereItStandsInTheText) {
+    const auto m = book_from_frame(R"({"data" : [
+        {"asks":[{"qty":1.50,"price":10.10},{"qty" : 2.50 , "price" :	10.20}],"checksum":7,
+         "bids":[{"price":9.90,"qty":3.50,"note":"\"price\":77,\"qty\":88"}],"symbol":"A/USD"},
+        {"symbol":"B \"price\":5 /USD","bids":[],"asks":[{"price":20.10,"qty":4.50}],"extra":[{"price":1,"qty":2}]}
+      ], "type":"update", "channel":"book", "other":[[{"price":3,"qty":4}]]})");
+    ASSERT_EQ(m.data.size(), 2u);
+    ASSERT_EQ(m.data[0].asks.size(), 2u);
+    ASSERT_EQ(m.data[0].bids.size(), 1u);
+    ASSERT_EQ(m.data[1].asks.size(), 1u);
+    EXPECT_EQ(m.data[0].asks[0].price_text.text(), "10.10");
+    EXPECT_EQ(m.data[0].asks[0].qty_text.text(), "1.50");
+    EXPECT_EQ(m.data[0].asks[1].price_text.text(), "10.20");
+    EXPECT_EQ(m.data[0].asks[1].qty_text.text(), "2.50");
+    EXPECT_EQ(m.data[0].bids[0].price_text.text(), "9.90");
+    EXPECT_EQ(m.data[0].bids[0].qty_text.text(), "3.50");
+    EXPECT_EQ(m.data[1].asks[0].price_text.text(), "20.10");
+    EXPECT_EQ(m.data[1].asks[0].qty_text.text(), "4.50");
+}
+
+// The frames of the other tests were written out again by a JSON library, which prints 0.000051 as 5.1e-05: the text is
+// what the frame says, and it parses to the double.
+TEST(BookFromFrame, ANumberWithAnExponentIsKeptAsWritten) {
+    const auto m = book_from_frame(kBookSnapshotJson);
+    ASSERT_EQ(m.data.size(), 1u);
+    ASSERT_EQ(m.data[0].asks.size(), 10u);
+    EXPECT_EQ(m.data[0].asks[1].qty_text.text(), "5.1e-05");
+    EXPECT_DOUBLE_EQ(m.data[0].asks[1].qty, 0.000051);
+    EXPECT_EQ(m.data[0].bids[9].price_text.text(), "71756.4");
+}
+
+// A level without its "qty": the parse refuses it, as an exception.
+TEST(BookFromFrame, ALevelWithoutAQuantityIsRefused) {
+    const std::string_view raw =
+        R"({"channel":"book","type":"update","data":[{"symbol":"SPELL/USD","bids":[{"price":0.00004876}],"asks":[]}]})";
+    EXPECT_THROW(std::ignore = BookMessage::from_json(json::parse(raw)), json::out_of_range);
+    EXPECT_THROW(std::ignore = book_from_frame(raw), json::out_of_range);
+}
+
+// A text that has no "qty" where the parsed frame has one: the level would be left without a text, so the frame is
+// refused, naming the symbol.
+TEST(BookFromFrame, ATextThatLacksALevelsQuantityIsRefusedNamingTheSymbol) {
+    const std::string what = refusal_of(
+        kOneLevelFrame,
+        R"({"channel":"book","type":"update","data":[{"symbol":"SPELL/USD","bids":[{"price":0.00004876}],"asks":[]}]})");
+    EXPECT_NE(what.find("SPELL/USD"), std::string::npos) << what;
+    EXPECT_NE(what.find("\"qty\""), std::string::npos) << what;
+}
+
+// A text whose number is not the one that was parsed: refused, naming the symbol and the number.
+TEST(BookFromFrame, ATextThatDoesNotParseToTheDoubleIsRefusedNamingTheSymbolAndTheNumber) {
+    const std::string what = refusal_of(
+        kOneLevelFrame,
+        R"({"channel":"book","type":"update","data":[{"symbol":"SPELL/USD","bids":[{"price":0.00004876,"qty":36430436.79559572}],"asks":[]}]})");
+    EXPECT_NE(what.find("SPELL/USD"), std::string::npos) << what;
+    EXPECT_NE(what.find("36430436.79559572"), std::string::npos) << what;
+}
+
+// A text with a level that the parsed frame has not: refused, naming the symbol.
+TEST(BookFromFrame, ATextWithALevelTooManyIsRefusedNamingTheSymbol) {
+    const std::string what = refusal_of(
+        kOneLevelFrame,
+        R"({"channel":"book","type":"update","data":[{"symbol":"SPELL/USD","bids":[{"price":0.00004876,"qty":36430436.79559571},{"price":0.00004875,"qty":1.00000000}],"asks":[]}]})");
+    EXPECT_NE(what.find("SPELL/USD"), std::string::npos) << what;
+    EXPECT_NE(what.find("0.00004875"), std::string::npos) << what;
+}
+
+// A value that is not a number where a level's quantity should be leaves no text, and is refused the same way.
+TEST(BookFromFrame, ATextWhoseQuantityIsNotANumberIsRefused) {
+    const std::string what = refusal_of(
+        kOneLevelFrame,
+        R"({"channel":"book","type":"update","data":[{"symbol":"SPELL/USD","bids":[{"price":0.00004876,"qty":"36430436.79559571"}],"asks":[]}]})");
+    EXPECT_NE(what.find("SPELL/USD"), std::string::npos) << what;
+}
+
+// A number longer than a WireNumber holds is refused, naming the number.
+TEST(BookFromFrame, ANumberOfThirtyTwoCharactersIsRefused) {
+    const std::string_view raw =
+        R"({"channel":"book","type":"update","data":[{"symbol":"SPELL/USD","bids":[{"price":0.00004876,"qty":12345678901234567890123.12345678}],"asks":[]}]})";
+    try {
+        std::ignore = book_from_frame(raw);
+        FAIL() << "the frame was accepted";
+    } catch (const std::length_error& e) {
+        EXPECT_NE(std::string_view(e.what()).find("12345678901234567890123.12345678"), std::string_view::npos) << e.what();
+    }
 }

@@ -78,6 +78,8 @@ if(CRYPTOCOGS_BUILD_KRAKEN)
     # WebSocket response parsing unit tests (sample JSON → from_json verification)
     add_executable(test_ws_responses test_ws_responses.cpp)
     target_link_libraries(test_ws_responses kraken GTest::gtest_main)
+    # The frames captured from the venue that the tests read (tests/unit/data)
+    target_compile_definitions(test_ws_responses PRIVATE CRYPTOCOGS_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
     gtest_discover_tests(test_ws_responses)
 
     # WireNumber: a number's text as the venue printed it, and the digits the book checksum is made of

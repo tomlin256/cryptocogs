@@ -443,9 +443,19 @@ private:
     std::uint8_t               size_{0};
 };
 
+// A price level. The two texts are the numbers as the venue printed them, which the venue's checksum is made of and a
+// double does not always hold (a quantity printed with 8 decimals has more digits than a double keeps from 2^26 units).
+// BookMessage::from_frame fills them, so a level that a subscription delivers has both; a level built by from_json, or by
+// hand as {price, qty}, has them empty. It has constructors so that {price, qty} names no member it leaves out, which
+// an aggregate would be warned about (-Wmissing-field-initializers).
 struct BookEntry {
-    double price{0.0};
-    double qty{0.0};
+    double     price{0.0};
+    double     qty{0.0};
+    WireNumber price_text;
+    WireNumber qty_text;
+
+    BookEntry() = default;
+    BookEntry(double price, double qty) noexcept;
 };
 
 struct BookData {
@@ -463,7 +473,15 @@ struct BookMessage {
     std::string type;
     std::vector<BookData> data;
 
+    // The message of a parsed frame. Its levels have no texts: a parsed frame keeps none.
     static BookMessage from_json(const json& j);
+
+    // The message of a frame, given parsed (j) and as the text it was parsed from (raw): from_json(j), with each level's
+    // price_text and qty_text read from raw. This is what a subscription's callback is given. Throws std::runtime_error
+    // naming the symbol and the number unless every level has both texts and each text parses to the double beside it,
+    // and std::length_error for a number longer than a WireNumber holds; the client reports either to the error
+    // handler's on_malformed_frame. So a level's text is the venue's, or the frame is refused.
+    static BookMessage from_frame(const json& j, std::string_view raw);
 };
 
 // ── 12. MARKET DATA - Level3 (individual orders) ─────────────────────────────

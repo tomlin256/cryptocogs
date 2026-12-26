@@ -98,6 +98,38 @@ void BM_BookFromJson(benchmark::State& state) {
 }
 BENCHMARK(BM_BookFromJson)->Arg(10)->Arg(50)->Arg(100)->Arg(500)->Complexity(benchmark::oN);
 
+// ── BM_BookFromFrame — what the texts of the levels add ─────────────────────
+// BookMessage::from_frame is from_json and then one walk of the frame's text, which writes each level's price and quantity
+// as printed and checks each against its double. Same frames and depths as BM_BookFromJson, so the difference of the two
+// is the cost of the walk.
+
+void BM_BookFromFrame(benchmark::State& state) {
+    const auto depth = static_cast<int>(state.range(0));
+    const std::string raw = make_book_json(depth);
+    const json j = json::parse(raw);
+    for (auto _ : state) {
+        auto msg = exchange::kraken::ws::BookMessage::from_frame(j, raw);
+        benchmark::DoNotOptimize(msg);
+    }
+    state.SetComplexityN(depth);
+}
+BENCHMARK(BM_BookFromFrame)->Arg(10)->Arg(50)->Arg(100)->Arg(500)->Complexity(benchmark::oN);
+
+// ── BM_JsonParse_BookRaw — the parse that precedes both ─────────────────────
+// json::parse of the same frames: what a book frame costs before BookMessage is built, and so what the walk of
+// BM_BookFromFrame is added to.
+
+void BM_JsonParse_BookRaw(benchmark::State& state) {
+    const auto depth = static_cast<int>(state.range(0));
+    const std::string raw = make_book_json(depth);
+    for (auto _ : state) {
+        auto j = json::parse(raw);
+        benchmark::DoNotOptimize(j);
+    }
+    state.SetComplexityN(depth);
+}
+BENCHMARK(BM_JsonParse_BookRaw)->Arg(10)->Arg(50)->Arg(100)->Arg(500)->Complexity(benchmark::oN);
+
 // ── BM_OnRawMessage_TickerPush — full ExchangeWsClient dispatch ─────────────
 // Candidate #5: json::parse + mutex + map lookup (route_key) + std::function
 // copy + callback invoke — not just the parse in isolation. Setup (connect,
@@ -139,10 +171,48 @@ void BM_OnRawMessage_TickerPush(benchmark::State& state) {
 }
 BENCHMARK(BM_OnRawMessage_TickerPush);
 
+// ── BM_OnRawMessage_BookPush — a book update through the client ─────────────
+// The whole path of a book frame: json::parse, the route lookup, BookMessage::from_frame and the callback. The frame is a
+// real update of the public endpoint (one level, 8 decimals).
+
+void BM_OnRawMessage_BookPush(benchmark::State& state) {
+    auto conn = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(
+        conn, exchange::kraken::ws::kraken_frame_descriptor);
+    conn->fire_open();
+
+    exchange::kraken::ws::BookSubscribeRequest sub_req;
+    sub_req.symbols = std::vector<std::string>{"SPELL/USD"};
+    long push_count = 0;
+    auto fut = client->subscribe_async(
+        sub_req,
+        [&](const exchange::kraken::ws::BookMessage&) { ++push_count; });
+
+    const int64_t id =
+        json::parse(conn->sent()[0]).at("req_id").get<int64_t>();
+    json ack;
+    ack["method"]             = "subscribe";
+    ack["req_id"]             = id;
+    ack["success"]            = true;
+    ack["result"]["channel"]  = "book";
+    conn->inject_message(ack.dump());
+    if (!fut.get().first.ok) {
+        state.SkipWithError("the subscribe ack failed");
+        return;
+    }
+
+    const std::string pushed(
+        R"({"channel":"book","type":"update","data":[{"symbol":"SPELL/USD","bids":[{"price":0.00004993,"qty":0.00000000},{"price":0.00004743,"qty":6721930.98432614}],"asks":[],"checksum":2624475784,"timestamp":"2026-12-26T11:17:44.435490Z"}]})");
+    for (auto _ : state) {
+        conn->inject_message(pushed);
+    }
+    benchmark::DoNotOptimize(push_count);
+}
+BENCHMARK(BM_OnRawMessage_BookPush);
+
 // ── BM_VectorPushBack_{No,With}Reserve — isolated reserve() ceiling ─────────
 // Independent of JSON entirely: quantifies exactly what .reserve() can save
-// for the BookEntry{price,qty} shape (two doubles — same layout as
-// std::pair<double,double>) at the same depths as BM_BookFromJson, so Step 4
+// for a vector of BookEntry at the same depths as BM_BookFromJson, so Step 4
 // can judge whether the win is a meaningful fraction of total parse cost.
 
 void BM_VectorPushBack_NoReserve(benchmark::State& state) {
