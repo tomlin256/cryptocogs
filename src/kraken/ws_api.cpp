@@ -762,6 +762,15 @@ Level3Message Level3Message::from_json(const json& j) {
     return m;
 }
 
+Level3Message Level3Message::from_frame(const json& j, const std::string_view raw) {
+    Level3Message m = from_json(j);
+    read_level_texts(raw, m.data,
+                     LevelMembers<Level3Order>{"limit_price", &Level3Order::limit_price, &Level3Order::limit_price_text,
+                                               "order_qty", &Level3Order::order_qty, &Level3Order::order_qty_text},
+                     "level3");
+    return m;
+}
+
 // ── 13. MARKET DATA - Trades ──────────────────────────────────────────────────
 
 TradeData TradeData::from_json(const json& j) {

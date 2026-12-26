@@ -497,12 +497,17 @@ std::optional<std::uint32_t> book_checksum(std::span<const BookEntry> asks, std:
 // The level3 channel needs a token, and is on an endpoint of its own (LEVEL3_WS_URL, wss://ws-l3.kraken.com/v2, from its
 // page). A snapshot lists the orders in the book; an update lists order events, each with its `event`.
 
+// The two texts are limit_price and order_qty as the venue printed them, as a BookEntry's are: Level3Message::from_frame
+// fills them, and an order built by from_json has them empty. There is no checksum function for level3: the channel needs
+// a token, so its rule has not been measured against the venue.
 struct Level3Order {
     std::optional<std::string> event;   // updates only: add, modify, delete
     std::string order_id;
     double      limit_price{0.0};
     double      order_qty{0.0};         // what is left of the order and visible in the book
     std::string timestamp;
+    WireNumber  limit_price_text;
+    WireNumber  order_qty_text;
 
     static Level3Order from_json(const json& j);
 };
@@ -522,7 +527,13 @@ struct Level3Message {
     std::string type;
     std::vector<Level3Data> data;
 
+    // The message of a parsed frame. Its orders have no texts: a parsed frame keeps none.
     static Level3Message from_json(const json& j);
+
+    // The message of a frame, given parsed (j) and as the text it was parsed from (raw): from_json(j), with each order's
+    // limit_price_text and order_qty_text read from raw, under the checks of BookMessage::from_frame. This is what a
+    // subscription's callback is given.
+    static Level3Message from_frame(const json& j, std::string_view raw);
 };
 
 // ── 13. MARKET DATA - Trades ──────────────────────────────────────────────────

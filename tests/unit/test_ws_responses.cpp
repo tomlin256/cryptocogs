@@ -1157,3 +1157,95 @@ TEST(BookChecksum, ReproducesEveryChecksumOfTheCapturedRun) {
     // What the run is for: books with a level of 2^25 units or more among the ten.
     EXPECT_GT(with_a_large_level, 500u);
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Level3Message::from_frame: each order carries its limit price and its quantity as the venue printed them
+// ─────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+using exchange::kraken::ws::Level3Message;
+
+// What Level3Message::from_frame throws for raw read against the parse of parsed, or "" when it throws nothing.
+std::string level3_refusal_of(const std::string_view parsed, const std::string_view raw) {
+    try {
+        std::ignore = Level3Message::from_frame(json::parse(parsed), raw);
+    } catch (const std::runtime_error& e) {
+        return e.what();
+    }
+    return "";
+}
+
+constexpr std::string_view kOneOrderFrame =
+    R"({"channel":"level3","type":"update","data":[{"checksum":1,"symbol":"MATIC/USD","bids":[],"asks":[{"event":"add","order_id":"O2BN53-5RSB2-V3J57T","limit_price":0.564,"order_qty":3500.77668626,"timestamp":"2023-10-06T18:20:27.383408052Z"}]}]})";
+
+} // namespace
+
+TEST(Level3FromFrame, TheTextsOfThePagesSnapshot) {
+    const auto m = Level3Message::from_frame(json::parse(kLevel3SnapshotDocJson), kLevel3SnapshotDocJson);
+    ASSERT_EQ(m.data.size(), 1u);
+    const auto& d = m.data[0];
+    ASSERT_EQ(d.bids.size(), 3u);
+    ASSERT_EQ(d.asks.size(), 3u);
+    EXPECT_EQ(d.bids[0].limit_price_text.text(), "0.5629");
+    EXPECT_EQ(d.bids[0].order_qty_text.text(), "111.56125344");
+    EXPECT_EQ(d.bids[2].limit_price_text.text(), "0.5625");
+    EXPECT_EQ(d.bids[2].order_qty_text.text(), "14084.5");
+    EXPECT_EQ(d.asks[0].limit_price_text.text(), "0.563");
+    EXPECT_EQ(d.asks[0].order_qty_text.text(), "4422.9978357");
+    EXPECT_EQ(d.asks[1].order_qty_text.text(), "420.0");
+    // What from_json reads is there as before.
+    EXPECT_EQ(d.bids[0].order_id, "O6ZQNQ-BXL4E-5WGINO");
+    EXPECT_DOUBLE_EQ(d.bids[0].limit_price, 0.5629);
+    EXPECT_DOUBLE_EQ(d.bids[0].order_qty, 111.56125344);
+}
+
+TEST(Level3FromFrame, TheTextsOfThePagesUpdate) {
+    const auto m = Level3Message::from_frame(json::parse(kLevel3UpdateDocJson), kLevel3UpdateDocJson);
+    ASSERT_EQ(m.data.size(), 1u);
+    const auto& d = m.data[0];
+    EXPECT_TRUE(d.bids.empty());
+    ASSERT_EQ(d.asks.size(), 4u);
+    EXPECT_EQ(d.asks[0].limit_price_text.text(), "0.5636");
+    EXPECT_EQ(d.asks[0].order_qty_text.text(), "302.89736033");
+    EXPECT_EQ(d.asks[3].limit_price_text.text(), "0.564");
+    EXPECT_EQ(d.asks[3].order_qty_text.text(), "42196.34088652");
+    EXPECT_EQ(d.asks[3].event, "add");
+}
+
+TEST(Level3FromFrame, FromJsonLeavesTheTextsEmpty) {
+    const auto m = Level3Message::from_json(json::parse(kLevel3UpdateDocJson));
+    ASSERT_EQ(m.data.size(), 1u);
+    ASSERT_EQ(m.data[0].asks.size(), 4u);
+    EXPECT_TRUE(m.data[0].asks[0].limit_price_text.empty());
+    EXPECT_TRUE(m.data[0].asks[0].order_qty_text.empty());
+}
+
+// A text that has no "order_qty" where the parsed frame has one is refused, naming the symbol.
+TEST(Level3FromFrame, ATextThatLacksAnOrdersQuantityIsRefusedNamingTheSymbol) {
+    const std::string what = level3_refusal_of(
+        kOneOrderFrame,
+        R"({"channel":"level3","type":"update","data":[{"checksum":1,"symbol":"MATIC/USD","bids":[],"asks":[{"event":"add","order_id":"O2BN53-5RSB2-V3J57T","limit_price":0.564,"timestamp":"2023-10-06T18:20:27.383408052Z"}]}]})");
+    EXPECT_NE(what.find("MATIC/USD"), std::string::npos) << what;
+    EXPECT_NE(what.find("\"order_qty\""), std::string::npos) << what;
+}
+
+// An order that the venue sends without its quantity is refused the same way: from_json reads 0 for it, and there is no
+// text to stand beside that.
+TEST(Level3FromFrame, AnOrderWithoutAQuantityIsRefusedNamingTheSymbol) {
+    const std::string_view raw =
+        R"({"channel":"level3","type":"update","data":[{"checksum":1,"symbol":"MATIC/USD","bids":[],"asks":[{"event":"delete","order_id":"O2BN53-5RSB2-V3J57T","limit_price":0.564,"timestamp":"2023-10-06T18:20:27.383408052Z"}]}]})";
+    const std::string what = level3_refusal_of(raw, raw);
+    EXPECT_NE(what.find("MATIC/USD"), std::string::npos) << what;
+    EXPECT_NE(what.find("\"order_qty\""), std::string::npos) << what;
+}
+
+// A text whose number is not the one that was parsed is refused, naming the symbol and the number.
+TEST(Level3FromFrame, ATextThatDoesNotParseToTheDoubleIsRefusedNamingTheSymbolAndTheNumber) {
+    const std::string what = level3_refusal_of(
+        kOneOrderFrame,
+        R"({"channel":"level3","type":"update","data":[{"checksum":1,"symbol":"MATIC/USD","bids":[],"asks":[{"event":"add","order_id":"O2BN53-5RSB2-V3J57T","limit_price":0.565,"order_qty":3500.77668626,"timestamp":"2023-10-06T18:20:27.383408052Z"}]}]})");
+    EXPECT_NE(what.find("MATIC/USD"), std::string::npos) << what;
+    EXPECT_NE(what.find("0.565"), std::string::npos) << what;
+    EXPECT_NE(what.find("\"limit_price\""), std::string::npos) << what;
+}

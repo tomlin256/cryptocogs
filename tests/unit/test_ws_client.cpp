@@ -556,6 +556,9 @@ TEST(Subscribe, Level3FrameReachesItsSubscription) {
     ASSERT_EQ(got[0].data.size(), 1u);
     ASSERT_EQ(got[0].data[0].asks.size(), 1u);
     EXPECT_EQ(got[0].data[0].asks[0].event, "delete");
+    // The client builds the message from the frame's text, so the order has its two numbers as printed.
+    EXPECT_EQ(got[0].data[0].asks[0].limit_price_text.text(), "0.5636");
+    EXPECT_EQ(got[0].data[0].asks[0].order_qty_text.text(), "302.89736033");
     handle.cancel();
 }
 
