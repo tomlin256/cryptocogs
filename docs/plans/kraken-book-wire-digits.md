@@ -1,7 +1,7 @@
 # Kraken book levels carry the numbers as the venue printed them
 
-**Status:** Approved (2026-12-26). In progress. The design was revised the same day: see "Revision" below, which
-replaces D2 and the release's version.
+**Status:** Done, and released in v5.2.0 (2026-12-26). The design was revised while it was built: see "Revision"
+below, which replaces D2 and the release's version.
 
 Closes [#121](https://github.com/tomlin256/cryptocogs/issues/121).
 
@@ -227,6 +227,21 @@ the walk and the two texts written into each level. Only a subscription made wit
   `Level3TextMessage::from_frame`; `Level3Message::from_json` reads 0 for it, as before.
 - A third benchmark, `BM_JsonParse_BookRaw`, gives the parse that precedes both messages.
 - The two forms of each type are read from a parsed frame by one template each in `src/kraken/ws_api.cpp`.
+
+## Outcome
+
+Released as [v5.2.0](https://github.com/tomlin256/cryptocogs/releases/tag/v5.2.0), a minor: `sizeof` of
+`BookEntry`, `BookData`, `BookMessage`, `Level3Order`, `Level3Data`, `Level3Message` and `ExchangeWsClient` is as
+at v5.1.0 (Apple clang with libc++, GCC 13 with libstdc++).
+
+- #121's "done when": `BookFromFrame.AQuantityOfSeventeenDigitsKeepsEveryDigitThatItsDoubleDoesNot`;
+  `BookChecksum.ReproducesEveryChecksumOfTheCapturedRun` (1,888 messages, 2,708 levels, from the texts alone);
+  `level3` has the texts through `Level3TextSubscribeRequest`.
+- Gates before the tag, all green: `debug-`, `asan-` and `tsan-macos-arm64` built and tested; the clang-tidy tests
+  on the Mac (benchmarks on); in the container (GCC 13) `release-` and `asan-linux-arm64` built and tested,
+  `tsan-linux-arm64` and the benchmarks built. CI (GCC 15.2, clang-tidy) was green for each step commit seen.
+- Left for later: the `tsan-linux` tests, which only CI's nightly run can execute; GCC 15 was not built locally.
+- Not closed here, as planned: a `level3` checksum function.
 
 ## Self-review
 
