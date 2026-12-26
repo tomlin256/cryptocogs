@@ -2332,3 +2332,125 @@ TEST(FrameForAClosedConnection, ClientMadeOnAnOpenConnectionSendsOnIt) {
     ASSERT_EQ(sent.size(), 1u);
     EXPECT_EQ(id_of(sent[0]), *req.seen_id);
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A push type that declares from_frame is built from the frame's text as well as from its parsed form; one that does not
+// is built by from_json.
+// ─────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// Built from the frame's text: keeps the text it was given and the "n" of the parsed frame. Its from_json is never the
+// client's choice. from_frame refuses a frame marked "poison".
+struct TextPush {
+    std::string raw;
+    int         n{0};
+    bool        built_from_json{false};
+
+    static TextPush from_json(const json&) {
+        TextPush p;
+        p.built_from_json = true;
+        return p;
+    }
+    static TextPush from_frame(const json& j, const std::string_view raw) {
+        if (j.contains("poison"))
+            throw std::runtime_error("from_frame boom");
+        TextPush p;
+        p.raw = std::string(raw);
+        p.n   = j.value("n", 0);
+        return p;
+    }
+};
+
+// A subscribe request on `route` whose pushes are Push.
+template<typename Push>
+struct RouteSubscribe : exchange::ws::WsRequestBase {
+    using push_type     = Push;
+    using response_type = ProbeResponse;
+
+    std::string route{"probe"};
+
+    std::string route_key() const { return route; }
+    json to_json() const { return json{{"id", req_id}, {"subscribe", route}}; }
+    json unsubscribe_json() const { return json{{"unsubscribe", route}}; }
+};
+
+// Subscribes to "probe" with callback and acknowledges the subscription.
+template<typename Push>
+exchange::ws::SubscriptionHandle subscribe_probe(exchange::ws::ExchangeWsClient& client, MockWsConnection& conn,
+                                                 std::function<void(Push)> callback) {
+    auto fut = client.subscribe_async(RouteSubscribe<Push>{}, std::move(callback));
+    conn.inject_message(answer_to(id_of(conn.sent().back())));
+    auto [ack, handle] = fut.get();
+    EXPECT_TRUE(ack.ok);
+    return std::move(handle);
+}
+
+}  // namespace
+
+// The text is the connection's, byte for byte: the spaces and the trailing zeros that a parse does not keep are there.
+TEST(PushFromFrame, ReceivesTheTextTheConnectionDelivered) {
+    auto conn   = std::make_shared<MockWsConnection>();
+    auto client = exchange::ws::make_exchange_ws_client(conn, probe_identifier);
+    conn->fire_open();
+
+    std::vector<TextPush> got;
+    auto handle = subscribe_probe<TextPush>(*client, *conn, [&got](TextPush p) { got.push_back(std::move(p)); });
+
+    const std::string frame = R"({ "route":"probe",  "n":7, "qty":0.05006000 })";
+    conn->inject_message(frame);
+
+    ASSERT_EQ(got.size(), 1u);
+    EXPECT_EQ(got[0].raw, frame);
+    EXPECT_EQ(got[0].n, 7);
+    EXPECT_FALSE(got[0].built_from_json);
+    handle.cancel();
+}
+
+TEST(PushFromFrame, ATypeWithoutItIsBuiltByFromJson) {
+    static_assert(!exchange::ws::detail::BuiltFromFrame<ProbePush>);
+    static_assert(exchange::ws::detail::BuiltFromFrame<TextPush>);
+    static_assert(!exchange::ws::detail::BuiltFromFrame<exchange::kraken::ws::TickerMessage>);
+
+    auto [client, conn] = make_test_client();
+    exchange::kraken::ws::TickerSubscribeRequest req;
+    req.symbols = std::vector<std::string>{"BTC/USD"};
+    std::vector<exchange::kraken::ws::TickerMessage> got;
+    auto fut = client->subscribe_async(std::move(req),
+                                       [&got](const exchange::kraken::ws::TickerMessage& m) { got.push_back(m); });
+    conn->inject_message(make_subscribe_ack(json::parse(conn->sent().back())["req_id"].get<int64_t>()));
+    ASSERT_TRUE(fut.get().first.ok);
+
+    conn->inject_message(make_ticker_push("BTC/USD", 55000.0, 55001.0));
+
+    ASSERT_EQ(got.size(), 1u);
+    ASSERT_EQ(got[0].data.size(), 1u);
+    EXPECT_EQ(got[0].data[0].symbol, "BTC/USD");
+    EXPECT_DOUBLE_EQ(got[0].data[0].bid, 55000.0);
+}
+
+// A from_frame that throws: the error handler is given the frame and what was thrown, the callback is not called for it,
+// and the next frame is delivered.
+TEST(PushFromFrame, AThrowIsReportedWithTheFrameAndTheNextFrameIsDelivered) {
+    auto conn    = std::make_shared<MockWsConnection>();
+    auto handler = std::make_shared<RecordingErrorHandler>();
+    auto client  = exchange::ws::make_exchange_ws_client(conn, probe_identifier, handler);
+    conn->fire_open();
+
+    std::vector<TextPush> got;
+    auto handle = subscribe_probe<TextPush>(*client, *conn, [&got](TextPush p) { got.push_back(std::move(p)); });
+
+    const std::string poison = R"({"route":"probe","poison":true})";
+    conn->inject_message(poison);
+    EXPECT_TRUE(got.empty());
+    ASSERT_EQ(handler->calls.size(), 1u);
+    EXPECT_EQ(handler->calls[0].raw, poison);
+    EXPECT_EQ(handler->calls[0].what, "from_frame boom");
+
+    const std::string next = R"({"route":"probe","n":2})";
+    conn->inject_message(next);
+    ASSERT_EQ(got.size(), 1u);
+    EXPECT_EQ(got[0].raw, next);
+    EXPECT_EQ(handler->calls.size(), 1u);
+    handle.cancel();
+}

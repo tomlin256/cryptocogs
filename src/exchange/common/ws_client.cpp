@@ -303,9 +303,9 @@ void ExchangeWsClient::on_raw_message(const std::string& raw) {
     // via the error handler and keep the dispatch loop alive. The typed futures
     // additionally resolve themselves to ok=false (see ws_client.inl) so callers
     // see a clean error rather than a broken promise.
-    auto safe_invoke = [&](const std::function<void(const json&)>& fn) {
+    auto safe_invoke = [&](const auto& call) {
         try {
-            fn(j);
+            call();
         } catch (const std::exception& e) {
             error_handler_->on_malformed_frame(raw, e);
         } catch (...) {
@@ -327,19 +327,19 @@ void ExchangeWsClient::on_raw_message(const std::string& raw) {
                 const PendingRequest& request = taken.mapped();
                 if (request.wake)
                     request.wake->notify_one();
-                safe_invoke(request.answer);
+                safe_invoke([&] { request.answer(j); });
             }
             break;
         }
         case FrameKind::PushMessage: {
             const auto& rk = desc.route_key;
-            std::function<void(const json&)> cb;
+            PushCallback cb;
             {
                 std::lock_guard<std::mutex> lk(subs_mu_);
                 auto it = subscriptions_.find(rk);
                 if (it != subscriptions_.end()) cb = it->second;
             }
-            if (cb) safe_invoke(cb);
+            if (cb) safe_invoke([&] { cb(j, raw); });
             break;
         }
         case FrameKind::Unknown:

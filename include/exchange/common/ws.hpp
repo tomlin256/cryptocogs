@@ -29,6 +29,9 @@
 //   std::string route_key() const;     // routing key for push callbacks
 //   json to_json() const;              // SUBSCRIBE wire frame
 //   json unsubscribe_json() const;     // matching UNSUBSCRIBE frame
+//
+// Push-type concept: static PushMsg from_json(const json&), or, for a type that needs the frame's text as well,
+// static PushMsg from_frame(const json&, std::string_view raw), which the client then calls instead (ws_client.hpp).
 
 #include "exchange/common/cxx_standard.hpp"
 

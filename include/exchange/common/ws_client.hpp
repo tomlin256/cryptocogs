@@ -97,6 +97,13 @@ public:
     // Req must satisfy the subscribe-request concept (see ws.hpp):
     //   Req::push_type, Req::response_type, route_key(), to_json(), unsubscribe_json()
     //
+    // A push is built by Req::push_type::from_json(j), from the parsed frame. A push type that needs what the parse
+    // does not keep (the digits of a number as the venue printed them) declares
+    //   static PushMsg from_frame(const json& j, std::string_view raw);
+    // and is built by that instead, with the parsed frame and the text the connection delivered, which is valid for
+    // the call only. A throw from either reaches the error handler's on_malformed_frame with the frame, and the
+    // callback is not called for that frame.
+    //
     // When the request's route_key(), to_json() or unsubscribe_json() refuses
     // it, dump() cannot write one of its frames or the send throws,
     // subscribe_async and subscribe throw that exception to the caller, leave
@@ -221,8 +228,12 @@ private:
     std::mutex pending_mu_;
     PendingMap pending_;
 
+    // Builds a subscription's push message from a frame, given parsed and as the text the connection delivered, and
+    // hands it to the subscriber's callback. The text is valid for the call only.
+    using PushCallback = std::function<void(const json&, std::string_view)>;
+
     // The push callback of each acknowledged subscription, keyed by route key.
-    using SubscriptionMap = std::map<std::string, std::function<void(const json&)>>;
+    using SubscriptionMap = std::map<std::string, PushCallback>;
 
     // subs_mu_ guards subscriptions_, and no other lock of this client is
     // taken while it is held. A callback that leaves the map, by

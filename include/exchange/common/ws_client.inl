@@ -11,12 +11,13 @@
 // for ExchangeWsClient.  Included at the bottom of ws_client.hpp; do not
 // include directly.
 //
-// It includes the standard header that only it uses, <type_traits>: clangd and
-// clang-include-cleaner read ws_client.hpp alone, and would report that include
-// there as unused.
+// It includes the standard headers that only it uses, <concepts> and
+// <type_traits>: clangd and clang-include-cleaner read ws_client.hpp alone, and
+// would report those includes there as unused.
 
 #pragma once
 
+#include <concepts>
 #include <type_traits>
 
 namespace exchange::ws {
@@ -42,6 +43,22 @@ WsResponse<T> make_ws_response(T r) {
     }
     ws.result = std::move(r);
     return ws;
+}
+
+// A push type that is built from a frame's text as well as from its parsed form.
+template<typename PushMsg>
+concept BuiltFromFrame = requires(const json& j, const std::string_view raw) {
+    { PushMsg::from_frame(j, raw) } -> std::convertible_to<PushMsg>;
+};
+
+// The push message of a frame: PushMsg::from_frame(j, raw) for a type that declares it, PushMsg::from_json(j) otherwise.
+template<typename PushMsg>
+PushMsg make_push(const json& j, [[maybe_unused]] const std::string_view raw) {
+    if constexpr (BuiltFromFrame<PushMsg>) {
+        return PushMsg::from_frame(j, raw);
+    } else {
+        return PushMsg::from_json(j);
+    }
 }
 
 } // namespace detail
@@ -132,8 +149,10 @@ ExchangeWsClient::send_subscribe(Req req,
     const std::string frame = req.to_json().dump();
 
     // `callback` is a sink: the by-value parameter is moved into the closure.
-    auto erased_push = std::make_shared<std::function<void(const json&)>>(
-        [callback = std::move(callback)](const json& j) { callback(PushMsg::from_json(j)); }
+    auto erased_push = std::make_shared<PushCallback>(
+        [callback = std::move(callback)](const json& j, const std::string_view raw) {
+            callback(detail::make_push<PushMsg>(j, raw));
+        }
     );
 
     auto active = std::make_shared<std::atomic<bool>>(false);
@@ -164,7 +183,7 @@ ExchangeWsClient::send_subscribe(Req req,
             // earlier subscription's), if any. That one is destroyed at the end
             // of this block, after subs_mu_ is released: what it captured is the
             // caller's, and its destructor may use this client.
-            std::function<void(const json&)> swapped = *erased_push;
+            PushCallback swapped = *erased_push;
             {
                 std::lock_guard<std::mutex> slk(subs_mu_);
                 subscriptions_[rk].swap(swapped);
