@@ -444,26 +444,16 @@ private:
     std::uint8_t               size_{0};
 };
 
-// A price level. The two texts are the numbers as the venue printed them, which the venue's checksum is made of and a
-// double does not always hold (a quantity printed with 8 decimals has more digits than a double keeps from 2^26 units).
-// BookMessage::from_frame fills them, so a level that a subscription delivers has both; a level built by from_json, or by
-// hand as {price, qty}, has them empty. It has constructors so that {price, qty} names no member it leaves out, which
-// an aggregate would be warned about (-Wmissing-field-initializers).
 struct BookEntry {
-    double     price{0.0};
-    double     qty{0.0};
-    WireNumber price_text;
-    WireNumber qty_text;
-
-    BookEntry() = default;
-    BookEntry(double price, double qty) noexcept;
+    double price{0.0};
+    double qty{0.0};
 };
 
 struct BookData {
     std::string             symbol;
     std::vector<BookEntry>  bids;
     std::vector<BookEntry>  asks;
-    std::optional<unsigned int> checksum;
+    std::optional<unsigned int> checksum;   // of the book after this message; BookTextSubscribeRequest is how to check it
     std::string             timestamp;
 
     static BookData from_json(const json& j);
@@ -474,40 +464,67 @@ struct BookMessage {
     std::string type;
     std::vector<BookData> data;
 
-    // The message of a parsed frame. Its levels have no texts: a parsed frame keeps none.
     static BookMessage from_json(const json& j);
-
-    // The message of a frame, given parsed (j) and as the text it was parsed from (raw): from_json(j), with each level's
-    // price_text and qty_text read from raw. This is what a subscription's callback is given. Throws std::runtime_error
-    // naming the symbol and the number unless every level has both texts and each text parses to the double beside it,
-    // and std::length_error for a number longer than a WireNumber holds; the client reports either to the error
-    // handler's on_malformed_frame. So a level's text is the venue's, or the frame is refused.
-    static BookMessage from_frame(const json& j, std::string_view raw);
 };
 
-// The checksum Kraken sends with a book message (BookData::checksum), for a book whose levels are best first: the CRC-32
-// of the digits (WireNumber::append_digits) of the first ten asks and then the first ten bids, each level's price and
-// then its quantity. A side with fewer than ten levels gives the ones it has. nullopt when one of those levels carries no
-// text. The book is the caller's: it applies each update to the levels it keeps (a level with a zero quantity is a
-// removal), cuts each side to the subscribed depth, and compares this with the checksum of the message.
-std::optional<std::uint32_t> book_checksum(std::span<const BookEntry> asks, std::span<const BookEntry> bids);
+// ── 11a. MARKET DATA - Book, with each number as the venue printed it ────────
+//
+// The venue's checksum of a book is made of the digits of its levels as printed, and a double does not hold them for
+// every quantity: one printed with 8 decimals has more digits than a double keeps from 2^26 units. A caller that checks
+// the checksum subscribes with BookTextSubscribeRequest in place of BookSubscribeRequest: the same subscription, whose
+// messages carry each level's two texts beside its two doubles. It costs a second read of every frame (one walk of its
+// text, no allocation) and 64 bytes a level, which is why it is a type of its own and BookMessage does not pay it. A
+// client holds one callback for the book channel, so a client subscribes with the one request type or the other.
+
+// A price level with its two numbers as the venue printed them. A level of a BookTextMessage has both texts; one built
+// by hand has the texts it was given.
+struct BookTextEntry {
+    double     price{0.0};
+    double     qty{0.0};
+    WireNumber price_text;
+    WireNumber qty_text;
+};
+
+struct BookTextData {
+    std::string                symbol;
+    std::vector<BookTextEntry> bids;
+    std::vector<BookTextEntry> asks;
+    std::optional<unsigned int> checksum;   // of the book after this message: book_checksum gives the same for a book kept right
+    std::string                timestamp;
+};
+
+struct BookTextMessage {
+    std::string channel;
+    std::string type;
+    std::vector<BookTextData> data;
+
+    // The message of a frame, given parsed (j) and as the text it was parsed from (raw): what BookMessage::from_json(j)
+    // reads, with each level's price_text and qty_text read from raw. The client builds a subscription's messages with
+    // it. Throws std::runtime_error naming the symbol and the number unless every level has both texts and each text
+    // parses to the double beside it, and std::length_error for a number longer than a WireNumber holds; the client
+    // reports either to the error handler's on_malformed_frame. So a level's text is the venue's, or the frame is
+    // refused.
+    static BookTextMessage from_frame(const json& j, std::string_view raw);
+};
+
+// The checksum Kraken sends with a book message, for a book whose levels are best first: the CRC-32 of the digits
+// (WireNumber::append_digits) of the first ten asks and then the first ten bids, each level's price and then its
+// quantity. A side with fewer than ten levels gives the ones it has. nullopt when one of those levels carries no text.
+// The book is the caller's: it applies each update to the levels it keeps (a level with a zero quantity is a removal),
+// cuts each side to the subscribed depth, and compares this with the checksum of the message.
+std::optional<std::uint32_t> book_checksum(std::span<const BookTextEntry> asks, std::span<const BookTextEntry> bids);
 
 // ── 12. MARKET DATA - Level3 (individual orders) ─────────────────────────────
 //
 // The level3 channel needs a token, and is on an endpoint of its own (LEVEL3_WS_URL, wss://ws-l3.kraken.com/v2, from its
 // page). A snapshot lists the orders in the book; an update lists order events, each with its `event`.
 
-// The two texts are limit_price and order_qty as the venue printed them, as a BookEntry's are: Level3Message::from_frame
-// fills them, and an order built by from_json has them empty. There is no checksum function for level3: the channel needs
-// a token, so its rule has not been measured against the venue.
 struct Level3Order {
     std::optional<std::string> event;   // updates only: add, modify, delete
     std::string order_id;
     double      limit_price{0.0};
     double      order_qty{0.0};         // what is left of the order and visible in the book
     std::string timestamp;
-    WireNumber  limit_price_text;
-    WireNumber  order_qty_text;
 
     static Level3Order from_json(const json& j);
 };
@@ -527,13 +544,42 @@ struct Level3Message {
     std::string type;
     std::vector<Level3Data> data;
 
-    // The message of a parsed frame. Its orders have no texts: a parsed frame keeps none.
     static Level3Message from_json(const json& j);
+};
 
-    // The message of a frame, given parsed (j) and as the text it was parsed from (raw): from_json(j), with each order's
-    // limit_price_text and order_qty_text read from raw, under the checks of BookMessage::from_frame. This is what a
-    // subscription's callback is given.
-    static Level3Message from_frame(const json& j, std::string_view raw);
+// ── 12a. MARKET DATA - Level3, with each number as the venue printed it ──────
+//
+// Level3TextSubscribeRequest is to Level3SubscribeRequest what BookTextSubscribeRequest is to BookSubscribeRequest: the
+// same subscription, whose orders carry limit_price and order_qty as printed. There is no checksum function for level3:
+// the channel needs a token, so its rule has not been measured against the venue.
+
+struct Level3TextOrder {
+    std::optional<std::string> event;   // updates only: add, modify, delete
+    std::string order_id;
+    double      limit_price{0.0};
+    double      order_qty{0.0};         // what is left of the order and visible in the book
+    std::string timestamp;
+    WireNumber  limit_price_text;
+    WireNumber  order_qty_text;
+};
+
+struct Level3TextData {
+    std::string                  symbol;
+    std::vector<Level3TextOrder> bids;
+    std::vector<Level3TextOrder> asks;
+    std::optional<unsigned int>  checksum;   // CRC32 of the top 10 price levels
+    std::string                  timestamp;
+};
+
+struct Level3TextMessage {
+    std::string channel;
+    std::string type;
+    std::vector<Level3TextData> data;
+
+    // The message of a frame, given parsed (j) and as the text it was parsed from (raw): what Level3Message::from_json(j)
+    // reads, with each order's limit_price_text and order_qty_text read from raw, under the checks of
+    // BookTextMessage::from_frame. An order that the venue sends without one of the two numbers is refused.
+    static Level3TextMessage from_frame(const json& j, std::string_view raw);
 };
 
 // ── 13. MARKET DATA - Trades ──────────────────────────────────────────────────
@@ -826,7 +872,9 @@ MessageKind identify_message(const json& j);
 
 using TickerSubscribeRequest     = TypedSubscribeRequest<TickerMessage,     SubscribeChannel::Ticker>;
 using BookSubscribeRequest       = TypedSubscribeRequest<BookMessage,       SubscribeChannel::Book>;
+using BookTextSubscribeRequest   = TypedSubscribeRequest<BookTextMessage,   SubscribeChannel::Book>;
 using Level3SubscribeRequest     = TypedSubscribeRequest<Level3Message,     SubscribeChannel::Level3>;
+using Level3TextSubscribeRequest = TypedSubscribeRequest<Level3TextMessage, SubscribeChannel::Level3>;
 using TradeSubscribeRequest      = TypedSubscribeRequest<TradeMessage,      SubscribeChannel::Trade>;
 using OHLCSubscribeRequest       = TypedSubscribeRequest<OHLCMessage,       SubscribeChannel::OHLC>;
 using InstrumentSubscribeRequest = TypedSubscribeRequest<InstrumentMessage, SubscribeChannel::Instrument>;

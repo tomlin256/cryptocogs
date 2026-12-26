@@ -1,6 +1,7 @@
 # Kraken book levels carry the numbers as the venue printed them
 
-**Status:** Approved (2026-12-26). In progress.
+**Status:** Approved (2026-12-26). In progress. The design was revised the same day: see "Revision" below, which
+replaces D2 and the release's version.
 
 Closes [#121](https://github.com/tomlin256/cryptocogs/issues/121).
 
@@ -179,39 +180,53 @@ Each step: build and `ctest` on Apple clang (`debug-macos-arm64`) and on GCC in 
    Release. The notes say what a caller that builds a `BookEntry` or reads `sizeof` must know. Then this plan is
    marked released.
 
+## Revision (2026-12-26): the texts are opt-in
+
+Step 3's benchmark tripped its own stop rule: built as D2 to D4 say, the walk added 1,381 ns to
+`BM_BookFromJson`'s 499 ns at depth 10 (277 %, against "a quarter"), and 352 ns to the 1,830 ns of a real two-level
+update through the client, for every caller of the book channel, whether or not it checks a checksum. Rob's
+decision: the texts are opt-in. This replaces D2, D4's last paragraph, D6's types and step 7's version:
+
+- `BookEntry`, `BookData`, `BookMessage`, `Level3Order`, `Level3Data` and `Level3Message` are as in 5.1.0: same
+  members, same size, built by `from_json`, no walk. A `BookSubscribeRequest` costs what it did.
+- `BookTextSubscribeRequest` is the same subscription (same frames out, same route key) whose messages are
+  `BookTextMessage`: `BookTextData` and `BookTextEntry`, which is `price`, `qty`, `price_text`, `qty_text`.
+  `BookTextMessage` has `from_frame` only, so a level of one always has both texts. `book_checksum` takes
+  `BookTextEntry`. `Level3TextSubscribeRequest`, `Level3TextMessage`, `Level3TextData` and `Level3TextOrder` are
+  the same for `level3`.
+- A client holds one callback for a route key, and both request types route on the channel's name, so a client
+  subscribes to a channel with the one request type or the other.
+- No public type changed layout, so the release is a minor: 5.2.0.
+
+Steps 1, 2 and 4 stand. Steps 3 and 5 were committed in the first form and reworked in one commit after them.
+
 ## As built
 
-**Step 3: the cost of the walk, and the stop rule.** Measured with the benchmarks (Apple clang, Release, an Apple
-silicon Mac, median of 5), on `make_book_json`'s frames, whose prices are printed with 17 significant digits:
+**The cost of the texts**, measured with the benchmarks (Apple clang, Release, an Apple silicon Mac, median of 5),
+on `make_book_json`'s frames, whose prices are printed with 17 significant digits:
 
-| Depth (levels a side) | `BM_JsonParse_BookRaw` | `BM_BookFromJson` | `BM_BookFromFrame` | Added by the walk |
+| Depth (levels a side) | `BM_JsonParse_BookRaw` | `BM_BookFromJson` | `BM_BookTextFromFrame` | Paid for the texts |
 |---|---|---|---|---|
-| 10 | 4,807 ns | 499 ns | 1,880 ns | 1,381 ns |
-| 50 | 20,158 ns | 1,665 ns | 8,022 ns | 6,357 ns |
-| 100 | 39,132 ns | 3,174 ns | 15,749 ns | 12,575 ns |
-| 500 | 191,479 ns | 15,265 ns | 76,235 ns | 60,970 ns |
+| 10 | 4,832 ns | 438 ns | 1,886 ns | 1,448 ns |
+| 50 | 20,156 ns | 1,679 ns | 8,039 ns | 6,360 ns |
+| 100 | 38,889 ns | 3,173 ns | 15,682 ns | 12,509 ns |
+| 500 | 192,621 ns | 15,290 ns | 77,140 ns | 61,850 ns |
 
-`BM_OnRawMessage_BookPush`, a real two-level update through the client: 2,119 ns.
-
-At depth 10 the walk adds 277 % of `BM_BookFromJson`, which is over step 3's "a quarter", and 26 % of what the frame
-costs today (the parse and `from_json`, 5,306 ns). About 850 ns of the 1,381 is the parse-back check (forty
-`std::strtod` calls); the rest is the walk and the two texts written into each level. The rule as written cannot be
-met by a design that reads the text at all: the scratch measurement in D4 (942 ns added to a snapshot) was already
-over a quarter of `BM_BookFromJson`. Steps 4 to 6 do not depend on how the texts are read, so they went ahead; the
-release waits for Rob's decision on this cost.
+A real two-level update through the client: `BM_OnRawMessage_BookPush` 1,716 ns, `BM_OnRawMessage_BookTextPush`
+2,046 ns. About 850 ns of the 1,448 at depth 10 is the parse-back check (forty `std::strtod` calls); the rest is
+the walk and the two texts written into each level. Only a subscription made with a `…Text…` request pays it.
 
 **Deviations.**
 
-- `BookEntry` has two constructors, `BookEntry()` and `BookEntry(double price, double qty)`, and so is not an
-  aggregate. As an aggregate with four members, `{price, qty}` is reported by `-Wmissing-field-initializers`
-  (clang 23, and so the clang-tidy gate), which D2's "`{price, qty}` still initialises a level" did not allow for.
-  A designated initialiser (`{.price = …}`) no longer compiles; the release notes say so.
 - `BookData::from_json` read a level's `price` and `qty` with `operator[]` on a `const json`, which is an assertion
   in a debug build and undefined otherwise when the key is missing. It reads them with `at()`, so a level without
   one throws `json::out_of_range` (step 3's "a frame with a level's `qty` key missing" needed a defined outcome).
 - The walk reads every string to its closing quote and follows the nesting, instead of searching for the bytes of
   a key: a key is told from a string value by the colon after it.
-- A third benchmark, `BM_JsonParse_BookRaw`, gives the parse that the walk is added to.
+- A `level3` order that the venue sends without `limit_price` or `order_qty` is refused by
+  `Level3TextMessage::from_frame`; `Level3Message::from_json` reads 0 for it, as before.
+- A third benchmark, `BM_JsonParse_BookRaw`, gives the parse that precedes both messages.
+- The two forms of each type are read from a parsed frame by one template each in `src/kraken/ws_api.cpp`.
 
 ## Self-review
 

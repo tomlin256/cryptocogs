@@ -344,6 +344,11 @@ These apply to every adapter and are easy to miss:
 - **JSON goes through `to_json()` / `from_json()` static methods on each struct.**
   Prefer `j.value("key", default)` over `j.at("key")` for fields that may be
   absent in a response.
+- **A WS push type that needs the frame's text declares `from_frame`.** A push is built by
+  `PushMsg::from_json(j)`; a type that declares `static PushMsg from_frame(const json& j, std::string_view raw)`
+  is built by that instead, with the text the connection delivered (`exchange/common/ws_client.hpp`). Use it
+  when the parse loses what a caller needs, as the digits of a number: Kraken's `BookTextMessage` does, for the
+  venue's checksum. Check what is read from the text against the parsed frame and throw when they disagree.
 - **All WS tests use `MockWsConnection`** — no sockets, no sleeps. Drive timing
   with synchronous step injection (a real wall-clock wait is acceptable *only*
   in a live CLI example, never a test).

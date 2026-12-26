@@ -98,26 +98,26 @@ void BM_BookFromJson(benchmark::State& state) {
 }
 BENCHMARK(BM_BookFromJson)->Arg(10)->Arg(50)->Arg(100)->Arg(500)->Complexity(benchmark::oN);
 
-// ── BM_BookFromFrame — what the texts of the levels add ─────────────────────
-// BookMessage::from_frame is from_json and then one walk of the frame's text, which writes each level's price and quantity
-// as printed and checks each against its double. Same frames and depths as BM_BookFromJson, so the difference of the two
-// is the cost of the walk.
+// ── BM_BookTextFromFrame — what the texts of the levels cost ────────────────
+// BookTextMessage::from_frame, which a BookTextSubscribeRequest's messages are built by: what BookMessage::from_json
+// reads, and then one walk of the frame's text, which writes each level's price and quantity as printed and checks each
+// against its double. Same frames and depths as BM_BookFromJson, so the difference of the two is what a caller pays for
+// the texts.
 
-void BM_BookFromFrame(benchmark::State& state) {
+void BM_BookTextFromFrame(benchmark::State& state) {
     const auto depth = static_cast<int>(state.range(0));
     const std::string raw = make_book_json(depth);
     const json j = json::parse(raw);
     for (auto _ : state) {
-        auto msg = exchange::kraken::ws::BookMessage::from_frame(j, raw);
+        auto msg = exchange::kraken::ws::BookTextMessage::from_frame(j, raw);
         benchmark::DoNotOptimize(msg);
     }
     state.SetComplexityN(depth);
 }
-BENCHMARK(BM_BookFromFrame)->Arg(10)->Arg(50)->Arg(100)->Arg(500)->Complexity(benchmark::oN);
+BENCHMARK(BM_BookTextFromFrame)->Arg(10)->Arg(50)->Arg(100)->Arg(500)->Complexity(benchmark::oN);
 
 // ── BM_JsonParse_BookRaw — the parse that precedes both ─────────────────────
-// json::parse of the same frames: what a book frame costs before BookMessage is built, and so what the walk of
-// BM_BookFromFrame is added to.
+// json::parse of the same frames: what a book frame costs before either message is built.
 
 void BM_JsonParse_BookRaw(benchmark::State& state) {
     const auto depth = static_cast<int>(state.range(0));
@@ -171,22 +171,24 @@ void BM_OnRawMessage_TickerPush(benchmark::State& state) {
 }
 BENCHMARK(BM_OnRawMessage_TickerPush);
 
-// ── BM_OnRawMessage_BookPush — a book update through the client ─────────────
-// The whole path of a book frame: json::parse, the route lookup, BookMessage::from_frame and the callback. The frame is a
-// real update of the public endpoint (one level, 8 decimals).
+// ── BM_OnRawMessage_Book{,Text}Push — a book update through the client ──────
+// The whole path of a book frame: json::parse, the route lookup, the message and the callback, for a subscription made
+// with BookSubscribeRequest (BookMessage::from_json) and for one made with BookTextSubscribeRequest
+// (BookTextMessage::from_frame). The frame is a real update of the public endpoint (two levels, 8 decimals).
 
-void BM_OnRawMessage_BookPush(benchmark::State& state) {
+template<typename Request>
+void book_push(benchmark::State& state) {
     auto conn = std::make_shared<MockWsConnection>();
     auto client = exchange::ws::make_exchange_ws_client(
         conn, exchange::kraken::ws::kraken_frame_descriptor);
     conn->fire_open();
 
-    exchange::kraken::ws::BookSubscribeRequest sub_req;
+    Request sub_req;
     sub_req.symbols = std::vector<std::string>{"SPELL/USD"};
     long push_count = 0;
     auto fut = client->subscribe_async(
         sub_req,
-        [&](const exchange::kraken::ws::BookMessage&) { ++push_count; });
+        [&](const typename Request::push_type&) { ++push_count; });
 
     const int64_t id =
         json::parse(conn->sent()[0]).at("req_id").get<int64_t>();
@@ -208,11 +210,19 @@ void BM_OnRawMessage_BookPush(benchmark::State& state) {
     }
     benchmark::DoNotOptimize(push_count);
 }
+
+void BM_OnRawMessage_BookPush(benchmark::State& state) { book_push<exchange::kraken::ws::BookSubscribeRequest>(state); }
 BENCHMARK(BM_OnRawMessage_BookPush);
+
+void BM_OnRawMessage_BookTextPush(benchmark::State& state) {
+    book_push<exchange::kraken::ws::BookTextSubscribeRequest>(state);
+}
+BENCHMARK(BM_OnRawMessage_BookTextPush);
 
 // ── BM_VectorPushBack_{No,With}Reserve — isolated reserve() ceiling ─────────
 // Independent of JSON entirely: quantifies exactly what .reserve() can save
-// for a vector of BookEntry at the same depths as BM_BookFromJson, so Step 4
+// for the BookEntry{price,qty} shape (two doubles — same layout as
+// std::pair<double,double>) at the same depths as BM_BookFromJson, so Step 4
 // can judge whether the win is a meaningful fraction of total parse cost.
 
 void BM_VectorPushBack_NoReserve(benchmark::State& state) {

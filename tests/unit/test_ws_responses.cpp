@@ -781,18 +781,19 @@ TEST(ParseEditOrderResponse, FieldsFromSampleJson) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// BookMessage::from_frame: each level carries its two numbers as the venue printed them
+// BookTextMessage::from_frame: each level carries its two numbers as the venue printed them
 // ─────────────────────────────────────────────────────────────────────────────
 
 namespace {
 
-using exchange::kraken::ws::BookEntry;
-using exchange::kraken::ws::BookMessage;
+using exchange::kraken::ws::BookTextEntry;
+using exchange::kraken::ws::BookTextMessage;
 
-// A level is its two doubles and its two texts.
-static_assert(sizeof(BookEntry) == 80);
+// A level of the plain book is its two doubles, as it has always been; one with texts adds the two.
+static_assert(sizeof(exchange::kraken::ws::BookEntry) == 16);
+static_assert(sizeof(BookTextEntry) == 80);
 
-BookMessage book_from_frame(const std::string_view raw) { return BookMessage::from_frame(json::parse(raw), raw); }
+BookTextMessage book_from_frame(const std::string_view raw) { return BookTextMessage::from_frame(json::parse(raw), raw); }
 
 // The frames of tests/unit/data/kraken_book_large_qty.jsonl, one a line: the snapshot and the 1,887 updates that the public
 // endpoint sent for SPELL/USD at depth 10 on 2026-12-26 from 11:17 to 11:21 UTC, as it sent them. The pair prints a
@@ -822,7 +823,7 @@ std::vector<std::string_view> tokens_after(const std::string_view raw, const std
 // What from_frame throws for raw read against the parse of parsed, or "" when it throws nothing.
 std::string refusal_of(const std::string_view parsed, const std::string_view raw) {
     try {
-        std::ignore = BookMessage::from_frame(json::parse(parsed), raw);
+        std::ignore = BookTextMessage::from_frame(json::parse(parsed), raw);
     } catch (const std::runtime_error& e) {
         return e.what();
     }
@@ -868,12 +869,12 @@ TEST(BookFromFrame, EveryLevelOfTheCapturedRunHasBothTextsAndEachParsesToItsDoub
         ASSERT_LT(raw.find("\"bids\""), raw.find("\"asks\"")) << raw;
         const auto prices = tokens_after(raw, "\"price\":");
         const auto qtys   = tokens_after(raw, "\"qty\":");
-        std::vector<BookEntry> in_order = m.data[0].bids;
+        std::vector<BookTextEntry> in_order = m.data[0].bids;
         in_order.insert(in_order.end(), m.data[0].asks.begin(), m.data[0].asks.end());
         ASSERT_EQ(prices.size(), in_order.size()) << raw;
         ASSERT_EQ(qtys.size(), in_order.size()) << raw;
         for (std::size_t i = 0; i < in_order.size(); ++i) {
-            const BookEntry& level = in_order[i];
+            const BookTextEntry& level = in_order[i];
             ASSERT_EQ(level.price_text.text(), prices[i]) << raw;
             ASSERT_EQ(level.qty_text.text(), qtys[i]) << raw;
             ASSERT_EQ(std::strtod(std::string(level.price_text.text()).c_str(), nullptr), level.price) << raw;
@@ -911,23 +912,27 @@ TEST(BookFromFrame, ARemovalKeepsItsZero) {
     EXPECT_EQ(digits, "");
 }
 
-TEST(BookFromFrame, FromJsonLeavesTheTextsEmpty) {
-    const auto m = BookMessage::from_json(json::parse(kOneLevelFrame));
-    ASSERT_EQ(m.data.size(), 1u);
-    ASSERT_EQ(m.data[0].bids.size(), 1u);
-    EXPECT_DOUBLE_EQ(m.data[0].bids[0].qty, 36430436.79559571);
-    EXPECT_TRUE(m.data[0].bids[0].price_text.empty());
-    EXPECT_TRUE(m.data[0].bids[0].qty_text.empty());
-}
-
-// A level made by hand has its two doubles and no text.
-TEST(BookFromFrame, ALevelBuiltFromTwoNumbersHasNoText) {
-    const BookEntry level{0.5, 2.0};
-    EXPECT_EQ(level.price, 0.5);
-    EXPECT_EQ(level.qty, 2.0);
-    EXPECT_TRUE(level.price_text.empty());
-    EXPECT_TRUE(level.qty_text.empty());
-    EXPECT_EQ(BookEntry{}.price, 0.0);
+// The message with texts reads what the plain one reads, under the same names.
+TEST(BookFromFrame, ReadsWhatThePlainMessageReads) {
+    const auto plain = exchange::kraken::ws::BookMessage::from_json(json::parse(kBookSnapshotJson));
+    const auto text  = book_from_frame(kBookSnapshotJson);
+    EXPECT_EQ(text.channel, plain.channel);
+    EXPECT_EQ(text.type, plain.type);
+    ASSERT_EQ(text.data.size(), 1u);
+    ASSERT_EQ(plain.data.size(), 1u);
+    EXPECT_EQ(text.data[0].symbol, plain.data[0].symbol);
+    EXPECT_EQ(text.data[0].checksum, plain.data[0].checksum);
+    EXPECT_EQ(text.data[0].timestamp, plain.data[0].timestamp);
+    ASSERT_EQ(text.data[0].bids.size(), plain.data[0].bids.size());
+    ASSERT_EQ(text.data[0].asks.size(), plain.data[0].asks.size());
+    for (std::size_t i = 0; i < plain.data[0].bids.size(); ++i) {
+        EXPECT_EQ(text.data[0].bids[i].price, plain.data[0].bids[i].price);
+        EXPECT_EQ(text.data[0].bids[i].qty, plain.data[0].bids[i].qty);
+    }
+    for (std::size_t i = 0; i < plain.data[0].asks.size(); ++i) {
+        EXPECT_EQ(text.data[0].asks[i].price, plain.data[0].asks[i].price);
+        EXPECT_EQ(text.data[0].asks[i].qty, plain.data[0].asks[i].qty);
+    }
 }
 
 // The walk follows the text, not one layout of it: the venue may write the keys in another order, put space around a
@@ -967,7 +972,7 @@ TEST(BookFromFrame, ANumberWithAnExponentIsKeptAsWritten) {
 TEST(BookFromFrame, ALevelWithoutAQuantityIsRefused) {
     const std::string_view raw =
         R"({"channel":"book","type":"update","data":[{"symbol":"SPELL/USD","bids":[{"price":0.00004876}],"asks":[]}]})";
-    EXPECT_THROW(std::ignore = BookMessage::from_json(json::parse(raw)), json::out_of_range);
+    EXPECT_THROW(std::ignore = exchange::kraken::ws::BookMessage::from_json(json::parse(raw)), json::out_of_range);
     EXPECT_THROW(std::ignore = book_from_frame(raw), json::out_of_range);
 }
 
@@ -1029,8 +1034,10 @@ using exchange::kraken::ws::book_checksum;
 using exchange::kraken::ws::WireNumber;
 
 // A level with the texts given, and the doubles they parse to.
-BookEntry level_of(const std::string& price, const std::string& qty) {
-    BookEntry level{std::strtod(price.c_str(), nullptr), std::strtod(qty.c_str(), nullptr)};
+BookTextEntry level_of(const std::string& price, const std::string& qty) {
+    BookTextEntry level;
+    level.price      = std::strtod(price.c_str(), nullptr);
+    level.qty        = std::strtod(qty.c_str(), nullptr);
     level.price_text = WireNumber(price);
     level.qty_text   = WireNumber(qty);
     return level;
@@ -1048,13 +1055,13 @@ std::uint32_t crc32_of(const std::string_view text) {
 
 // The levels of one side of a book, by price.
 template<typename Order>
-using SideOf = std::map<double, BookEntry, Order>;
+using SideOf = std::map<double, BookTextEntry, Order>;
 
 // Applies the levels of an update to a side: a zero quantity removes the level, any other sets it; then the side is cut
 // to depth, its best levels kept.
 template<typename Order>
-void apply(SideOf<Order>& side, const std::vector<BookEntry>& levels, const std::size_t depth) {
-    for (const BookEntry& level : levels) {
+void apply(SideOf<Order>& side, const std::vector<BookTextEntry>& levels, const std::size_t depth) {
+    for (const BookTextEntry& level : levels) {
         if (level.qty == 0.0) {
             side.erase(level.price);
         } else {
@@ -1065,8 +1072,8 @@ void apply(SideOf<Order>& side, const std::vector<BookEntry>& levels, const std:
 }
 
 template<typename Order>
-std::vector<BookEntry> best_first(const SideOf<Order>& side) {
-    std::vector<BookEntry> levels;
+std::vector<BookTextEntry> best_first(const SideOf<Order>& side) {
+    std::vector<BookTextEntry> levels;
     levels.reserve(side.size());
     for (const auto& [price, level] : side) levels.push_back(level);
     return levels;
@@ -1076,7 +1083,7 @@ std::vector<BookEntry> best_first(const SideOf<Order>& side) {
 
 // The check value of the CRC-32: the digits "123456789" give 0xCBF43926, and no digits give 0.
 TEST(BookChecksum, IsTheCrc32OfTheDigits) {
-    const std::vector<BookEntry> asks = {level_of("12345", "6789")};
+    const std::vector<BookTextEntry> asks = {level_of("12345", "6789")};
     EXPECT_EQ(book_checksum(asks, {}), 0xCBF43926U);
     EXPECT_EQ(book_checksum({}, {}), 0U);
     EXPECT_EQ(crc32_of("123456789"), 0xCBF43926U);
@@ -1085,19 +1092,19 @@ TEST(BookChecksum, IsTheCrc32OfTheDigits) {
 // The asks come first, then the bids; a level is its price and then its quantity, each without its point and its leading
 // zeros. The quantity here is above 2^26 units, where a double no longer holds the digits.
 TEST(BookChecksum, IsOfTheAsksThenTheBidsPriceThenQuantity) {
-    const std::vector<BookEntry> asks = {level_of("0.00005033", "8734184.22238638"), level_of("0.00005034", "822992.97226000")};
-    const std::vector<BookEntry> bids = {level_of("0.00004994", "67108864.00000001"), level_of("0.00004993", "5")};
+    const std::vector<BookTextEntry> asks = {level_of("0.00005033", "8734184.22238638"), level_of("0.00005034", "822992.97226000")};
+    const std::vector<BookTextEntry> bids = {level_of("0.00004994", "67108864.00000001"), level_of("0.00004993", "5")};
     EXPECT_EQ(book_checksum(asks, bids),
               crc32_of("5033" "873418422238638" "5034" "82299297226000" "4994" "6710886400000001" "4993" "5"));
     // The other quantity that parses to the same double has another checksum.
-    const std::vector<BookEntry> other = {level_of("0.00004994", "67108864.00000002"), level_of("0.00004993", "5")};
+    const std::vector<BookTextEntry> other = {level_of("0.00004994", "67108864.00000002"), level_of("0.00004993", "5")};
     EXPECT_EQ(other[0].qty, bids[0].qty);
     EXPECT_NE(book_checksum(asks, other), book_checksum(asks, bids));
 }
 
 TEST(BookChecksum, UsesTheFirstTenLevelsOfEachSide) {
-    std::vector<BookEntry> asks;
-    std::vector<BookEntry> bids;
+    std::vector<BookTextEntry> asks;
+    std::vector<BookTextEntry> bids;
     for (int i = 0; i < 11; ++i) {
         asks.push_back(level_of(std::to_string(200 + i) + ".5", "1.25"));
         bids.push_back(level_of(std::to_string(100 - i) + ".5", "2.75"));
@@ -1112,18 +1119,18 @@ TEST(BookChecksum, UsesTheFirstTenLevelsOfEachSide) {
 }
 
 TEST(BookChecksum, IsNothingWhenALevelHasNoText) {
-    const std::vector<BookEntry> with_text = {level_of("10.5", "1.25")};
-    const std::vector<BookEntry> no_text   = {BookEntry{10.5, 1.25}};
+    const std::vector<BookTextEntry> with_text = {level_of("10.5", "1.25")};
+    const std::vector<BookTextEntry> no_text(1);
     EXPECT_EQ(book_checksum(no_text, with_text), std::nullopt);
     EXPECT_EQ(book_checksum(with_text, no_text), std::nullopt);
 
-    BookEntry no_qty_text = level_of("10.5", "1.25");
+    BookTextEntry no_qty_text = level_of("10.5", "1.25");
     no_qty_text.qty_text  = WireNumber();
-    EXPECT_EQ(book_checksum(std::vector<BookEntry>{no_qty_text}, with_text), std::nullopt);
+    EXPECT_EQ(book_checksum(std::vector<BookTextEntry>{no_qty_text}, with_text), std::nullopt);
 
     // A level beyond the tenth is not read, so its missing text does not matter.
-    std::vector<BookEntry> eleven(10, level_of("10.5", "1.25"));
-    eleven.push_back(BookEntry{9.5, 1.0});
+    std::vector<BookTextEntry> eleven(10, level_of("10.5", "1.25"));
+    eleven.emplace_back();
     EXPECT_NE(book_checksum(eleven, {}), std::nullopt);
 }
 
@@ -1150,7 +1157,7 @@ TEST(BookChecksum, ReproducesEveryChecksumOfTheCapturedRun) {
         ASSERT_HAS_VALUE(d.checksum);
         ASSERT_EQ(book_checksum(a, b), d.checksum) << raw;
         ++checked;
-        const auto large = [](const BookEntry& level) { return level.qty >= 33554432.0; };
+        const auto large = [](const BookTextEntry& level) { return level.qty >= 33554432.0; };
         if (std::ranges::any_of(a, large) || std::ranges::any_of(b, large)) ++with_a_large_level;
     }
     EXPECT_EQ(checked, 1888u);
@@ -1159,17 +1166,17 @@ TEST(BookChecksum, ReproducesEveryChecksumOfTheCapturedRun) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Level3Message::from_frame: each order carries its limit price and its quantity as the venue printed them
+// Level3TextMessage::from_frame: each order carries its limit price and its quantity as the venue printed them
 // ─────────────────────────────────────────────────────────────────────────────
 
 namespace {
 
-using exchange::kraken::ws::Level3Message;
+using exchange::kraken::ws::Level3TextMessage;
 
-// What Level3Message::from_frame throws for raw read against the parse of parsed, or "" when it throws nothing.
+// What Level3TextMessage::from_frame throws for raw read against the parse of parsed, or "" when it throws nothing.
 std::string level3_refusal_of(const std::string_view parsed, const std::string_view raw) {
     try {
-        std::ignore = Level3Message::from_frame(json::parse(parsed), raw);
+        std::ignore = Level3TextMessage::from_frame(json::parse(parsed), raw);
     } catch (const std::runtime_error& e) {
         return e.what();
     }
@@ -1182,7 +1189,7 @@ constexpr std::string_view kOneOrderFrame =
 } // namespace
 
 TEST(Level3FromFrame, TheTextsOfThePagesSnapshot) {
-    const auto m = Level3Message::from_frame(json::parse(kLevel3SnapshotDocJson), kLevel3SnapshotDocJson);
+    const auto m = Level3TextMessage::from_frame(json::parse(kLevel3SnapshotDocJson), kLevel3SnapshotDocJson);
     ASSERT_EQ(m.data.size(), 1u);
     const auto& d = m.data[0];
     ASSERT_EQ(d.bids.size(), 3u);
@@ -1201,7 +1208,7 @@ TEST(Level3FromFrame, TheTextsOfThePagesSnapshot) {
 }
 
 TEST(Level3FromFrame, TheTextsOfThePagesUpdate) {
-    const auto m = Level3Message::from_frame(json::parse(kLevel3UpdateDocJson), kLevel3UpdateDocJson);
+    const auto m = Level3TextMessage::from_frame(json::parse(kLevel3UpdateDocJson), kLevel3UpdateDocJson);
     ASSERT_EQ(m.data.size(), 1u);
     const auto& d = m.data[0];
     EXPECT_TRUE(d.bids.empty());
@@ -1211,14 +1218,6 @@ TEST(Level3FromFrame, TheTextsOfThePagesUpdate) {
     EXPECT_EQ(d.asks[3].limit_price_text.text(), "0.564");
     EXPECT_EQ(d.asks[3].order_qty_text.text(), "42196.34088652");
     EXPECT_EQ(d.asks[3].event, "add");
-}
-
-TEST(Level3FromFrame, FromJsonLeavesTheTextsEmpty) {
-    const auto m = Level3Message::from_json(json::parse(kLevel3UpdateDocJson));
-    ASSERT_EQ(m.data.size(), 1u);
-    ASSERT_EQ(m.data[0].asks.size(), 4u);
-    EXPECT_TRUE(m.data[0].asks[0].limit_price_text.empty());
-    EXPECT_TRUE(m.data[0].asks[0].order_qty_text.empty());
 }
 
 // A text that has no "order_qty" where the parsed frame has one is refused, naming the symbol.

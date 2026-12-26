@@ -837,7 +837,9 @@ is no longer open.
 |---|---|---|---|
 | `Ticker` | `TickerSubscribeRequest` | `TickerMessage` | No |
 | `Book` | `BookSubscribeRequest` | `BookMessage` | No |
+| `Book`, with each number as printed | `BookTextSubscribeRequest` | `BookTextMessage` | No |
 | `Level3` | `Level3SubscribeRequest` | `Level3Message` | Yes |
+| `Level3`, with each number as printed | `Level3TextSubscribeRequest` | `Level3TextMessage` | Yes |
 | `Trade` | `TradeSubscribeRequest` | `TradeMessage` | No |
 | `OHLC` | `OHLCSubscribeRequest` | `OHLCMessage` | No |
 | `Instrument` | `InstrumentSubscribeRequest` | `InstrumentMessage` | No |
@@ -852,6 +854,15 @@ A request has the parameters of its channel's page, under the page's names: `dep
 `order_status` and `ratecounter` (executions), `rebased` and `users` (executions, balances). The executions page deprecates
 `snapshot` on that channel, so a request that sets it there is refused ([#66](https://github.com/tomlin256/cryptocogs/issues/66)).
 `handle.cancel()` sends the unsubscribe with the subscription's parameters, which the venue needs to find the subscription.
+
+Kraken sends a `checksum` with every book message, made of the digits of the top ten levels as the venue printed them, and a
+double does not hold those digits for every quantity. A caller that checks it subscribes with `BookTextSubscribeRequest` in
+place of `BookSubscribeRequest`: the same subscription, whose `BookTextMessage` gives each level `price_text` and `qty_text`
+(the two numbers as printed, trailing zeros included: `"36430436.79559571"`) beside `price` and `qty`.
+`book_checksum(asks, bids)` gives the checksum of a book the caller keeps (best level first on each side), to compare with the
+message's `checksum`. The texts cost a second read of every frame, so the plain request does not pay for them; use one request
+type or the other for a channel on a client. `Level3TextSubscribeRequest` is the same for `level3` (`limit_price_text`,
+`order_qty_text`).
 
 ### WebSocket — trading methods
 

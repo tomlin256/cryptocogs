@@ -556,9 +556,6 @@ TEST(Subscribe, Level3FrameReachesItsSubscription) {
     ASSERT_EQ(got[0].data.size(), 1u);
     ASSERT_EQ(got[0].data[0].asks.size(), 1u);
     EXPECT_EQ(got[0].data[0].asks[0].event, "delete");
-    // The client builds the message from the frame's text, so the order has its two numbers as printed.
-    EXPECT_EQ(got[0].data[0].asks[0].limit_price_text.text(), "0.5636");
-    EXPECT_EQ(got[0].data[0].asks[0].order_qty_text.text(), "302.89736033");
     handle.cancel();
 }
 
@@ -2458,20 +2455,32 @@ TEST(PushFromFrame, AThrowIsReportedWithTheFrameAndTheNextFrameIsDelivered) {
     handle.cancel();
 }
 
-// A book subscription is given each level's two numbers as the frame printed them: the client builds a BookMessage from the
-// frame's text.
-TEST(PushFromFrame, ABookSubscriptionDeliversTheTextsOfItsLevels) {
-    static_assert(exchange::ws::detail::BuiltFromFrame<exchange::kraken::ws::BookMessage>);
+// A subscription made with BookTextSubscribeRequest is given each level's two numbers as the frame printed them: the client
+// builds a BookTextMessage from the frame's text. The plain book and level3 messages are built by from_json, as before.
+TEST(PushFromFrame, ABookTextSubscriptionDeliversTheTextsOfItsLevels) {
+    static_assert(exchange::ws::detail::BuiltFromFrame<exchange::kraken::ws::BookTextMessage>);
+    static_assert(exchange::ws::detail::BuiltFromFrame<exchange::kraken::ws::Level3TextMessage>);
+    static_assert(!exchange::ws::detail::BuiltFromFrame<exchange::kraken::ws::BookMessage>);
+    static_assert(!exchange::ws::detail::BuiltFromFrame<exchange::kraken::ws::Level3Message>);
+    static_assert(std::is_same_v<exchange::kraken::ws::BookTextSubscribeRequest::push_type,
+                                 exchange::kraken::ws::BookTextMessage>);
+    static_assert(std::is_same_v<exchange::kraken::ws::Level3TextSubscribeRequest::push_type,
+                                 exchange::kraken::ws::Level3TextMessage>);
 
     auto handler        = std::make_shared<RecordingErrorHandler>();
     auto [client, conn] = make_client_with_handler(handler);
-    exchange::kraken::ws::BookSubscribeRequest req;
+    exchange::kraken::ws::BookTextSubscribeRequest req;
     req.symbols = std::vector<std::string>{"SPELL/USD"};
-    std::vector<exchange::kraken::ws::BookMessage> got;
+    req.depth   = 10;
+    std::vector<exchange::kraken::ws::BookTextMessage> got;
     auto fut = client->subscribe_async(std::move(req),
-                                       [&got](const exchange::kraken::ws::BookMessage& m) { got.push_back(m); });
-    conn->inject_message(make_subscribe_ack(json::parse(conn->sent().back())["req_id"].get<int64_t>(), true, "book"));
-    ASSERT_TRUE(fut.get().first.ok);
+                                       [&got](const exchange::kraken::ws::BookTextMessage& m) { got.push_back(m); });
+    // The subscription is the book channel's: the frame is the one a BookSubscribeRequest sends.
+    const json sent = json::parse(conn->sent().back());
+    EXPECT_EQ(sent["params"], json::parse(R"({"channel":"book","symbol":["SPELL/USD"],"depth":10})"));
+    conn->inject_message(make_subscribe_ack(sent["req_id"].get<int64_t>(), true, "book"));
+    auto [ack, handle] = fut.get();
+    ASSERT_TRUE(ack.ok);
 
     conn->inject_message(R"({"channel":"book","type":"update","data":[{"symbol":"SPELL/USD","bids":[{"price":0.00004876,"qty":36430436.79559571}],"asks":[{"price":0.00005033,"qty":0.00000000}],"checksum":2624475784,"timestamp":"2026-12-26T11:17:44.435490Z"}]})");
 
@@ -2485,4 +2494,53 @@ TEST(PushFromFrame, ABookSubscriptionDeliversTheTextsOfItsLevels) {
     EXPECT_EQ(got[0].data[0].asks[0].price_text.text(), "0.00005033");
     EXPECT_EQ(got[0].data[0].asks[0].qty_text.text(), "0.00000000");
     EXPECT_EQ(got[0].data[0].checksum, 2624475784u);
+
+    handle.cancel();
+    EXPECT_EQ(json::parse(conn->sent().back()),
+              json::parse(R"({"method":"unsubscribe","params":{"channel":"book","symbol":["SPELL/USD"],"depth":10}})"));
+}
+
+// A book frame that the text refuses (a level without its quantity) is reported with the frame, and the callback is not
+// called for it.
+TEST(PushFromFrame, ABookTextFrameThatIsRefusedIsReported) {
+    auto handler        = std::make_shared<RecordingErrorHandler>();
+    auto [client, conn] = make_client_with_handler(handler);
+    exchange::kraken::ws::BookTextSubscribeRequest req;
+    req.symbols = std::vector<std::string>{"SPELL/USD"};
+    int  calls  = 0;
+    auto fut    = client->subscribe_async(std::move(req), [&calls](const exchange::kraken::ws::BookTextMessage&) { ++calls; });
+    conn->inject_message(make_subscribe_ack(json::parse(conn->sent().back())["req_id"].get<int64_t>(), true, "book"));
+    ASSERT_TRUE(fut.get().first.ok);
+
+    const std::string frame =
+        R"({"channel":"book","type":"update","data":[{"symbol":"SPELL/USD","bids":[{"price":0.00004876}],"asks":[]}]})";
+    conn->inject_message(frame);
+
+    EXPECT_EQ(calls, 0);
+    ASSERT_EQ(handler->calls.size(), 1u);
+    EXPECT_EQ(handler->calls[0].raw, frame);
+}
+
+// A subscription made with Level3TextSubscribeRequest is given each order's two numbers as printed.
+TEST(PushFromFrame, ALevel3TextSubscriptionDeliversTheTextsOfItsOrders) {
+    auto [client, conn] = make_test_client();
+    exchange::kraken::ws::Level3TextSubscribeRequest req;
+    req.symbols = std::vector<std::string>{"MATIC/USD"};
+    req.token   = "token";
+    std::vector<exchange::kraken::ws::Level3TextMessage> got;
+    auto fut = client->subscribe_async(std::move(req),
+                                       [&got](const exchange::kraken::ws::Level3TextMessage& m) { got.push_back(m); });
+    conn->inject_message(make_subscribe_ack(json::parse(conn->sent().back())["req_id"].get<int64_t>(), true, "level3"));
+    ASSERT_TRUE(fut.get().first.ok);
+
+    conn->inject_message(R"({"channel":"level3","type":"update","data":[{"checksum":2841398499,"symbol":"MATIC/USD",
+        "bids":[],"asks":[{"event":"delete","order_id":"OOIATY-6EIWY-ACVIUN","limit_price":0.5636,
+        "order_qty":302.89736033,"timestamp":"2023-10-06T18:21:00.097010033Z"}]}]})");
+
+    ASSERT_EQ(got.size(), 1u);
+    ASSERT_EQ(got[0].data.size(), 1u);
+    ASSERT_EQ(got[0].data[0].asks.size(), 1u);
+    EXPECT_EQ(got[0].data[0].asks[0].event, "delete");
+    EXPECT_EQ(got[0].data[0].asks[0].limit_price_text.text(), "0.5636");
+    EXPECT_EQ(got[0].data[0].asks[0].order_qty_text.text(), "302.89736033");
 }

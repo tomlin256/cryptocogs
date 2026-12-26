@@ -668,51 +668,96 @@ void WireNumber::append_digits(std::string& out) const {
     for_each_checksum_digit(text(), [&out](const char c) { out.push_back(c); });
 }
 
-BookEntry::BookEntry(const double price, const double qty) noexcept : price(price), qty(qty) {}
+namespace {
 
-BookData BookData::from_json(const json& j) {
-    BookData b;
+// The book and level3 types come in two forms, without and with the texts of their numbers, which hold the same parsed
+// members under the same names: each form is read from a parsed frame by the one template.
+
+template<typename Data>
+Data parse_book_data(const json& j) {
+    using Level = typename decltype(Data::bids)::value_type;
+    Data b;
     b.symbol = j.value("symbol", "");
-    if (j.contains("bids")) {
-        b.bids.reserve(j["bids"].size());
-        for (const auto& item : j["bids"])
-            b.bids.push_back({item.at("price").get<double>(), item.at("qty").get<double>()});
-    }
-    if (j.contains("asks")) {
-        b.asks.reserve(j["asks"].size());
-        for (const auto& item : j["asks"])
-            b.asks.push_back({item.at("price").get<double>(), item.at("qty").get<double>()});
-    }
-    if (j.contains("checksum")) b.checksum = j["checksum"].get<unsigned int>();
+    const auto read_levels = [&j](const std::string_view key, std::vector<Level>& out) {
+        const auto it = j.find(key);
+        if (it == j.end()) return;
+        out.reserve(it->size());
+        for (const auto& item : *it) {
+            Level level;
+            level.price = item.at("price").template get<double>();
+            level.qty   = item.at("qty").template get<double>();
+            out.push_back(level);
+        }
+    };
+    read_levels("bids", b.bids);
+    read_levels("asks", b.asks);
+    b.checksum  = get_optional<unsigned int>(j, "checksum");
     b.timestamp = j.value("timestamp", "");
     return b;
 }
 
-BookMessage BookMessage::from_json(const json& j) {
-    BookMessage m;
+template<typename Order>
+Order parse_level3_order(const json& j) {
+    Order o;
+    o.event       = get_optional<std::string>(j, "event");
+    o.order_id    = j.value("order_id", "");
+    o.limit_price = j.value("limit_price", 0.0);
+    o.order_qty   = j.value("order_qty", 0.0);
+    o.timestamp   = j.value("timestamp", "");
+    return o;
+}
+
+template<typename Data>
+Data parse_level3_data(const json& j) {
+    using Order = typename decltype(Data::bids)::value_type;
+    Data d;
+    d.symbol = j.value("symbol", "");
+    const auto read_orders = [&j](const std::string_view key, std::vector<Order>& out) {
+        const auto it = j.find(key);
+        if (it == j.end()) return;
+        out.reserve(it->size());
+        for (const auto& item : *it) out.push_back(parse_level3_order<Order>(item));
+    };
+    read_orders("bids", d.bids);
+    read_orders("asks", d.asks);
+    d.checksum  = get_optional<unsigned int>(j, "checksum");
+    d.timestamp = j.value("timestamp", "");
+    return d;
+}
+
+// A book or level3 message: its channel, its type, and each object of "data" as parse_data reads it.
+template<typename Message, typename ParseData>
+Message parse_message(const json& j, const ParseData& parse_data) {
+    Message m;
     m.channel = j.value("channel", "");
     m.type    = j.value("type", "");
-    if (j.contains("data")) {
-        m.data.reserve(j["data"].size());
-        for (const auto& item : j["data"])
-            m.data.push_back(BookData::from_json(item));
+    if (const auto it = j.find("data"); it != j.end()) {
+        m.data.reserve(it->size());
+        for (const auto& item : *it) m.data.push_back(parse_data(item));
     }
     return m;
 }
 
-BookMessage BookMessage::from_frame(const json& j, const std::string_view raw) {
-    BookMessage m = from_json(j);
+} // namespace
+
+BookData BookData::from_json(const json& j) { return parse_book_data<BookData>(j); }
+
+BookMessage BookMessage::from_json(const json& j) { return parse_message<BookMessage>(j, BookData::from_json); }
+
+BookTextMessage BookTextMessage::from_frame(const json& j, const std::string_view raw) {
+    BookTextMessage m = parse_message<BookTextMessage>(j, parse_book_data<BookTextData>);
     read_level_texts(raw, m.data,
-                     LevelMembers<BookEntry>{"price", &BookEntry::price, &BookEntry::price_text,
-                                             "qty", &BookEntry::qty, &BookEntry::qty_text},
+                     LevelMembers<BookTextEntry>{"price", &BookTextEntry::price, &BookTextEntry::price_text,
+                                                 "qty", &BookTextEntry::qty, &BookTextEntry::qty_text},
                      "book");
     return m;
 }
 
-std::optional<std::uint32_t> book_checksum(const std::span<const BookEntry> asks, const std::span<const BookEntry> bids) {
+std::optional<std::uint32_t> book_checksum(const std::span<const BookTextEntry> asks,
+                                           const std::span<const BookTextEntry> bids) {
     std::uint32_t crc = 0xFFFFFFFFU;
-    for (const std::span<const BookEntry> side : {asks, bids}) {
-        for (const BookEntry& level : side.first(std::min(side.size(), kChecksumLevels))) {
+    for (const std::span<const BookTextEntry> side : {asks, bids}) {
+        for (const BookTextEntry& level : side.first(std::min(side.size(), kChecksumLevels))) {
             if (level.price_text.empty() || level.qty_text.empty()) return std::nullopt;
             const auto add = [&crc](const char c) { crc = crc32_add(crc, c); };
             for_each_checksum_digit(level.price_text.text(), add);
@@ -724,49 +769,18 @@ std::optional<std::uint32_t> book_checksum(const std::span<const BookEntry> asks
 
 // ── 12. MARKET DATA - Level3 (individual orders) ─────────────────────────────
 
-Level3Order Level3Order::from_json(const json& j) {
-    Level3Order o;
-    o.event       = get_optional<std::string>(j, "event");
-    o.order_id    = j.value("order_id", "");
-    o.limit_price = j.value("limit_price", 0.0);
-    o.order_qty   = j.value("order_qty", 0.0);
-    o.timestamp   = j.value("timestamp", "");
-    return o;
-}
+Level3Order Level3Order::from_json(const json& j) { return parse_level3_order<Level3Order>(j); }
 
-Level3Data Level3Data::from_json(const json& j) {
-    Level3Data d;
-    d.symbol = j.value("symbol", "");
-    const auto read_orders = [&j](const std::string_view key, std::vector<Level3Order>& out) {
-        const auto it = j.find(key);
-        if (it == j.end()) return;
-        out.reserve(it->size());
-        for (const auto& item : *it) out.push_back(Level3Order::from_json(item));
-    };
-    read_orders("bids", d.bids);
-    read_orders("asks", d.asks);
-    d.checksum  = get_optional<unsigned int>(j, "checksum");
-    d.timestamp = j.value("timestamp", "");
-    return d;
-}
+Level3Data Level3Data::from_json(const json& j) { return parse_level3_data<Level3Data>(j); }
 
-Level3Message Level3Message::from_json(const json& j) {
-    Level3Message m;
-    m.channel = j.value("channel", "");
-    m.type    = j.value("type", "");
-    if (j.contains("data")) {
-        m.data.reserve(j["data"].size());
-        for (const auto& item : j["data"])
-            m.data.push_back(Level3Data::from_json(item));
-    }
-    return m;
-}
+Level3Message Level3Message::from_json(const json& j) { return parse_message<Level3Message>(j, Level3Data::from_json); }
 
-Level3Message Level3Message::from_frame(const json& j, const std::string_view raw) {
-    Level3Message m = from_json(j);
+Level3TextMessage Level3TextMessage::from_frame(const json& j, const std::string_view raw) {
+    Level3TextMessage m = parse_message<Level3TextMessage>(j, parse_level3_data<Level3TextData>);
     read_level_texts(raw, m.data,
-                     LevelMembers<Level3Order>{"limit_price", &Level3Order::limit_price, &Level3Order::limit_price_text,
-                                               "order_qty", &Level3Order::order_qty, &Level3Order::order_qty_text},
+                     LevelMembers<Level3TextOrder>{"limit_price", &Level3TextOrder::limit_price,
+                                                   &Level3TextOrder::limit_price_text, "order_qty",
+                                                   &Level3TextOrder::order_qty, &Level3TextOrder::order_qty_text},
                      "level3");
     return m;
 }
