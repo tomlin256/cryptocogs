@@ -1,6 +1,6 @@
 # Kraken book levels carry the numbers as the venue printed them
 
-**Status:** Proposed (2026-12-26). Not approved; nothing is implemented.
+**Status:** Approved (2026-12-26). In progress.
 
 Closes [#121](https://github.com/tomlin256/cryptocogs/issues/121).
 

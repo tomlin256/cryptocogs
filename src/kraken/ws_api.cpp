@@ -9,6 +9,7 @@
 
 #include "exchange/kraken/ws_api.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
@@ -445,6 +446,33 @@ TickerMessage TickerMessage::from_json(const json& j) {
 }
 
 // ── 11. MARKET DATA - Book ────────────────────────────────────────────────────
+
+WireNumber::WireNumber(const std::string_view text) {
+    if (text.size() > kMaxSize) {
+        std::string what = "WireNumber: a number of ";
+        what.append(std::to_string(text.size()))
+            .append(" characters is longer than the ")
+            .append(std::to_string(kMaxSize))
+            .append(" a WireNumber holds: ")
+            .append(text);
+        throw std::length_error(what);
+    }
+    std::ranges::copy(text, text_.begin());
+    size_ = static_cast<std::uint8_t>(text.size());
+}
+
+bool WireNumber::empty() const noexcept { return size_ == 0; }
+
+std::string_view WireNumber::text() const noexcept { return {text_.data(), size_}; }
+
+void WireNumber::append_digits(std::string& out) const {
+    bool leading = true;
+    for (const char c : text()) {
+        if (c == '.' || (leading && c == '0')) continue;
+        leading = false;
+        out.push_back(c);
+    }
+}
 
 BookData BookData::from_json(const json& j) {
     BookData b;

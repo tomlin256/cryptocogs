@@ -25,9 +25,12 @@
 #include "exchange/kraken/types.hpp"
 
 #include <nlohmann/json.hpp>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace exchange::kraken::ws {
@@ -412,6 +415,33 @@ struct TickerMessage {
 };
 
 // ── 11. MARKET DATA - Book ────────────────────────────────────────────────────
+
+// A number of a frame as the venue printed it, trailing zeros included. Empty when the value was not read from a frame's
+// text. The text is held inline, so a WireNumber allocates nothing.
+class WireNumber {
+public:
+    // The longest text a WireNumber holds, in characters.
+    static constexpr std::size_t kMaxSize = 31;
+
+    WireNumber() = default;
+
+    // Throws std::length_error naming the text when it is longer than kMaxSize.
+    explicit WireNumber(std::string_view text);
+
+    bool empty() const noexcept;
+
+    // The text as it was given: "36430436.79559571".
+    std::string_view text() const noexcept;
+
+    // Appends the text without its decimal point and its leading zeros, which is what the venue's book checksum is made
+    // of: "3643043679559571" for the text above, and "5006000" for "0.05006000". Appends nothing for an empty number and
+    // for a zero.
+    void append_digits(std::string& out) const;
+
+private:
+    std::array<char, kMaxSize> text_{};
+    std::uint8_t               size_{0};
+};
 
 struct BookEntry {
     double price{0.0};
