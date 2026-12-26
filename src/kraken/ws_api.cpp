@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -32,6 +33,37 @@ std::optional<T> get_optional(const json& j, const std::string_view key) {
     if (it == j.end()) return std::nullopt;
     return it->template get<T>();
 }
+
+// Calls digit(c) for each character of text that the venue's book checksum is made of: every one but the decimal point
+// and the zeros before the first other digit.
+template<typename Digit>
+void for_each_checksum_digit(const std::string_view text, const Digit& digit) {
+    bool leading = true;
+    for (const char c : text) {
+        if (c == '.' || (leading && c == '0')) continue;
+        leading = false;
+        digit(c);
+    }
+}
+
+// The table of the CRC-32 of IEEE 802.3 (polynomial 0xEDB88320, reflected), a byte at a time.
+constexpr std::array<std::uint32_t, 256> kCrc32Table = [] {
+    std::array<std::uint32_t, 256> table{};
+    for (std::uint32_t byte = 0; byte < 256; ++byte) {
+        std::uint32_t crc = byte;
+        for (int bit = 0; bit < 8; ++bit) crc = (crc & 1U) != 0U ? (crc >> 1U) ^ 0xEDB88320U : crc >> 1U;
+        table[byte] = crc;
+    }
+    return table;
+}();
+
+// A CRC-32 in the making: starts at 0xFFFFFFFF, takes bytes, and is inverted at the end.
+std::uint32_t crc32_add(const std::uint32_t crc, const char c) {
+    return kCrc32Table[(crc ^ static_cast<unsigned char>(c)) & 0xFFU] ^ (crc >> 8U);
+}
+
+// The levels of a side that the venue's checksum covers.
+constexpr std::size_t kChecksumLevels = 10;
 
 // ── The numbers of a frame's levels, as the venue printed them ───────────────
 
@@ -633,12 +665,7 @@ bool WireNumber::empty() const noexcept { return size_ == 0; }
 std::string_view WireNumber::text() const noexcept { return {text_.data(), size_}; }
 
 void WireNumber::append_digits(std::string& out) const {
-    bool leading = true;
-    for (const char c : text()) {
-        if (c == '.' || (leading && c == '0')) continue;
-        leading = false;
-        out.push_back(c);
-    }
+    for_each_checksum_digit(text(), [&out](const char c) { out.push_back(c); });
 }
 
 BookEntry::BookEntry(const double price, const double qty) noexcept : price(price), qty(qty) {}
@@ -680,6 +707,19 @@ BookMessage BookMessage::from_frame(const json& j, const std::string_view raw) {
                                              "qty", &BookEntry::qty, &BookEntry::qty_text},
                      "book");
     return m;
+}
+
+std::optional<std::uint32_t> book_checksum(const std::span<const BookEntry> asks, const std::span<const BookEntry> bids) {
+    std::uint32_t crc = 0xFFFFFFFFU;
+    for (const std::span<const BookEntry> side : {asks, bids}) {
+        for (const BookEntry& level : side.first(std::min(side.size(), kChecksumLevels))) {
+            if (level.price_text.empty() || level.qty_text.empty()) return std::nullopt;
+            const auto add = [&crc](const char c) { crc = crc32_add(crc, c); };
+            for_each_checksum_digit(level.price_text.text(), add);
+            for_each_checksum_digit(level.qty_text.text(), add);
+        }
+    }
+    return crc ^ 0xFFFFFFFFU;
 }
 
 // ── 12. MARKET DATA - Level3 (individual orders) ─────────────────────────────

@@ -29,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -483,6 +484,13 @@ struct BookMessage {
     // handler's on_malformed_frame. So a level's text is the venue's, or the frame is refused.
     static BookMessage from_frame(const json& j, std::string_view raw);
 };
+
+// The checksum Kraken sends with a book message (BookData::checksum), for a book whose levels are best first: the CRC-32
+// of the digits (WireNumber::append_digits) of the first ten asks and then the first ten bids, each level's price and
+// then its quantity. A side with fewer than ten levels gives the ones it has. nullopt when one of those levels carries no
+// text. The book is the caller's: it applies each update to the levels it keeps (a level with a zero quantity is a
+// removal), cuts each side to the subscribed depth, and compares this with the checksum of the message.
+std::optional<std::uint32_t> book_checksum(std::span<const BookEntry> asks, std::span<const BookEntry> bids);
 
 // ── 12. MARKET DATA - Level3 (individual orders) ─────────────────────────────
 //

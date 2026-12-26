@@ -21,8 +21,13 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
+#include <iterator>
+#include <map>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -1012,4 +1017,143 @@ TEST(BookFromFrame, ANumberOfThirtyTwoCharactersIsRefused) {
     } catch (const std::length_error& e) {
         EXPECT_NE(std::string_view(e.what()).find("12345678901234567890123.12345678"), std::string_view::npos) << e.what();
     }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// book_checksum: the venue's checksum of a book, from the texts of its levels
+// ─────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+using exchange::kraken::ws::book_checksum;
+using exchange::kraken::ws::WireNumber;
+
+// A level with the texts given, and the doubles they parse to.
+BookEntry level_of(const std::string& price, const std::string& qty) {
+    BookEntry level{std::strtod(price.c_str(), nullptr), std::strtod(qty.c_str(), nullptr)};
+    level.price_text = WireNumber(price);
+    level.qty_text   = WireNumber(qty);
+    return level;
+}
+
+// The CRC-32 of IEEE 802.3, a bit at a time: written apart from the library's table, to hold book_checksum to.
+std::uint32_t crc32_of(const std::string_view text) {
+    std::uint32_t crc = 0xFFFFFFFFU;
+    for (const char c : text) {
+        crc ^= static_cast<unsigned char>(c);
+        for (int bit = 0; bit < 8; ++bit) crc = (crc & 1U) != 0U ? (crc >> 1U) ^ 0xEDB88320U : crc >> 1U;
+    }
+    return crc ^ 0xFFFFFFFFU;
+}
+
+// The levels of one side of a book, by price.
+template<typename Order>
+using SideOf = std::map<double, BookEntry, Order>;
+
+// Applies the levels of an update to a side: a zero quantity removes the level, any other sets it; then the side is cut
+// to depth, its best levels kept.
+template<typename Order>
+void apply(SideOf<Order>& side, const std::vector<BookEntry>& levels, const std::size_t depth) {
+    for (const BookEntry& level : levels) {
+        if (level.qty == 0.0) {
+            side.erase(level.price);
+        } else {
+            side.insert_or_assign(level.price, level);
+        }
+    }
+    while (side.size() > depth) side.erase(std::prev(side.end()));
+}
+
+template<typename Order>
+std::vector<BookEntry> best_first(const SideOf<Order>& side) {
+    std::vector<BookEntry> levels;
+    levels.reserve(side.size());
+    for (const auto& [price, level] : side) levels.push_back(level);
+    return levels;
+}
+
+} // namespace
+
+// The check value of the CRC-32: the digits "123456789" give 0xCBF43926, and no digits give 0.
+TEST(BookChecksum, IsTheCrc32OfTheDigits) {
+    const std::vector<BookEntry> asks = {level_of("12345", "6789")};
+    EXPECT_EQ(book_checksum(asks, {}), 0xCBF43926U);
+    EXPECT_EQ(book_checksum({}, {}), 0U);
+    EXPECT_EQ(crc32_of("123456789"), 0xCBF43926U);
+}
+
+// The asks come first, then the bids; a level is its price and then its quantity, each without its point and its leading
+// zeros. The quantity here is above 2^26 units, where a double no longer holds the digits.
+TEST(BookChecksum, IsOfTheAsksThenTheBidsPriceThenQuantity) {
+    const std::vector<BookEntry> asks = {level_of("0.00005033", "8734184.22238638"), level_of("0.00005034", "822992.97226000")};
+    const std::vector<BookEntry> bids = {level_of("0.00004994", "67108864.00000001"), level_of("0.00004993", "5")};
+    EXPECT_EQ(book_checksum(asks, bids),
+              crc32_of("5033" "873418422238638" "5034" "82299297226000" "4994" "6710886400000001" "4993" "5"));
+    // The other quantity that parses to the same double has another checksum.
+    const std::vector<BookEntry> other = {level_of("0.00004994", "67108864.00000002"), level_of("0.00004993", "5")};
+    EXPECT_EQ(other[0].qty, bids[0].qty);
+    EXPECT_NE(book_checksum(asks, other), book_checksum(asks, bids));
+}
+
+TEST(BookChecksum, UsesTheFirstTenLevelsOfEachSide) {
+    std::vector<BookEntry> asks;
+    std::vector<BookEntry> bids;
+    for (int i = 0; i < 11; ++i) {
+        asks.push_back(level_of(std::to_string(200 + i) + ".5", "1.25"));
+        bids.push_back(level_of(std::to_string(100 - i) + ".5", "2.75"));
+    }
+    const auto eleven = book_checksum(asks, bids);
+    ASSERT_HAS_VALUE(eleven);
+    asks.pop_back();
+    bids.pop_back();
+    EXPECT_EQ(book_checksum(asks, bids), eleven);
+    asks.pop_back();
+    EXPECT_NE(book_checksum(asks, bids), eleven);
+}
+
+TEST(BookChecksum, IsNothingWhenALevelHasNoText) {
+    const std::vector<BookEntry> with_text = {level_of("10.5", "1.25")};
+    const std::vector<BookEntry> no_text   = {BookEntry{10.5, 1.25}};
+    EXPECT_EQ(book_checksum(no_text, with_text), std::nullopt);
+    EXPECT_EQ(book_checksum(with_text, no_text), std::nullopt);
+
+    BookEntry no_qty_text = level_of("10.5", "1.25");
+    no_qty_text.qty_text  = WireNumber();
+    EXPECT_EQ(book_checksum(std::vector<BookEntry>{no_qty_text}, with_text), std::nullopt);
+
+    // A level beyond the tenth is not read, so its missing text does not matter.
+    std::vector<BookEntry> eleven(10, level_of("10.5", "1.25"));
+    eleven.push_back(BookEntry{9.5, 1.0});
+    EXPECT_NE(book_checksum(eleven, {}), std::nullopt);
+}
+
+// The captured run, kept as a book the way a caller keeps one: every message's checksum, the snapshot's included, is the
+// checksum of the book after the message, from the texts of its levels alone. No decimals of the pair are known here.
+TEST(BookChecksum, ReproducesEveryChecksumOfTheCapturedRun) {
+    constexpr std::size_t kDepth = 10;
+    SideOf<std::less<>>    asks;   // best ask first: the lowest
+    SideOf<std::greater<>> bids;   // best bid first: the highest
+    std::size_t checked = 0;
+    std::size_t with_a_large_level = 0;
+    for (const std::string& raw : large_qty_frames()) {
+        const auto m = book_from_frame(raw);
+        ASSERT_EQ(m.data.size(), 1u) << raw;
+        const auto& d = m.data[0];
+        if (m.type == "snapshot") {
+            asks.clear();
+            bids.clear();
+        }
+        apply(asks, d.asks, kDepth);
+        apply(bids, d.bids, kDepth);
+        const auto a = best_first(asks);
+        const auto b = best_first(bids);
+        ASSERT_HAS_VALUE(d.checksum);
+        ASSERT_EQ(book_checksum(a, b), d.checksum) << raw;
+        ++checked;
+        const auto large = [](const BookEntry& level) { return level.qty >= 33554432.0; };
+        if (std::ranges::any_of(a, large) || std::ranges::any_of(b, large)) ++with_a_large_level;
+    }
+    EXPECT_EQ(checked, 1888u);
+    // What the run is for: books with a level of 2^25 units or more among the ten.
+    EXPECT_GT(with_a_large_level, 500u);
 }
