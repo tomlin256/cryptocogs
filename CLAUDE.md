@@ -99,16 +99,7 @@ Our own targets compile with `-Wall -Wextra -Wpedantic -Werror=deprecated-declar
 
 ## Tests
 
-`ctest --preset <tree>`, `-R <regex>` for a subset. Unit tests: `tests/unit/` (gtest); demos: `tests/examples/`; benchmarks: `tests/benchmarks/`; the `cmake -P` checks named in this file: `tests/*_checks/`, and `cmake/shared/checks/`, whose cases build-tools holds. A check script's header says what it holds, and it takes the checkout as a parameter so that a hand-made change to a scratch copy (`git archive`, or `rsync --exclude '/build*'`) must fail on the rule it breaks; a new check ships with accept and reject cases, as `test_plan_docs_fixtures` does.
-
-- No network and no credentials. All I/O is mocked, except tests that talk to a server of their own on 127.0.0.1 (`test_ix_ws_connection`, `test_http_client`) and one test in each venue's `*_client` test that connects the production client to a `SilentListener` that never answers (proving `HttpTimeouts` reach the transport). No `sleep_for`, polling or wall-clock waits: a reconnect is stepped with a `ManualReconnect`. The helpers (`mock_ws_connection.hpp`, `callback_probe.hpp`, `on_destruction.hpp`, `silent_listener.hpp`, `keepalive_server.hpp`, `raw_ws_server.hpp`, `assert_has_value.hpp`) explain themselves in their header comments.
-- Each venue flag drops only its own suite. The exchange-agnostic tests (`test_tick_price`, `test_base64`, `test_credentials_file`, `test_mock_ws_connection`, `test_ix_ws_connection`, `test_assert_has_value`, `test_curl_header_list`, `test_http_client`) are registered outside the venue guards and must build with any single venue on.
-- Check an optional with `ASSERT_HAS_VALUE(opt)`, never `ASSERT_TRUE(opt.has_value())`: clang-tidy 23 does not follow gtest's assertion, so every later dereference is `bugprone-unchecked-optional-access`.
-- A destroyed `std::function` is still callable in practice and a sanitizer may not notice, so a test of callbacks that could outlive their owner uses `CallbackProbe`. ASan's defaults miss that class; `ASAN_OPTIONS=max_free_fill_size=4096:free_fill_byte=221` reports it (cryptocogs#45).
-- No allocating object at namespace scope (`bugprone-throwing-static-initialization`): use a `constexpr` / `std::string_view` or a function-local static; benchmarks wrap their `BENCHMARK(...)` lines in `NOLINTBEGIN` / `NOLINTEND` for the same check.
-- An example's `main()` catches `std::exception` and `...`, writes to `std::cerr` (not spdlog: its error path allocates) and returns `EXIT_FAILURE` (`bugprone-exception-escape`). The private Kraken demos read `~/.kraken/default`; every demo takes `--help`.
-- `test_kraken_example` holds the frames `kraken_example` prints to `tests/example_checks/kraken_example_ws_frames.txt`; a deliberate change to the demo regenerates that file (the command is in the script's header) and the diff is read.
-- A C++ block of `README.md` is a copy of a file of `tests/readme_snippets/`, which the build compiles and never runs (`test_readme_snippets`; its header has the rules): edit the file, then the block.
+`ctest --preset <tree>`, `-R <regex>` for a subset. No network, no credentials, no `sleep_for`, polling or wall-clock waits. The rules for a test, an example, a benchmark and a check script are in `tests/CLAUDE.md`, which loads when a file under `tests/` is read: read it before writing one.
 
 ## Coding conventions
 
@@ -118,6 +109,7 @@ Our own targets compile with `-Wall -Wextra -Wpedantic -Werror=deprecated-declar
 - Public enums are `enum class E : std::uint8_t` (`performance-enum-size`), with `<cstdint>` and a `static_assert` on the underlying type in the nearest test. An enum member of a request struct has a `{}` initialiser, so a bare request is defined and serialises to a definite frame (`test_kraken_ws_api_defaults`).
 - Text that code reads is a `std::string_view` (a `const std::string_view` parameter in the definition), never a `const char*`, except on a line that names the C function with that type (`getenv`, `curl_slist_append`); where a `std::string` is wanted, the call converts: `std::string(view)` (`test_read_only_text`).
 - Discard a result with `std::ignore = f();` (`<tuple>`), not `static_cast<void>(f())`: `bugprone-unused-return-value` has `AllowCastToVoid` off.
+- No allocating object at namespace scope (`bugprone-throwing-static-initialization`): use a `constexpr` / `std::string_view` or a function-local static.
 - `CurlHttpClient::perform` resets its handle first and sets every per-request option after the reset (the reset clears them). A non-GET request is written at most once: a pre-request callback (`CURLOPT_PREREQFUNCTION`) ends the call at a second write, and `perform` reads `CURLE_ABORTED_BY_CALLBACK` as that callback's doing, so another callback that can abort must be told apart from it. Never go back to `CURLOPT_FRESH_CONNECT` for it (over HTTP/2 libcurl still writes a refused request again, and every call pays a connect and a handshake), and never set the callback on a GET (it would end libcurl's recovery of a GET). Reasons: the comments in `http_client.cpp` and `http_client.hpp`.
 
 ## Releasing
