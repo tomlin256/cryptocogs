@@ -1111,7 +1111,7 @@ fetched; the others only when the option named in the last column is on.
 | [IXWebSocket](https://github.com/machinezone/IXWebSocket) | v13.0.0 | the examples and tests (`CRYPTOCOGS_BUILD_TESTS`): `IxWsConnection`, the real WebSocket transport |
 | [Google Test](https://github.com/google/googletest) | v1.18.0 | the unit tests (`CRYPTOCOGS_BUILD_TESTS`) |
 | [spdlog](https://github.com/gabime/spdlog) | v1.17.0 | the examples (`CRYPTOCOGS_BUILD_TESTS`) |
-| [CLI11](https://github.com/CLIUtils/CLI11) | v2.4.2 | the examples (`CRYPTOCOGS_BUILD_TESTS`) |
+| [CLI11](https://github.com/CLIUtils/CLI11) | v2.7.2 | the examples (`CRYPTOCOGS_BUILD_TESTS`) |
 | [backward-cpp](https://github.com/bombela/backward-cpp) | v1.6 | the examples (`CRYPTOCOGS_BUILD_TESTS`) |
 | [Google Benchmark](https://github.com/google/benchmark) | v1.9.5 | the benchmarks (`CRYPTOCOGS_BUILD_BENCHMARKS`, `OFF` by default) |
 | OpenSSL | system | the library: `sudo apt install libssl-dev` |
