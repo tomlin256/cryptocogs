@@ -658,6 +658,80 @@ HttpRequest RevolutXPlaceOrderRequest::build() const {
     return r;
 }
 
+// ── PUT /api/1.0/orders/{venue_order_id} ─────────────────────────────────────
+
+namespace {
+
+constexpr std::string_view REPLACE_REQUEST = "RevolutXReplaceOrderRequest";
+
+[[noreturn]] void refuse_replacement(const std::string_view field, const std::string_view why) {
+    std::string msg(REPLACE_REQUEST);
+    msg.append(": ").append(field).append(" ").append(why);
+    throw std::invalid_argument(msg);
+}
+
+// j[key] = *value when a value is set, which must not be "".
+void put_decimal(json& j, const std::string_view key, const std::string_view field, const std::optional<std::string>& value) {
+    if (!value.has_value()) return;
+    if (value->empty()) refuse_replacement(field, "is set and is empty");
+    j[std::string(key)] = *value;
+}
+
+// {"trigger_price": ..., "limit_price": ...}: the venue's trigger, for `conditional` and for a leg.
+json trigger_json(const RevolutXTpslLeg& trigger, const std::string_view field) {
+    std::string name(field);
+    name.append(".trigger_price");
+    if (trigger.trigger_price.empty()) refuse_replacement(name, "is required and is empty");
+    json j;
+    j["trigger_price"] = trigger.trigger_price;
+    name.assign(field).append(".limit_price");
+    put_decimal(j, "limit_price", name, trigger.limit_price);
+    return j;
+}
+
+// One leg into `body`: no field, null, or the new trigger.
+struct LegChangeInto {
+    json&            body;
+    std::string_view key;
+    void operator()(const RevolutXKeepLeg& /*keep*/) const {}
+    void operator()(const RevolutXRemoveLeg& /*remove*/) const { body[std::string(key)] = nullptr; }
+    void operator()(const RevolutXTpslLeg& leg) const { body[std::string(key)] = trigger_json(leg, key); }
+};
+
+} // namespace
+
+json RevolutXReplaceOrderRequest::to_json() const {
+    json j;
+    j["client_order_id"] = required(client_order_id, REPLACE_REQUEST, "client_order_id");
+    put_decimal(j, "base_size", "base_size", base_size);
+    put_decimal(j, "quote_size", "quote_size", quote_size);
+    put_decimal(j, "price", "price", price);
+    if (time_in_force.has_value()) {
+        if (*time_in_force != TimeInForce::GTC && *time_in_force != TimeInForce::IOC)
+            refuse_replacement("time_in_force", "must be GTC or IOC");
+        j["time_in_force"] = revolutx_tif_to_string(*time_in_force);
+    }
+    if (execution_instructions.has_value()) {
+        json list = json::array();
+        for (const auto i : *execution_instructions) list.push_back(revolutx_execution_instruction_to_string(i));
+        j["execution_instructions"] = std::move(list);
+    }
+    if (conditional.has_value()) j["conditional"] = trigger_json(*conditional, "conditional");
+    if (std::holds_alternative<RevolutXRemoveLeg>(take_profit) && std::holds_alternative<RevolutXRemoveLeg>(stop_loss))
+        refuse_replacement("take_profit / stop_loss:", "both are removed, and the venue removes at most one in a request");
+    std::visit(LegChangeInto{j, "take_profit"}, take_profit);
+    std::visit(LegChangeInto{j, "stop_loss"}, stop_loss);
+    return j;
+}
+
+HttpRequest RevolutXReplaceOrderRequest::build() const {
+    HttpRequest r;
+    r.method = HttpRequest::Method::PUT;
+    r.path   = make_path(API_1, "/orders", required(venue_order_id, REPLACE_REQUEST, "venue_order_id"));
+    r.body   = to_json().dump();
+    return r;
+}
+
 // ── An order ─────────────────────────────────────────────────────────────────
 
 RevolutXOrderTrigger RevolutXOrderTrigger::from_json(const json& j) {

@@ -110,6 +110,23 @@ inline constexpr std::string_view PLACE_ORDER_JSON =
     R"({"data":{"venue_order_id":"7a52e92e-8639-4fe1-abaa-68d3a2d5234b",)"
     R"("client_order_id":"984a4d8a-2a9b-4950-822f-2a40037f02bd","state":"new"}})";
 
+// PUT /api/1.0/orders/{venue_order_id}: the four request examples of the venue's OpenAPI document (a limit order, a price alone,
+// a conditional order, and a tpsl order that loses its stop loss). The response has the shape of PLACE_ORDER_JSON.
+inline constexpr std::string_view REPLACE_LIMIT_REQUEST_JSON =
+    R"({"client_order_id":"3fa85f64-5717-4562-b3fc-2c963f66afa6","base_size":"0.1","price":"120000.50",)"
+    R"("execution_instructions":["post_only"]})";
+
+inline constexpr std::string_view REPLACE_PRICE_REQUEST_JSON =
+    R"({"client_order_id":"3fa85f64-5717-4562-b3fc-2c963f66afa6","price":"120000.50"})";
+
+inline constexpr std::string_view REPLACE_CONDITIONAL_REQUEST_JSON =
+    R"({"client_order_id":"3fa85f64-5717-4562-b3fc-2c963f66afa6","base_size":"0.003",)"
+    R"("conditional":{"limit_price":"117900.00","trigger_price":"117950.00"}})";
+
+inline constexpr std::string_view REPLACE_TPSL_REQUEST_JSON =
+    R"({"client_order_id":"3fa85f64-5717-4562-b3fc-2c963f66afa6","base_size":"0.002",)"
+    R"("take_profit":{"trigger_price":"126000.00","limit_price":"125900.00"},"stop_loss":null})";
+
 // GET /api/1.0/orders/active.
 inline constexpr std::string_view ACTIVE_ORDERS_JSON =
     R"({"data":[{"id":"7a52e92e-8639-4fe1-abaa-68d3a2d5234b","client_order_id":"984a4d8a-2a9b-4950-822f-2a40037f02bd",)"

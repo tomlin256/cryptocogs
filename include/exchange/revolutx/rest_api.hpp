@@ -502,7 +502,9 @@ using RevolutXOrderConfiguration =
     std::variant<RevolutXLimitOrder, RevolutXMarketOrder, RevolutXConditionalOrder, RevolutXTpslOrder>;
 
 struct RevolutXOrderPlacement {
-    std::string         venue_order_id;   // the id the other order endpoints take
+    // The id the other order endpoints take. After a replace it is the replacement's: the venue gives a
+    // replaced limit order a new id, and the order then reports the old one as previous_order_id.
+    std::string         venue_order_id;
     std::string         client_order_id;
     RevolutXOrderStatus state{};
     // {"data": {...}}
@@ -516,6 +518,56 @@ struct RevolutXPlaceOrderRequest : TypedPrivateRequest<RevolutXOrderPlacement> {
     RevolutXOrderConfiguration configuration;    // a limit order when nothing is assigned
 
     // The JSON body; throws as described above.
+    json to_json() const;
+
+    HttpRequest build() const override;
+};
+
+// ── PUT /api/1.0/orders/{venue_order_id} ─────────────────────────────────────
+//
+// Replaces an active order in one call: the venue cancels the original and
+// places the replacement atomically. A field left unset is not sent, and the
+// replacement inherits it from the original, except that with only `price` set
+// the venue recalculates one size (a buy's base size, a sell's quote size).
+//
+// Which fields the venue takes depends on the type of the original, which the
+// request does not know and so does not check:
+//   limit        base_size, quote_size, price, time_in_force, execution_instructions
+//   conditional  base_size, quote_size, conditional (the trigger cannot be removed)
+//   tpsl         base_size, take_profit, stop_loss (not both removed at once)
+//
+// client_order_id is the idempotency key of the replacement, a new UUID of the
+// caller's making and not the original's: sent again with the same key, the
+// replacement is not made twice. A price or a size is an exact decimal string
+// (TickPrice::str()).
+//
+// The answer is a RevolutXOrderPlacement. The venue answers 404 for an order it
+// does not know; like every error, that is ok == false with its message.
+//
+// build() throws std::invalid_argument, naming the field, for an empty
+// venue_order_id or client_order_id; a size, a price, a trigger_price or a
+// limit_price set to ""; a time_in_force that is not GTC or IOC; and both legs
+// removed.
+
+struct RevolutXKeepLeg {};    // sends no field: the leg stays as it is
+struct RevolutXRemoveLeg {};  // sends null: the leg is removed
+
+using RevolutXLegChange = std::variant<RevolutXKeepLeg, RevolutXRemoveLeg, RevolutXTpslLeg>;
+
+struct RevolutXReplaceOrderRequest : TypedPrivateRequest<RevolutXOrderPlacement> {
+    std::string                venue_order_id;   // required: the order to replace
+    std::string                client_order_id;  // required: a new UUID
+    std::optional<std::string> base_size;
+    std::optional<std::string> quote_size;
+    std::optional<std::string> price;
+    std::optional<TimeInForce> time_in_force;    // GTC or IOC
+    // Unset keeps the original's; an empty list sends [], which clears them.
+    std::optional<std::vector<RevolutXExecutionInstruction>> execution_instructions;
+    std::optional<RevolutXTpslLeg> conditional;  // the new trigger of a conditional order
+    RevolutXLegChange          take_profit;      // RevolutXKeepLeg when nothing is assigned
+    RevolutXLegChange          stop_loss;
+
+    // The JSON body; throws as described above (venue_order_id is build()'s to check).
     json to_json() const;
 
     HttpRequest build() const override;

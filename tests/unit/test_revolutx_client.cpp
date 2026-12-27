@@ -241,6 +241,45 @@ TEST(RevolutXClient, CancelAllIsADeleteOfOrders) {
     EXPECT_TRUE(resp.ok);
 }
 
+TEST(RevolutXClient, AReplaceIsASignedPutWithAJsonBody) {
+    HttpRequest sent;
+    auto client = recording_client(sent, 200, fx::PLACE_ORDER_JSON);
+
+    RevolutXReplaceOrderRequest req;
+    req.venue_order_id  = "0c1d2e3f-8639-4fe1-abaa-68d3a2d5234b";
+    req.client_order_id = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
+    req.price           = "120000.50";
+    const auto resp     = client.execute(req, test_creds());
+
+    EXPECT_EQ(sent.method, HttpRequest::Method::PUT);
+    EXPECT_EQ(sent.path, "/api/1.0/orders/0c1d2e3f-8639-4fe1-abaa-68d3a2d5234b");
+    EXPECT_EQ(sent.query, "");
+    EXPECT_EQ(sent.body, R"({"client_order_id":"3fa85f64-5717-4562-b3fc-2c963f66afa6","price":"120000.50"})");
+    EXPECT_EQ(sent.headers.at("Content-Type"), "application/json");
+    EXPECT_TRUE(signature_verifies(sent));
+    ASSERT_TRUE(resp.ok);
+    ASSERT_HAS_VALUE(resp.result);
+    EXPECT_EQ(resp.result->venue_order_id, "7a52e92e-8639-4fe1-abaa-68d3a2d5234b");  // the replacement's, not the one in the path
+    EXPECT_EQ(resp.result->state, RevolutXOrderStatus::New);
+}
+
+TEST(RevolutXClient, AReplaceOfAnOrderTheVenueDoesNotKnowIsNotOk) {
+    HttpRequest sent;
+    int         calls = 0;
+    auto client = recording_client(sent, 404, ERROR_JSON, &calls);
+
+    RevolutXReplaceOrderRequest req;
+    req.venue_order_id  = "abc-123";
+    req.client_order_id = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
+    const auto resp     = client.execute(req, test_creds());
+
+    EXPECT_EQ(calls, 1);
+    EXPECT_FALSE(resp.ok);
+    EXPECT_FALSE(resp.result.has_value());
+    EXPECT_EQ(resp.errors, (std::vector<std::string>{"No such pair: BTC-BTC", "HTTP 404",
+                                                     "error_id 7d85b5e7-d0f0-4696-b7b5-a300d0d03a5e"}));
+}
+
 TEST(RevolutXClient, A400WithTheErrorObjectIsNotOkAndCarriesItsMessage) {
     HttpRequest sent;
     auto client = recording_client(sent, 400, ERROR_JSON);

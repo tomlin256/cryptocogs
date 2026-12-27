@@ -614,6 +614,144 @@ TEST(RevolutXCancelAllOrdersRequestTest, IsADeleteOfOrders) {
     EXPECT_TRUE(r.body.empty());
 }
 
+// ── Replace ──────────────────────────────────────────────────────────────────
+
+namespace {
+
+constexpr std::string_view REPLACEMENT_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
+
+RevolutXReplaceOrderRequest replacement() {
+    RevolutXReplaceOrderRequest req;
+    req.venue_order_id  = "abc-123";
+    req.client_order_id = std::string(REPLACEMENT_ID);
+    return req;
+}
+
+std::string replace_refusal(const RevolutXReplaceOrderRequest& req) {
+    return invalid_argument_text([&req] { std::ignore = req.build(); });
+}
+
+} // namespace
+
+TEST(RevolutXReplaceOrderRequestTest, IsAPutOfTheOrderWithAJsonBody) {
+    auto req  = replacement();
+    req.price = "120000.50";
+    const auto r = req.build();
+    EXPECT_EQ(r.method, HttpRequest::Method::PUT);
+    EXPECT_EQ(r.path, "/api/1.0/orders/abc-123");
+    EXPECT_EQ(r.query, "");
+    EXPECT_TRUE(r.headers.empty());
+    EXPECT_EQ(json::parse(r.body), json::parse(revolutx_fixtures::REPLACE_PRICE_REQUEST_JSON));
+    EXPECT_EQ(r.body, req.to_json().dump());
+}
+
+TEST(RevolutXReplaceOrderRequestTest, ABareReplacementSendsItsClientOrderIdAlone) {
+    const json j = replacement().to_json();
+    EXPECT_EQ(j, (json{{"client_order_id", REPLACEMENT_ID}}));
+}
+
+TEST(RevolutXReplaceOrderRequestTest, TheVenuesLimitExample) {
+    auto req                   = replacement();
+    req.base_size              = "0.1";
+    req.price                  = "120000.50";
+    req.execution_instructions = std::vector<RevolutXExecutionInstruction>{RevolutXExecutionInstruction::PostOnly};
+    EXPECT_EQ(req.to_json(), json::parse(revolutx_fixtures::REPLACE_LIMIT_REQUEST_JSON));
+}
+
+TEST(RevolutXReplaceOrderRequestTest, TheVenuesConditionalExample) {
+    auto req        = replacement();
+    req.base_size   = "0.003";
+    req.conditional = RevolutXTpslLeg{"117950.00", "117900.00"};
+    EXPECT_EQ(req.to_json(), json::parse(revolutx_fixtures::REPLACE_CONDITIONAL_REQUEST_JSON));
+}
+
+TEST(RevolutXReplaceOrderRequestTest, TheVenuesTpslExampleRemovesTheStopLossWithANull) {
+    auto req        = replacement();
+    req.base_size   = "0.002";
+    req.take_profit = RevolutXTpslLeg{"126000.00", "125900.00"};
+    req.stop_loss   = RevolutXRemoveLeg{};
+    const json j    = req.to_json();
+    EXPECT_EQ(j, json::parse(revolutx_fixtures::REPLACE_TPSL_REQUEST_JSON));
+    EXPECT_TRUE(j.at("stop_loss").is_null());
+}
+
+TEST(RevolutXReplaceOrderRequestTest, ALegThatIsKeptIsNotSentAndATriggerWithNoLimitPriceSendsNone) {
+    auto req      = replacement();
+    req.stop_loss = RevolutXTpslLeg{"90000", std::nullopt};
+    const json j  = req.to_json();
+    EXPECT_FALSE(j.contains("take_profit"));
+    EXPECT_EQ(j.at("stop_loss"), (json{{"trigger_price", "90000"}}));
+}
+
+TEST(RevolutXReplaceOrderRequestTest, QuoteSizeTimeInForceAndAnEmptyInstructionList) {
+    auto req                   = replacement();
+    req.quote_size             = "250.00";
+    req.time_in_force          = TimeInForce::IOC;
+    req.execution_instructions = std::vector<RevolutXExecutionInstruction>{};
+    json j                     = req.to_json();
+    EXPECT_EQ(j.at("quote_size"), "250.00");
+    EXPECT_EQ(j.at("time_in_force"), "ioc");
+    EXPECT_EQ(j.at("execution_instructions"), json::array());  // [] clears them, and is not the same as no field
+    EXPECT_EQ(j.size(), 4U);
+
+    req.time_in_force = TimeInForce::GTC;
+    EXPECT_EQ(req.to_json().at("time_in_force"), "gtc");
+}
+
+TEST(RevolutXReplaceOrderRefusals, AnEmptyVenueOrderIdOrClientOrderId) {
+    auto req = replacement();
+    req.venue_order_id.clear();
+    EXPECT_EQ(replace_refusal(req), "RevolutXReplaceOrderRequest: venue_order_id is required and is empty");
+
+    req = replacement();
+    req.client_order_id.clear();
+    EXPECT_EQ(replace_refusal(req), "RevolutXReplaceOrderRequest: client_order_id is required and is empty");
+}
+
+TEST(RevolutXReplaceOrderRefusals, ADecimalSetToAnEmptyString) {
+    auto req      = replacement();
+    req.base_size = "";
+    EXPECT_EQ(replace_refusal(req), "RevolutXReplaceOrderRequest: base_size is set and is empty");
+
+    req            = replacement();
+    req.quote_size = "";
+    EXPECT_EQ(replace_refusal(req), "RevolutXReplaceOrderRequest: quote_size is set and is empty");
+
+    req       = replacement();
+    req.price = "";
+    EXPECT_EQ(replace_refusal(req), "RevolutXReplaceOrderRequest: price is set and is empty");
+}
+
+TEST(RevolutXReplaceOrderRefusals, ATriggerWithNoTriggerPriceOrAnEmptyLimitPrice) {
+    auto req        = replacement();
+    req.conditional = RevolutXTpslLeg{};
+    EXPECT_EQ(replace_refusal(req), "RevolutXReplaceOrderRequest: conditional.trigger_price is required and is empty");
+
+    req             = replacement();
+    req.take_profit = RevolutXTpslLeg{};
+    EXPECT_EQ(replace_refusal(req), "RevolutXReplaceOrderRequest: take_profit.trigger_price is required and is empty");
+
+    req           = replacement();
+    req.stop_loss = RevolutXTpslLeg{"90000", ""};
+    EXPECT_EQ(replace_refusal(req), "RevolutXReplaceOrderRequest: stop_loss.limit_price is set and is empty");
+}
+
+TEST(RevolutXReplaceOrderRefusals, ATimeInForceTheVenueDoesNotTake) {
+    for (const TimeInForce tif : {TimeInForce::FOK, TimeInForce::GTD}) {
+        auto req          = replacement();
+        req.time_in_force = tif;
+        EXPECT_EQ(replace_refusal(req), "RevolutXReplaceOrderRequest: time_in_force must be GTC or IOC");
+    }
+}
+
+TEST(RevolutXReplaceOrderRefusals, BothLegsRemoved) {
+    auto req        = replacement();
+    req.take_profit = RevolutXRemoveLeg{};
+    req.stop_loss   = RevolutXRemoveLeg{};
+    EXPECT_EQ(replace_refusal(req), "RevolutXReplaceOrderRequest: take_profit / stop_loss: both are removed, and the venue removes at "
+                                    "most one in a request");
+}
+
 // ── Percent-encoding ─────────────────────────────────────────────────────────
 
 TEST(RevolutXQueryEncoding, UnreservedCharactersAreLeftAndTheRestAreEncodedInUpperCaseHex) {

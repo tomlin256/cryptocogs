@@ -512,6 +512,20 @@ TEST(RevolutXOrderPlacementTest, ParsesTheDataObject) {
     EXPECT_EQ(p.state, RevolutXOrderStatus::New);
 }
 
+// PUT /orders/{id} answers in the shape POST /orders does; a replaced order's answer may say so in its state.
+TEST(RevolutXOrderPlacementTest, ParsesTheAnswerToAReplace) {
+    const auto r = parse_revolutx_response<RevolutXReplaceOrderRequest::response_type>(200, revolutx_fixtures::PLACE_ORDER_JSON);
+    ASSERT_TRUE(r.ok);
+    ASSERT_HAS_VALUE(r.result);
+    EXPECT_EQ(r.result->venue_order_id, "7a52e92e-8639-4fe1-abaa-68d3a2d5234b");
+    EXPECT_EQ(r.result->state, RevolutXOrderStatus::New);
+
+    const auto replaced = parse_revolutx_response<RevolutXOrderPlacement>(
+        200, R"({"data":{"venue_order_id":"a","client_order_id":"b","state":"replaced"}})");
+    ASSERT_HAS_VALUE(replaced.result);
+    EXPECT_EQ(replaced.result->state, RevolutXOrderStatus::Replaced);
+}
+
 TEST(RevolutXOrdersTest, AnActiveLimitOrder) {
     const auto r = parsed<RevolutXOrders>(revolutx_fixtures::ACTIVE_ORDERS_JSON);
     EXPECT_EQ(r.timestamp, 3318215482991);
