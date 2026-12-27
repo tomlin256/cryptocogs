@@ -40,7 +40,7 @@ Building needs a C++23 compiler and CMake 4.0 or later.
 `build/` above is the tree this snippet makes, and the examples below run from it. A checkout that is built on more
 than one platform, as the maintainers' is, keeps one tree per kind of build and platform under `build/` instead
 (`build/release-macos-arm64`, `build/debug-linux-arm64`), named by `CMakePresets.json`: `cmake --list-presets` lists
-them for your host, and `CLAUDE.md`'s "Build trees" says what the names mean.
+them for your host, and `docs/dev-recipes.md` "Build trees" says what the names mean.
 
 ---
 

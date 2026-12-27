@@ -46,7 +46,7 @@ For every row:
 2. Write its unit test(s) **in the same step** — tests are required for all
    code, no exceptions.
 3. `cmake --build --preset release-macos-arm64` — must compile clean. (Your host's presets are listed by
-   `cmake --list-presets`; `CLAUDE.md`'s "Build trees" says what the names mean.)
+   `cmake --list-presets`; `docs/dev-recipes.md` "Build trees" says what the names mean.)
 4. `ctest --preset release-macos-arm64` — must be **fully green** (the whole
    suite, not just your new test).
 5. Checkpoint commit with a `feat: <exchange> — <what>` message. Never batch

@@ -88,6 +88,29 @@ The section above says what a release is; this is what to check before the notes
 - `find_package(cryptocogs 5)` accepts any 5.y.z: `SameMajorVersion`, from `project(CRYPTOCOGS VERSION …)`. `JSON_Install` OFF keeps nlohmann_json's own install rules out of the prefix.
 - A configure that the tree guard refuses may rewrite the tree's `CMakeCache.txt` as it stood; the next valid configure restores it and rebuilds nothing. A hand-made `<kind>-<os>-<arch>` tree is checked for its platform only.
 - `test_presets` is the copy's `check_presets`.
+- Requirements: CMake 4.0+, a C++23 compiler, system OpenSSL, libcurl 7.80.0+ and zlib (`libssl-dev libcurl4-openssl-dev zlib1g-dev`). Everything else is fetched at configure time (pins in `CMakeLists.txt`, `tests/CMakeLists.txt`); `test_readme_dependencies` holds the README's Dependencies table to them.
+- The venue options are independent; `exchange_common` and `exchange_http` are always built, and all venues OFF warns "nothing will be built". The test-only dependencies are fetched only with `CRYPTOCOGS_BUILD_TESTS`; `CRYPTOCOGS_BUILD_BENCHMARKS` is independent of it. `CRYPTOCOGS_CLANG_TIDY_ARGS` passes arguments to the tool.
+- `CRYPTOCOGS_INSTALL` is OFF as a subproject. A fetched dependency that installs as a subproject has its install rules kept out, by its option for them set OFF or, for one with none, by `EXCLUDE_FROM_ALL` in its `FetchContent_Declare`. nlohmann_json's headers are the one thing vendored, by our own install block. `test_package_version` holds what `find_package` accepts.
+- A test preset adds `--output-on-failure`, a 120 s timeout and "no tests" as an error.
+- A hand-made tree, library only: `cmake -S . -B build/release-macos-arm64 -DCMAKE_BUILD_TYPE=Release -DCRYPTOCOGS_BUILD_TESTS=OFF`.
+
+## Build trees
+
+One tree per kind and platform, `build/<kind>-<os>-<arch>`: `<kind>` is one lower-case word, `<os>` is `macos` or `linux`, `<arch>` is `arm64` or `x86_64` (`aarch64` is spelled `arm64`, `amd64` is `x86_64`). Kinds: `release`, `debug`, `asan`, `tsan` (RelWithDebInfo plus `CRYPTOCOGS_SANITIZE`), each on `macos-arm64`, `linux-arm64` and `linux-x86_64`, with a build and a test preset of the same name. A kind preset sets `CMAKE_BUILD_TYPE` (and the mode) and nothing else, because CI adds its own flags (`test_presets`). The Linux half is built in the `ubuntu-dev` container.
+
+A guard (the copy's `build_tools_platform.cmake`, whose header has the rules; `test_tree_name`) refuses a tree named for another platform than the host's, an `asan-…` / `tsan-…` tree not configured for that mode, and any tree first configured on another platform. A free-form name (`build`, `scratch`) is not examined.
+
+## Fixing a finding
+
+What clang-tidy, the compiler or a check script reports, and the fix this project uses:
+
+- `performance-enum-size`: a public enum is `enum class E : std::uint8_t`, with `<cstdint>`.
+- `bugprone-unused-return-value` (`AllowCastToVoid` is off): discard a result with `std::ignore = f();` (`<tuple>`), not `static_cast<void>(f())`.
+- `bugprone-throwing-static-initialization`: no allocating object at namespace scope; use a `constexpr` / `std::string_view` or a function-local static.
+- `test_read_only_text`: text that code reads is a `std::string_view` (a `const std::string_view` parameter in the definition), never a `const char*`, except on a line that names the C function with that type (`getenv`, `curl_slist_append`); where a `std::string` is wanted, the call converts: `std::string(view)`.
+- `test_standard_guard`: a new public header includes `exchange/common/cxx_standard.hpp`, directly or through another `exchange/` header. `test_standard_requirement`: a library added to `src/` carries `target_compile_features(<name> PUBLIC cxx_std_23)`.
+- `test_kraken_ws_api_defaults`: an enum member of a request struct has a `{}` initialiser, so a bare request is defined and serialises to a definite frame.
+- The findings that tests and examples meet (`ASSERT_HAS_VALUE`, an example's `main()`): `tests/CLAUDE.md`.
 
 ## Sanitizer trees
 
@@ -95,14 +118,22 @@ The copy's `build_tools_sanitizers.cmake` makes the options; the root gives them
 
 A sanitizer tree adds `sanitizer_canary_*` and `test_sanitizer_coverage` (every compile unit and link line carries the options): the copy's `check_sanitizer_canary` and `check_sanitizer_coverage`. `test_sanitize_option` runs in every tree. A red canary means the options no longer reach the compiler or the optimiser deleted the violation (`canary_ubsan.cpp` says how GCC does it). A target made below the root's `build_tools_add_target_options` calls is uninstrumented: the canaries stay green, the compile half of `test_sanitizer_coverage` goes red.
 
+`-DCRYPTOCOGS_SANITIZE=asan` is AddressSanitizer + UBSan; it or `tsan` instruments the whole tree, fetched dependencies included, one mode per tree. UBSan aborts (`-fno-sanitize-recover=undefined`): the first report fails the test. Hand-made `-fsanitize=…` trees are unguarded. The container's trees are `asan-linux-arm64` and `tsan-linux-arm64`, run with CI's options (macOS has no LeakSanitizer).
+
 ## The clang-tidy gate
 
 - Tests: `clang_tidy_<path>` (one per unit: a `.cpp` that a target of this project compiles, so a new adapter needs nothing), `clang_tidy_version`, `clang_tidy_checks`, `clang_tidy_units` and three `clang_tidy_canary_*`, which prove the gate bites (the copy's `build_tools_clang_tidy.cmake` says how). The registration is the last thing in the root `CMakeLists.txt`. `test_clang_tidy_{wiring,config}` need no clang-tidy and run in every tree.
 - `.clang-tidy` has no `WarningsAsErrors` because clangd would show every hint as an error: the tests pass `--warnings-as-errors=*` and `-Wno-error=deprecated-declarations`. `-Werror` is in the compile commands, so the gate also reports a compiler warning in our code as `clang-diagnostic-*`. The gate reports more than clangd; clangd's three hints in `ix_ws_connection.hpp` are not findings (no ixwebsocket on its include path).
 - LLVM 23 is Homebrew's keg-only `llvm` on the Mac (link `clang-tidy` and `clangd` into `/opt/homebrew/bin`; the SDK comes from `xcrun --show-sdk-path`) and `clang-tidy-23` from apt.llvm.org in the container. Moving the major is one commit: `CRYPTOCOGS_CLANG_TIDY_MAJOR`, `LLVM_MAJOR` in `clang-tidy.yml`, and whatever the new major reports.
+- `-DCRYPTOCOGS_CLANG_TIDY=<tool>` registers clang-tidy as ctest tests over the project's own sources; empty (the default) registers nothing. Nothing is built: clang-tidy reads the tree's `compile_commands.json`. The variable stays in the tree's cache. A unit peaks near 0.5 GB.
+- `.clang-tidy` is the only list of checks (clangd reads it too, so `.clangd` carries none). Every header the checkout owns must match its `HeaderFilterRegex`. One LLVM major, 23: `clang_tidy_version` fails on any other.
+- `NOLINT(<check>)` is for a tool that is wrong or cannot see an invariant: by check name, with a comment that says which.
 
 ## Compiler warnings
 
 - `CRYPTOCOGS_WARNINGS_AS_ERRORS` is declared at the top level only, so a project that fetches cryptocogs keeps its own flags. `-DCRYPTOCOGS_WARNINGS_AS_ERRORS=OFF` is the way out when a newer compiler's new warning cannot wait (the deprecation error stays); a tree keeps the value it was configured with, so `cmake --preset <tree> -UCRYPTOCOGS_WARNINGS_AS_ERRORS` adopts the default.
 - `test_warning_flags` and `test_warning_option` fail for a directory of ours that misses the flags, and `test_non_target_directives` refuses the seven directives that CMake 4.5 reports (`add_compile_options` and six like it).
 - Only the root includes FetchContent: its demotion of googletest's, IXWebSocket's and google benchmark's directives to warnings holds for the later fetches only while no other file includes it (`test_strict_configure`, CMake 4.5+).
+- Our own targets compile with `-Wall -Wextra -Wpedantic -Werror=deprecated-declarations` and, by default, `-Werror` (the copy's `build_tools_warnings.cmake`). Options go to targets, never to a directory: the root's "Options for targets" block gives the flags `IN src tests tests/benchmarks` (`build_tools_add_target_options`), so a new directory of ours is named there and no target is made below it.
+- The one exception to "fix, never silence" is a confirmed compiler false positive: silence it at that one site, for that one compiler, with a comment naming the bug. A warning from a dependency's header in our unit is cured by marking the dependency `SYSTEM` in its `FetchContent_Declare`.
+- The compilers disagree (Apple clang, GCC 13, CI's GCC 15.2): build the whole tree on Apple clang and on GCC before pushing code, in every configuration the workflows build (`release-`, `asan-`, `tsan-linux-…`).
