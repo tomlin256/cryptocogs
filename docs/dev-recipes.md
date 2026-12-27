@@ -85,7 +85,7 @@ The section above says what a release is; this is what to check before the notes
 
 - `CMakePresets.json` stays at `cmakeMinimumRequired` 3.21: it names which CMake can read the file, and 4.0 would turn CMake 3's "CMake 4.0 or higher is required" into "major version 4 must be less than 3". The project's own floor is a plain `cmake_minimum_required`; `test_cmake_floor` holds one minimum in the checkout and "CMake 4.0 or later" in the README.
 - Ubuntu's libcurl package only suggests zlib, which ixwebsocket needs, so `zlib1g-dev` is installed by name. `test_curl_floor` holds the libcurl version in the root's `find_package`, the package config and the README to one.
-- `find_package(cryptocogs 5)` accepts any 5.y.z: `SameMajorVersion`, from `project(CRYPTOCOGS VERSION …)`. `JSON_Install` OFF keeps nlohmann_json's own install rules out of the prefix.
+- `find_package(cryptocogs 6)` accepts any 6.y.z: `SameMajorVersion`, from `project(CRYPTOCOGS VERSION …)`. `JSON_Install` OFF keeps nlohmann_json's own install rules out of the prefix.
 - A configure that the tree guard refuses may rewrite the tree's `CMakeCache.txt` as it stood; the next valid configure restores it and rebuilds nothing. A hand-made `<kind>-<os>-<arch>` tree is checked for its platform only.
 - `test_presets` is the copy's `check_presets`.
 - Requirements: CMake 4.0+, a C++23 compiler, system OpenSSL, libcurl 7.80.0+ and zlib (`libssl-dev libcurl4-openssl-dev zlib1g-dev`). Everything else is fetched at configure time (pins in `CMakeLists.txt`, `tests/CMakeLists.txt`); `test_readme_dependencies` holds the README's Dependencies table to them.

@@ -683,7 +683,7 @@ with; `cmake --preset <tree> -UCRYPTOCOGS_WARNINGS_AS_ERRORS` sets it back to th
 include(FetchContent)
 FetchContent_Declare(cryptocogs
     GIT_REPOSITORY https://github.com/tomlin256/cryptocogs.git
-    GIT_TAG        v5.3.0
+    GIT_TAG        v6.0.0
 )
 FetchContent_MakeAvailable(cryptocogs)
 
@@ -702,7 +702,11 @@ type's layout changes: moving from 3.x, change the Crypto.com code that the
 `IWsConnection::send` name the connection that a frame is for, adds `connection()`, removes the two request templates of
 `common/rest.hpp`, and changes the layout of `ExchangeWsClient` and `IxWsConnection`: moving from 4.x, rebuild everything
 that includes their headers, and change a transport of your own, or a call of `send`, as the
-[release notes](https://github.com/tomlin256/cryptocogs/releases/tag/v5.0.0) say.
+[release notes](https://github.com/tomlin256/cryptocogs/releases/tag/v5.0.0) say. v6.0.0 gives a WebSocket close callback a
+`WsClose` and an error callback a `WsError` in place of their text, moves `HttpResponse` to `common/rest.hpp` with the response
+headers in it, and adds `http_status` and `retry_after` to `RestResponse<T>`, which changes the layout of all three: moving
+from 5.x, rebuild everything that includes the headers, and change a close or error callback, or a transport of your own, as
+the [release notes](https://github.com/tomlin256/cryptocogs/releases/tag/v6.0.0) say.
 
 The library is C++23. Linking a `cryptocogs::` target asks CMake for `cxx_std_23`, so your target is compiled as C++23
 (a higher standard of your own is left alone), and a header included below C++23 stops with `cryptocogs requires C++23`;
@@ -721,12 +725,12 @@ This installs the static libraries (six, with every exchange flag on), the publi
 and a CMake package config. A downstream project then just:
 
 ```cmake
-find_package(cryptocogs 5 REQUIRED)      # add -DCMAKE_PREFIX_PATH=/your/prefix
+find_package(cryptocogs 6 REQUIRED)      # add -DCMAKE_PREFIX_PATH=/your/prefix
 target_link_libraries(my_app PRIVATE cryptocogs::kraken)   # and/or cryptocogs::binance, ::coinbase, ::cryptocom, ::revolutx
 ```
 
-`find_package(cryptocogs 5)` accepts any 5.y.z release and nothing older or newer (`SameMajorVersion`), so a project
-that still asks for 4 is refused rather than handed a library that its code may no longer compile against.
+`find_package(cryptocogs 6)` accepts any 6.y.z release and nothing older or newer (`SameMajorVersion`), so a project
+that still asks for 5 is refused rather than handed a library that its code may no longer compile against.
 
 The install is **self-contained**: OpenSSL and libcurl are resolved via
 `find_dependency`, and the header-only `nlohmann_json` is vendored into the
