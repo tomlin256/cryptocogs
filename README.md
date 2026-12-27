@@ -936,6 +936,13 @@ nothing written for one connection goes out on the next. A transport of your own
 `send(msg, connection)` sends a frame on the connection it names, or returns `false` having sent nothing once that connection
 is no longer open.
 
+A close reaches the close callback (`IWsConnection::set_on_close`, `ExchangeWsClient::set_on_disconnect`) as a `WsClose`: the
+close frame's `code` as a number (empty for a drop with no close frame), its `reason`, and whether it was the peer's;
+`to_string(close)` is one line for a log. An error reaches the error callback as a `WsError`, whose `http_status` is set when
+the server refused the upgrade, and an `IWsErrorHandler` hears of that through `on_handshake_refused(status, reason)`. A
+caller of `WsReconnectSession` that reads a code which a prompt reconnect would only repeat, such as Revolut X's
+`WS_CLOSE_CONNECTION_LIMIT`, gives `scheduleReconnect(reason, atLeast)` the least time to wait first.
+
 ### WebSocket — subscription channels
 
 | Channel | Request type | Push message | Auth required |

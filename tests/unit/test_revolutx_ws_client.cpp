@@ -32,6 +32,7 @@
 #include <exception>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -45,6 +46,7 @@ using json = nlohmann::json;
 namespace fx = revolutx_ws_fixtures;
 
 static_assert(std::is_same_v<std::underlying_type_t<RevolutXWsEventKind>, std::uint8_t>);
+static_assert(WS_CLOSE_CONNECTION_LIMIT == 1008);
 
 namespace {
 
@@ -682,6 +684,26 @@ TEST(RevolutXWsErrorTap, AnErrorCallbackThatThrowsIsReportedAndTheFrameIsStillFo
     EXPECT_EQ(handler->malformed[0].first, fx::ERROR_NO_SUBSCRIPTION_ID);
     EXPECT_EQ(handler->malformed[0].second, "the log is full");
     EXPECT_EQ(forwarded, std::vector<std::string>{std::string(fx::ERROR_NO_SUBSCRIPTION_ID)});
+}
+
+// The venue's close of a connection beyond its limit reaches the client's disconnect callback as the code, a number that
+// the caller compares with WS_CLOSE_CONNECTION_LIMIT.
+TEST(RevolutXWsClient, AConnectionLimitCloseReachesTheDisconnectCallbackAsItsCode) {
+    Reported reported;
+    auto     conn   = std::make_shared<MockWsConnection>();
+    auto     client = make_revolutx_ws_client(conn, record_into(reported));
+    std::vector<exchange::ws::WsClose> closes;
+    client->set_on_disconnect([&closes](exchange::ws::WsClose close) { closes.push_back(std::move(close)); });
+
+    conn->fire_open();
+    conn->fire_close(exchange::ws::WsClose{.code = WS_CLOSE_CONNECTION_LIMIT, .reason = "", .from_peer = true});
+    conn->fire_open();
+    conn->fire_close("dropped");
+
+    ASSERT_EQ(closes.size(), 2u);
+    EXPECT_EQ(closes[0].code, std::optional<std::uint16_t>{WS_CLOSE_CONNECTION_LIMIT});
+    EXPECT_TRUE(closes[0].from_peer);
+    EXPECT_FALSE(closes[1].code.has_value());
 }
 
 TEST(RevolutXWsErrorTap, ForwardsEveryMemberOfTheConnection) {

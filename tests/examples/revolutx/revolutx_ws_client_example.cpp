@@ -57,6 +57,9 @@ public:
         spdlog::error("a frame could not be read: {} ({})", e.what(), raw);
     }
     void on_connection_error(const std::string& reason) override { spdlog::error("connection error: {}", reason); }
+    void on_handshake_refused(const int http_status, const std::string& reason) override {
+        spdlog::error("the handshake was refused with HTTP {}: {}", http_status, reason);
+    }
 };
 
 // A connection that signs each handshake and pings, and a client on it. The caller connects.

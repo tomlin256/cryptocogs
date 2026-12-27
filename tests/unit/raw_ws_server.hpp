@@ -209,9 +209,10 @@ public:
         if (code == 0) {
             frame.push_back(static_cast<char>(0));
         } else {
+            const unsigned wide = code;  // unsigned before the shift: a uint16_t promotes to int
             frame.push_back(static_cast<char>(2 + reason.size()));
-            frame.push_back(static_cast<char>((code >> 8U) & 0xffU));
-            frame.push_back(static_cast<char>(code & 0xffU));
+            frame.push_back(static_cast<char>((wide >> 8U) & 0xffU));
+            frame.push_back(static_cast<char>(wide & 0xffU));
             frame.append(reason);
         }
         const std::lock_guard<std::mutex> lock(mutex_);
