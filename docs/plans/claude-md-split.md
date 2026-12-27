@@ -1,6 +1,6 @@
 # The root CLAUDE.md keeps rules, commands and traps; tests and CI move to nested files
 
-**Status:** approved (2026-12-27), with D1 to D3 at their defaults.
+**Status:** Done (2026-12-27). Approved with D1 to D3 at their defaults; D1 ended at 15750 bytes, not 12000 (see the Outcome).
 
 Closes [#125](https://github.com/tomlin256/cryptocogs/issues/125).
 
@@ -111,3 +111,38 @@ GCC build.
   uncommitted then, the commit takes this plan's hunks alone (`git apply --cached` of a patch of them), never the whole file.
 - **The estimate of 11 KB is a count of the sections in the table**, not a draft. If the root cannot be brought under 12000 bytes
   without cutting a rule, the budget in D1 is raised to what it measures plus 1000, and the Outcome says so.
+
+## 6. Outcome
+
+| File | Before | After |
+|---|---|---|
+| `CLAUDE.md` (every session) | 20,978 bytes | 14,744 bytes |
+| `tests/CLAUDE.md` (on a read below `tests/`) | | 3,095 bytes |
+| `.github/CLAUDE.md` (on a read below `.github/`) | | 1,648 bytes |
+| `docs/dev-recipes.md` (on demand) | 7,149 bytes | four new sections |
+
+**Deviation: the root is 14,744 bytes and its budget 15750, not "about 11 KB" and 12000.** The estimate in section 1 undercounted
+what stays: the commands, the options and the rules of the three gates are 6.8 KB by themselves, and *Layout* and *Coding
+conventions* (5.2 KB) stay whole. The self-review's rule was applied: the budget is what the file measures plus 1000, rounded.
+Reaching 12000 means cutting rules from *Layout* or *Coding conventions*, which is Rob's call.
+
+- **Step 1.** The *Tests* section moved as it stood, except the namespace-scope bullet, which was split: the rule is in the root's
+  *Coding conventions*, the benchmarks' `NOLINTBEGIN` half in `tests/CLAUDE.md`.
+- **Step 2.** The assumption held: reading `.github/workflows/clang-tidy.yml` loaded `.github/CLAUDE.md` in the session that made
+  it. Its second bullet says that the ignored path is the root file only.
+- **Step 3.** Moved to `docs/dev-recipes.md`: "Build notes", "Sanitizer trees", "The clang-tidy gate", "Compiler warnings". Cut and
+  not moved, with where each is stated:
+  - the old `plan 046` subjects: the table in plan unnumbered-plan-docs;
+  - the guard's rules for a hand-made name: the header of the copy's `build_tools_platform.cmake`.
+  Two things the plan meant to cut were kept or moved, because no comment states them: the `CurlHttpClient` bullet stays whole at
+  the root (no comment says "never go back to `CURLOPT_FRESH_CONNECT`"), and "a refused configure may rewrite `CMakeCache.txt`"
+  moved to "Build notes". The install bullet keeps both ways a dependency is kept out; only `SameMajorVersion` and `JSON_Install`
+  moved.
+- **Step 4.** `ROOT_BYTES` is 15750. A scratch copy of the checkout with the root file padded to 15,751 bytes fails
+  `check_claude_md_budget.cmake` (exit 1, "over their budget"); the unpadded copy passes.
+- **Step 5.** Every outside mention is still true and none was edited: the README's and `docs/agent-add-exchange.md`'s pointers to
+  "Build trees" (the section stays), the banner, the warning rule that the root `CMakeLists.txt` cites, the sanitizer options that
+  `sanitizers.yml` says are repeated here, and the libcurl-initialisation rule that `test_http_client.cpp` and
+  `silent_listener.hpp` cite. `docs/dev-recipes.md` line 3 was rewritten in step 3.
+
+Each checkpoint: `cmake --build --preset debug-macos-arm64` and `ctest --preset debug-macos-arm64`, 1103 of 1103 passed.
