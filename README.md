@@ -583,6 +583,21 @@ auto creds    = RevolutXCredentials::from_file("default");        // ~/.revolutx
 auto balances = client.execute(RevolutXBalancesRequest{}, creds); // RestResponse<RevolutXBalances>
 ```
 
+Every venue's response carries the HTTP status and the delay that the venue asked for, so a rate-limit refusal is read as
+fields and no error text is matched. `retry_after` is the response's `Retry-After` header in milliseconds, converted from the
+venue's unit (Revolut X sends milliseconds, the others are read as seconds; Binance's is not converted), and is empty when
+the response had none:
+
+<!-- snippet: tests/readme_snippets/revolutx_rest_rate_limit.cpp -->
+```cpp
+auto resp = client.execute(RevolutXBalancesRequest{}, creds);
+std::chrono::milliseconds wait{0};
+if (resp.http_status == 429) {                                  // refused for the rate limit: 0 means no HTTP response came
+    wait = resp.retry_after.value_or(std::chrono::seconds{1});  // the venue's Retry-After, when it sent one
+    spdlog::warn("rate limited, next request in {} ms", wait.count());
+}
+```
+
 **WebSocket** — the order book of one pair:
 
 <!-- snippet: tests/readme_snippets/revolutx_ws.cpp -->

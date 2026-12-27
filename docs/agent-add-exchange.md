@@ -136,7 +136,7 @@ struct BinancePingRequest : TypedPublicRequest<BinancePing> {  // rest_api.hpp
 ### REST: the response envelope
 
 The exchange wraps results in an envelope; you parse it into
-`exchange::rest::RestResponse<T>` (`exchange/common/rest.hpp` — `{ ok, result, errors }`).
+`exchange::rest::RestResponse<T>` (`exchange/common/rest.hpp` — `{ ok, result, errors, http_status, retry_after }`).
 Binance does this with a status-aware free function:
 
 ```cpp
@@ -150,6 +150,20 @@ Kraken instead keeps its own `exchange::kraken::RestResponse<T>` +
 one). **Either is fine** — pick whichever matches your exchange's envelope; just
 return a `RestResponse`-shaped type the client can hand back. Always check
 `resp.ok` before `resp.result`.
+
+The client does not call that function itself. It calls an overload that takes the whole
+`exchange::rest::HttpResponse` (as `parse_revolutx_response(const HttpResponse&)` in
+`exchange/revolutx/types.hpp` does), which
+
+- sets `http_status` on every answer, a failure's included;
+- sets `retry_after` from `<name>_retry_after(response)`, a one-line function over
+  `exchange::rest::retry_after(response, unit)` whose comment says the venue's unit and where its
+  documentation says so (seconds if it documents no header: RFC 9110);
+- catches what the parse throws for a body that is not the venue's JSON (a proxy's page) and
+  answers `ok == false` with `"request failed: <what>"`, the status and the delay still set.
+
+Test the venue's unit, a 429 without the header, a value that is not a number, a proxy's page and
+a transport that throws (`http_status == 0`), as `test_revolutx_client.cpp` does.
 
 ### Auth
 

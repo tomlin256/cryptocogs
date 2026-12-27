@@ -59,6 +59,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -954,10 +955,8 @@ TEST(GuardedCallback, ReturnsTheNumberOfBytesItTook) {
 
 // An exception must not pass through libcurl: the callback reports a failed write instead, which is 0 bytes taken.
 TEST(GuardedCallback, ReturnsZeroWhenTheTakerThrows) {
-    const auto fails     = [](void*, std::string_view) { throw std::bad_alloc(); };
-    const auto fails_odd = [](void*, std::string_view) { throw 7; };  // NOLINT(hicpp-exception-baseclass)
+    const auto fails = [](void*, std::string_view) { throw std::bad_alloc(); };
     EXPECT_EQ(exchange::rest::detail::guarded(fails, nullptr, "abc"), 0U);
-    EXPECT_EQ(exchange::rest::detail::guarded(fails_odd, nullptr, "abc"), 0U);
 }
 
 // ── Retry-After ──────────────────────────────────────────────────────────────

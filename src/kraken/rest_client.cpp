@@ -22,8 +22,9 @@ KrakenRestClient::KrakenRestClient(std::string base_url, const HttpTimeouts time
     , perform_([t = transport_](const HttpRequest& h) { return t->perform(h); })
 {}
 
-// Test constructor — adapts a body-only performer to the {status, body} shape
-// the client uses internally (status is irrelevant to Kraken; fixed at 200).
+// Test constructor — adapts a body-only performer to the HttpResponse
+// the client uses internally. The body alone decides ok; the status is fixed
+// at 200, which is what the response's http_status then reads.
 KrakenRestClient::KrakenRestClient(std::function<std::string(const HttpRequest&)> performer)
     : perform_([fn = std::move(performer)](const HttpRequest& h) {
           return HttpResponse{200, fn(h)};
