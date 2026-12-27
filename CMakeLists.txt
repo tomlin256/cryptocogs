@@ -64,16 +64,18 @@ option(CRYPTOCOGS_BUILD_KRAKEN    "Build the Kraken exchange adapter"    ON)
 option(CRYPTOCOGS_BUILD_BINANCE   "Build the Binance exchange adapter"   ON)
 option(CRYPTOCOGS_BUILD_COINBASE  "Build the Coinbase exchange adapter"  ON)
 option(CRYPTOCOGS_BUILD_CRYPTOCOM "Build the Crypto.com exchange adapter" ON)
+option(CRYPTOCOGS_BUILD_REVOLUTX  "Build the Revolut X exchange adapter" ON)
 option(CRYPTOCOGS_BUILD_TESTS "Build tests" ON)
 option(CRYPTOCOGS_BUILD_BENCHMARKS "Build the performance benchmarks of each exchange adapter that is enabled" OFF)
 
 # Dependency rules between the exchange/feature flags, checked at configure time.
 if(NOT CRYPTOCOGS_BUILD_KRAKEN AND NOT CRYPTOCOGS_BUILD_BINANCE AND
-   NOT CRYPTOCOGS_BUILD_COINBASE AND NOT CRYPTOCOGS_BUILD_CRYPTOCOM)
+   NOT CRYPTOCOGS_BUILD_COINBASE AND NOT CRYPTOCOGS_BUILD_CRYPTOCOM AND
+   NOT CRYPTOCOGS_BUILD_REVOLUTX)
     message(WARNING
         "All of CRYPTOCOGS_BUILD_KRAKEN, CRYPTOCOGS_BUILD_BINANCE, "
-        "CRYPTOCOGS_BUILD_COINBASE and CRYPTOCOGS_BUILD_CRYPTOCOM are OFF — "
-        "nothing will be built.")
+        "CRYPTOCOGS_BUILD_COINBASE, CRYPTOCOGS_BUILD_CRYPTOCOM and "
+        "CRYPTOCOGS_BUILD_REVOLUTX are OFF — nothing will be built.")
 endif()
 
 # Generate install + package-config rules by default for a top-level build;
@@ -299,11 +301,13 @@ endif()
 
 if(CRYPTOCOGS_BUILD_BENCHMARKS)
   if(NOT CRYPTOCOGS_BUILD_KRAKEN AND NOT CRYPTOCOGS_BUILD_BINANCE AND
-     NOT CRYPTOCOGS_BUILD_COINBASE AND NOT CRYPTOCOGS_BUILD_CRYPTOCOM)
+     NOT CRYPTOCOGS_BUILD_COINBASE AND NOT CRYPTOCOGS_BUILD_CRYPTOCOM AND
+     NOT CRYPTOCOGS_BUILD_REVOLUTX)
     message(WARNING
         "CRYPTOCOGS_BUILD_BENCHMARKS is ON but all of CRYPTOCOGS_BUILD_KRAKEN, "
-        "CRYPTOCOGS_BUILD_BINANCE, CRYPTOCOGS_BUILD_COINBASE and "
-        "CRYPTOCOGS_BUILD_CRYPTOCOM are OFF — nothing to benchmark; skipping.")
+        "CRYPTOCOGS_BUILD_BINANCE, CRYPTOCOGS_BUILD_COINBASE, "
+        "CRYPTOCOGS_BUILD_CRYPTOCOM and CRYPTOCOGS_BUILD_REVOLUTX are OFF — "
+        "nothing to benchmark; skipping.")
   else()
     set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
     set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
@@ -406,6 +410,10 @@ if(CRYPTOCOGS_INSTALL)
   endif()
   if(CRYPTOCOGS_BUILD_CRYPTOCOM)
     install(DIRECTORY include/exchange/cryptocom
+            DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/exchange)
+  endif()
+  if(CRYPTOCOGS_BUILD_REVOLUTX)
+    install(DIRECTORY include/exchange/revolutx
             DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/exchange)
   endif()
   # Vendor the header-only nlohmann_json into our prefix. It is FetchContent'd

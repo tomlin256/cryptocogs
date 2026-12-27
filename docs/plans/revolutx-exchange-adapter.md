@@ -1,6 +1,6 @@
 # Revolut X adapter (REST and WebSocket market data)
 
-**Status:** approved (2026-12-27), not started. Rob: "your proposals are fine; don't start work yet".
+**Status:** approved (2026-12-27), in progress: step 1 is done.
 
 Closes [#123](https://github.com/tomlin256/cryptocogs/issues/123).
 

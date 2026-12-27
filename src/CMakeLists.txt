@@ -165,6 +165,24 @@ if(CRYPTOCOGS_BUILD_CRYPTOCOM)
 endif()
 
 #-------------------------------------------------------------------------------
+# Revolut X exchange adapter (plan revolutx-exchange-adapter)
+#-------------------------------------------------------------------------------
+
+if(CRYPTOCOGS_BUILD_REVOLUTX)
+    add_library(revolutx STATIC
+        revolutx/auth.cpp
+    )
+    add_library(cryptocogs::revolutx ALIAS revolutx)
+    # exchange_http supplies the shared CurlHttpClient (and libcurl, PUBLIC).
+    # OpenSSL is PUBLIC as it is for the other adapters: auth.cpp signs with its
+    # Ed25519, and a consumer that links revolutx must link it too.
+    target_link_libraries(revolutx
+        PUBLIC exchange_common exchange_http OpenSSL::SSL OpenSSL::Crypto
+    )
+    target_compile_features(revolutx PUBLIC cxx_std_23)
+endif()
+
+#-------------------------------------------------------------------------------
 # Install the library targets into the cryptocogsTargets export set (plan install-and-package-config).
 # The export itself + headers + package config are installed from the top-level
 # CMakeLists. The two common libs are always present; the adapters only if their
@@ -184,6 +202,9 @@ if(CRYPTOCOGS_INSTALL)
     endif()
     if(TARGET cryptocom)
         list(APPEND _cryptocogs_targets cryptocom)
+    endif()
+    if(TARGET revolutx)
+        list(APPEND _cryptocogs_targets revolutx)
     endif()
     install(TARGETS ${_cryptocogs_targets}
             EXPORT      cryptocogsTargets

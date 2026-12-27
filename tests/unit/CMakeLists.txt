@@ -228,3 +228,14 @@ if(CRYPTOCOGS_BUILD_CRYPTOCOM)
     target_link_libraries(test_cryptocom_ws_client cryptocom GTest::gtest_main)
     gtest_discover_tests(test_cryptocom_ws_client)
 endif()
+
+#-------------------------------------------------------------------------------
+# Revolut X unit tests (plan revolutx-exchange-adapter)
+#-------------------------------------------------------------------------------
+
+if(CRYPTOCOGS_BUILD_REVOLUTX)
+    # Revolut X auth — Ed25519 / base64 primitives, the prehash, X-Revx-* header injection, the credentials file
+    add_executable(test_revolutx_auth test_revolutx_auth.cpp)
+    target_link_libraries(test_revolutx_auth revolutx GTest::gtest_main)
+    gtest_discover_tests(test_revolutx_auth)
+endif()
