@@ -171,6 +171,7 @@ endif()
 if(CRYPTOCOGS_BUILD_REVOLUTX)
     add_library(revolutx STATIC
         revolutx/auth.cpp
+        revolutx/types.cpp
     )
     add_library(cryptocogs::revolutx ALIAS revolutx)
     # exchange_http supplies the shared CurlHttpClient (and libcurl, PUBLIC).

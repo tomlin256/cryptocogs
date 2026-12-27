@@ -176,12 +176,12 @@ TEST(RevolutXEd25519, AnRsaKeyIsRefusedByItsType) {
 // ── The prehash ───────────────────────────────────────────────────────────────
 
 TEST(RevolutXPrehash, TheVenuesExampleMessage) {
-    // The venue's documented example of a message to sign (a limit order), with the client_order_id it elides written out.
+    // The venue's documented example of a message to sign (a limit order).
     constexpr std::string_view body =
-        R"({"client_order_id":"3b364427-1f4e-4a66-9635-b03f3d7a4d0e","symbol":"BTC-USD","side":"BUY",)"
+        R"({"client_order_id":"3b364427-1f4f-4f66-9935-86b6fb115d26","symbol":"BTC-USD","side":"BUY",)"
         R"("order_configuration":{"limit":{"base_size":"0.1","price":"90000.1"}}})";
     EXPECT_EQ(detail::revolutx_prehash("1765360896219", "POST", "/api/1.0/orders", "", body),
-              R"(1765360896219POST/api/1.0/orders{"client_order_id":"3b364427-1f4e-4a66-9635-b03f3d7a4d0e",)"
+              R"(1765360896219POST/api/1.0/orders{"client_order_id":"3b364427-1f4f-4f66-9935-86b6fb115d26",)"
               R"("symbol":"BTC-USD","side":"BUY","order_configuration":{"limit":{"base_size":"0.1","price":"90000.1"}}})");
 }
 

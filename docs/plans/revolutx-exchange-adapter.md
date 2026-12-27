@@ -1,6 +1,6 @@
 # Revolut X adapter (REST and WebSocket market data)
 
-**Status:** approved (2026-12-27), in progress: step 1 is done.
+**Status:** approved (2026-12-27), in progress: steps 1 and 2 are done.
 
 Closes [#123](https://github.com/tomlin256/cryptocogs/issues/123).
 
@@ -122,11 +122,14 @@ Private (signed):
 - **D4. The client signs**, as Binance's and Coinbase's do: a private request implements `build()` with no argument,
   and `RevolutXAuth::sign(HttpRequest&)` adds the three headers over the exact `path`, `query` and `body` that will be
   sent. The clock is a `std::function` member with a default, so a test fixes the timestamp.
-- **D5. One response parser**, `parse_revolutx_response<T>(int http_status, const json&)` returning
+- **D5. One response parser**, `parse_revolutx_response<T>(int http_status, std::string_view body)` (the body's text,
+  not a parsed `json`: a 204 has no body and a proxy's error page is not JSON, and both are this function's to
+  report) returning
   `exchange::rest::RestResponse<T>`: a 2xx hands the whole body to `T::from_json` (each type reads its own shape:
   `data`, a bare array or a bare map); anything else puts `message` (and the status) into `errors`. A 204 with an
   empty body is a success with a default `T` (`RevolutXCancelResult`, an empty struct). A non-2xx body that is not
-  the documented error object is reported with its status and its text, not parsed as a result.
+  the documented error object is reported with its status and its text, not parsed as a result. `errors` of a
+  documented error is the venue's `message`, then `HTTP <status>`, then `error_id <uuid>`.
 - **D6. Enums.** `Side` and `TimeInForce` are the canonical ones with `revolutx_*` converters. The canonical
   `OrderType` has no `conditional`, `tpsl` or `twap`, and the canonical `OrderStatus` has no `rejected` or `replaced`,
   so the adapter declares `RevolutXOrderType` and `RevolutXOrderStatus` (`enum class : std::uint8_t`, each with a

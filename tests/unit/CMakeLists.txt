@@ -238,4 +238,9 @@ if(CRYPTOCOGS_BUILD_REVOLUTX)
     add_executable(test_revolutx_auth test_revolutx_auth.cpp)
     target_link_libraries(test_revolutx_auth revolutx GTest::gtest_main)
     gtest_discover_tests(test_revolutx_auth)
+
+    # Revolut X enum converters + parse_revolutx_response
+    add_executable(test_revolutx_types test_revolutx_types.cpp)
+    target_link_libraries(test_revolutx_types revolutx GTest::gtest_main)
+    gtest_discover_tests(test_revolutx_types)
 endif()
