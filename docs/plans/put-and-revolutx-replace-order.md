@@ -1,6 +1,6 @@
 # PUT in the REST transport, and Revolut X's replace order
 
-**Status:** proposed (2026-12-27).
+**Status:** approved (2026-12-27), as written: the three questions of section 5 stand at what the plan proposed.
 
 Closes [#124](https://github.com/tomlin256/cryptocogs/issues/124).
 
@@ -121,9 +121,10 @@ there.
 - **Risk:** on a 301/302/303 libcurl would keep the custom method; `perform` does not follow redirects, so it does
   not arise.
 
-## 5. Questions for Rob
+## 5. Rob's answers (2026-12-27)
 
-1. `RevolutXLegChange` as a three-way variant (keep / remove / new leg), default keep: agreed, or would you rather
-   `std::optional<std::optional<RevolutXTpslLeg>>`-style nesting or two booleans?
-2. No `replace` subcommand in `revolutx_rest_client_example` (it has no order-placing subcommand today): agreed?
-3. Release a minor version after this, or leave it for the next release?
+Approved as written, so:
+
+1. `RevolutXLegChange` is the three-way variant (keep / remove / new leg), default keep.
+2. `revolutx_rest_client_example` gets no `replace` subcommand.
+3. This plan does not release; the change goes out with the next release, as a minor version.
