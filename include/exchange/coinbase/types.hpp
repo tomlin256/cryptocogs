@@ -37,6 +37,9 @@
 #include "exchange/common/types.hpp"
 
 #include <nlohmann/json.hpp>
+#include <chrono>
+#include <exception>
+#include <optional>
 #include <string>
 
 namespace exchange::coinbase {
@@ -92,6 +95,7 @@ OrderStatus coinbase_order_status_from_string(const std::string& s);
 template<typename T>
 exchange::rest::RestResponse<T> parse_coinbase_response(int http_status, const json& j) {
     exchange::rest::RestResponse<T> resp;
+    resp.http_status = http_status;
     if (http_status >= 200 && http_status < 300) {
         resp.ok     = true;
         resp.result = T::from_json(j);
@@ -102,6 +106,29 @@ exchange::rest::RestResponse<T> parse_coinbase_response(int http_status, const j
         else
             resp.errors.push_back("HTTP " + std::to_string(http_status));
     }
+    return resp;
+}
+
+// The delay that a response's Retry-After header asks for. Coinbase documents no such header, so one that arrives (from the
+// venue, or from a proxy in front of it) is read as RFC 9110 has it: a whole number of seconds. Empty when the response has
+// no such header, or one that is not a number.
+std::optional<std::chrono::milliseconds> coinbase_retry_after(const exchange::rest::HttpResponse& response);
+
+// The whole of one HTTP response as a RestResponse<T>, which is what the REST client answers with: the response above for
+// the status and the parsed body, which sets http_status, with retry_after from the headers. It does not throw for a body
+// that cannot be parsed (a proxy's page): that is a response that is not ok, whose one error is "request failed: " and
+// what the parse threw, with http_status and retry_after still set.
+template<typename T>
+exchange::rest::RestResponse<T> parse_coinbase_response(const exchange::rest::HttpResponse& response) {
+    exchange::rest::RestResponse<T> resp;
+    try {
+        resp = parse_coinbase_response<T>(response.status, json::parse(response.body));
+    } catch (const std::exception& e) {
+        resp             = {};
+        resp.http_status = response.status;
+        resp.errors.push_back(std::string("request failed: ") + e.what());
+    }
+    resp.retry_after = coinbase_retry_after(response);
     return resp;
 }
 

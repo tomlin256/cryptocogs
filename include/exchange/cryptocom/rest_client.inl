@@ -21,7 +21,7 @@ template<typename R>
 exchange::rest::RestResponse<R> CryptoComRestClient::dispatch(const HttpRequest& http) {
     try {
         const HttpResponse r = perform_(http);
-        return parse_cryptocom_response<R>(r.status, json::parse(r.body));
+        return parse_cryptocom_response<R>(r);
     } catch (const std::exception& e) {
         exchange::rest::RestResponse<R> err;
         err.errors.push_back(std::string("request failed: ") + e.what());

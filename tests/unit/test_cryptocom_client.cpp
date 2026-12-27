@@ -26,8 +26,11 @@
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <initializer_list>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace exchange::cryptocom;
@@ -154,6 +157,83 @@ TEST(CryptoComClient, TransportException_FoldsIntoEnvelope) {
     EXPECT_FALSE(resp.ok);
     ASSERT_FALSE(resp.errors.empty());
     EXPECT_NE(resp.errors[0].find("connection refused"), std::string::npos);
+}
+
+// ── The HTTP status and Retry-After ───────────────────────────────────────────
+//
+// The venue documents no Retry-After header, so one that arrives is read as seconds (RFC 9110).
+
+TEST(CryptoComClient, A429GivesItsStatusAndTheDelayInSeconds) {
+    auto client = make_cryptocom_test_client([](const HttpRequest&) {
+        return HttpResponse{429, R"({"id":1,"method":"public/get-instruments","code":42901,"message":"RATE_LIMIT_REACHED"})", {{"retry-after", "2"}}};
+    });
+
+    const auto resp = client.execute(CryptoComInstrumentsRequest{});
+
+    EXPECT_FALSE(resp.ok);
+    EXPECT_EQ(resp.http_status, 429);
+    EXPECT_EQ(resp.retry_after, std::optional<std::chrono::milliseconds>{std::chrono::milliseconds{2000}});
+    EXPECT_EQ(resp.first_error(), "code 42901: RATE_LIMIT_REACHED");
+}
+
+TEST(CryptoComClient, A429WithoutTheHeaderGivesNoDelay) {
+    auto client = make_cryptocom_test_client([](const HttpRequest&) { return HttpResponse{429, R"({"id":1,"method":"public/get-instruments","code":42901,"message":"RATE_LIMIT_REACHED"})"}; });
+
+    const auto resp = client.execute(CryptoComInstrumentsRequest{});
+
+    EXPECT_EQ(resp.http_status, 429);
+    EXPECT_EQ(resp.retry_after, std::nullopt);
+}
+
+TEST(CryptoComClient, ASuccessGivesItsStatusAndNoDelay) {
+    auto client = make_cryptocom_test_client([](const HttpRequest&) { return HttpResponse{200, std::string(fx::INSTRUMENTS)}; });
+
+    const auto resp = client.execute(CryptoComInstrumentsRequest{});
+
+    EXPECT_TRUE(resp.ok);
+    EXPECT_EQ(resp.http_status, 200);
+    EXPECT_EQ(resp.retry_after, std::nullopt);
+}
+
+TEST(CryptoComClient, ARetryAfterThatIsNotANumberGivesNoDelay) {
+    for (const std::string_view value : {"abc", "-1", "1.5", "Sun, 27 Dec 2026 12:00:00 GMT", "123456789012345678901234567890"}) {
+        auto client = make_cryptocom_test_client([value](const HttpRequest&) {
+            return HttpResponse{429, R"({"id":1,"method":"public/get-instruments","code":42901,"message":"RATE_LIMIT_REACHED"})", {{"retry-after", std::string(value)}}};
+        });
+        EXPECT_EQ(client.execute(CryptoComInstrumentsRequest{}).retry_after, std::nullopt) << "'" << value << "'";
+    }
+}
+
+// A proxy's page is not JSON: the request failure it was, with the status and the delay that the transport delivered.
+TEST(CryptoComClient, AProxysPageGivesItsStatusAndItsDelay) {
+    auto client = make_cryptocom_test_client([](const HttpRequest&) {
+        return HttpResponse{502, "<html>Bad Gateway</html>", {{"retry-after", "3"}}};
+    });
+
+    const auto resp = client.execute(CryptoComInstrumentsRequest{});
+
+    EXPECT_FALSE(resp.ok);
+    EXPECT_FALSE(resp.result.has_value());
+    EXPECT_EQ(resp.http_status, 502);
+    EXPECT_EQ(resp.retry_after, std::optional<std::chrono::milliseconds>{std::chrono::milliseconds{3000}});
+    ASSERT_EQ(resp.errors.size(), 1u);
+    EXPECT_EQ(resp.errors[0].rfind("request failed: ", 0), 0u) << resp.errors[0];
+}
+
+TEST(CryptoComClient, ATransportThatThrowsGivesNoStatus) {
+    auto client = make_cryptocom_test_client([](const HttpRequest&) -> HttpResponse { throw std::runtime_error("connection refused"); });
+
+    const auto resp = client.execute(CryptoComInstrumentsRequest{});
+
+    EXPECT_EQ(resp.http_status, 0);
+    EXPECT_EQ(resp.retry_after, std::nullopt);
+}
+
+// The parser that is given a status and a parsed body sets the status, and has no headers to read.
+TEST(CryptoComClient, TheStatusAndBodyParserSetsTheStatus) {
+    const auto resp = parse_cryptocom_response<CryptoComInstrumentsResult>(429, json::parse(R"({"id":1,"method":"public/get-instruments","code":42901,"message":"RATE_LIMIT_REACHED"})"));
+    EXPECT_EQ(resp.http_status, 429);
+    EXPECT_EQ(resp.retry_after, std::nullopt);
 }
 
 TEST(CryptoComClient, AssignsUniqueCorrelationIds) {

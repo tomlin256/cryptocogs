@@ -9,6 +9,8 @@
 
 #include "exchange/coinbase/types.hpp"
 
+#include <chrono>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -84,6 +86,10 @@ OrderStatus coinbase_order_status_from_string(const std::string& s) {
     if (s == "canceled")  return OrderStatus::Canceled;
     if (s == "cancelled") return OrderStatus::Canceled;
     return OrderStatus::Unknown;
+}
+
+std::optional<std::chrono::milliseconds> coinbase_retry_after(const exchange::rest::HttpResponse& response) {
+    return exchange::rest::retry_after(response, std::chrono::seconds{1});
 }
 
 } // namespace exchange::coinbase

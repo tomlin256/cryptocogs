@@ -39,8 +39,11 @@
 #include "exchange/common/rest.hpp"
 #include "exchange/common/types.hpp"
 
+#include <chrono>
 #include <cstdint>
+#include <exception>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 
 namespace exchange::cryptocom {
@@ -87,6 +90,7 @@ OrderStatus cryptocom_order_status_from_string(const std::string& s);
 template<typename T>
 exchange::rest::RestResponse<T> parse_cryptocom_response(int http_status, const json& j) {
     exchange::rest::RestResponse<T> resp;
+    resp.http_status = http_status;
 
     // Crypto.com's code is always a numeric integer (0 = success). Anything
     // else leaves code at -1, which is treated as an error below.
@@ -112,6 +116,29 @@ exchange::rest::RestResponse<T> parse_cryptocom_response(int http_status, const 
             err = "HTTP " + std::to_string(http_status);
         resp.errors.push_back(err);
     }
+    return resp;
+}
+
+// The delay that a response's Retry-After header asks for. Crypto.com documents no such header, so one that arrives (from the
+// venue, or from a proxy in front of it) is read as RFC 9110 has it: a whole number of seconds. Empty when the response has
+// no such header, or one that is not a number.
+std::optional<std::chrono::milliseconds> cryptocom_retry_after(const exchange::rest::HttpResponse& response);
+
+// The whole of one HTTP response as a RestResponse<T>, which is what the REST client answers with: the response above for
+// the status and the parsed body, which sets http_status, with retry_after from the headers. It does not throw for a body
+// that cannot be parsed (a proxy's page): that is a response that is not ok, whose one error is "request failed: " and
+// what the parse threw, with http_status and retry_after still set.
+template<typename T>
+exchange::rest::RestResponse<T> parse_cryptocom_response(const exchange::rest::HttpResponse& response) {
+    exchange::rest::RestResponse<T> resp;
+    try {
+        resp = parse_cryptocom_response<T>(response.status, json::parse(response.body));
+    } catch (const std::exception& e) {
+        resp             = {};
+        resp.http_status = response.status;
+        resp.errors.push_back(std::string("request failed: ") + e.what());
+    }
+    resp.retry_after = cryptocom_retry_after(response);
     return resp;
 }
 

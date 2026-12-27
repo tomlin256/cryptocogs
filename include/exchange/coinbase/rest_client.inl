@@ -27,7 +27,7 @@ CoinbaseRestClient::execute(const Req& req) {
         if (http.headers.find("User-Agent") == http.headers.end())
             http.headers["User-Agent"] = "cryptocogs";
         const HttpResponse r = perform_(http);
-        return parse_coinbase_response<Resp>(r.status, json::parse(r.body));
+        return parse_coinbase_response<Resp>(r);
     } catch (const std::exception& e) {
         // Transport / malformed-body failures fold into the envelope so
         // `resp.ok` is the single failure check (mirrors the Binance client).
@@ -48,7 +48,7 @@ CoinbaseRestClient::execute(const Req& req, const CoinbaseCredentials& creds) {
             http.headers["User-Agent"] = "cryptocogs";
         CoinbaseAuth(creds).sign(http);
         const HttpResponse r = perform_(http);
-        return parse_coinbase_response<Resp>(r.status, json::parse(r.body));
+        return parse_coinbase_response<Resp>(r);
     } catch (const std::exception& e) {
         exchange::rest::RestResponse<Resp> err;
         err.errors.push_back(std::string("request failed: ") + e.what());

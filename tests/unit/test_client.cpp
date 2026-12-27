@@ -16,8 +16,12 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include <unistd.h>  // getpid
 
@@ -195,6 +199,94 @@ TEST(CredentialsFromFile, ThrowsWhenHomeUnset) {
     unsetenv("HOME");
     EXPECT_THROW(KrakenCredentials::from_file("default"), std::runtime_error);
     if (saved) setenv("HOME", saved, 1);
+}
+
+// ── The HTTP status and Retry-After ──────────────────────────────────────────
+//
+// Kraken documents no Retry-After header, so one that arrives is read as seconds (RFC 9110). The test client's performer
+// gives a body alone, which the client takes as a 200, so the other statuses are tested on the parser the client calls.
+
+namespace {
+
+constexpr std::string_view kServerTime =
+    R"({"error":[],"result":{"unixtime":1700000000,"rfc1123":"Mon, 14 Nov 2023 00:00:00 +0000"}})";
+
+} // namespace
+
+TEST(KrakenRestClient, ASuccessGivesItsStatusAndNoDelay) {
+    auto client = make_test_client([](const HttpRequest&) { return std::string(kServerTime); });
+
+    const auto resp = client.execute(GetServerTimeRequest{});
+
+    EXPECT_TRUE(resp.ok);
+    EXPECT_EQ(resp.http_status, 200);
+    EXPECT_EQ(resp.retry_after, std::nullopt);
+}
+
+TEST(KrakenRestClient, ATransportThatThrowsGivesNoStatus) {
+    auto client = make_test_client([](const HttpRequest&) -> std::string { throw std::runtime_error("network down"); });
+
+    const auto resp = client.execute(GetServerTimeRequest{});
+
+    EXPECT_FALSE(resp.ok);
+    EXPECT_EQ(resp.http_status, 0);
+    EXPECT_EQ(resp.retry_after, std::nullopt);
+}
+
+TEST(KrakenRestClient, ABodyThatIsNotJsonIsARequestFailureWithItsStatus) {
+    auto client = make_test_client([](const HttpRequest&) { return std::string("<html>"); });
+
+    const auto resp = client.execute(GetServerTimeRequest{});
+
+    EXPECT_FALSE(resp.ok);
+    EXPECT_EQ(resp.http_status, 200);
+    ASSERT_EQ(resp.errors.size(), 1u);
+    EXPECT_EQ(resp.errors[0].rfind("request failed: ", 0), 0u) << resp.errors[0];
+}
+
+// The status is the response's, though the envelope's errors decide ok whatever it is.
+TEST(KrakenRestResponse, A429GivesItsStatusAndTheDelayInSeconds) {
+    const auto resp = exchange::kraken::parse_rest_response<ServerTime>(exchange::rest::HttpResponse{
+        429, R"({"error":["EAPI:Rate limit exceeded"]})", {{"retry-after", "2"}}});
+    EXPECT_FALSE(resp.ok);
+    EXPECT_EQ(resp.http_status, 429);
+    EXPECT_EQ(resp.retry_after, std::optional<std::chrono::milliseconds>{std::chrono::milliseconds{2000}});
+    EXPECT_EQ(resp.errors, std::vector<std::string>{"EAPI:Rate limit exceeded"});
+}
+
+TEST(KrakenRestResponse, A429WithoutTheHeaderGivesNoDelay) {
+    const auto resp = exchange::kraken::parse_rest_response<ServerTime>(
+        exchange::rest::HttpResponse{429, R"({"error":["EAPI:Rate limit exceeded"]})"});
+    EXPECT_EQ(resp.http_status, 429);
+    EXPECT_EQ(resp.retry_after, std::nullopt);
+}
+
+TEST(KrakenRestResponse, ARetryAfterThatIsNotANumberGivesNoDelay) {
+    for (const std::string_view value : {"abc", "-1", "1.5", "Sun, 27 Dec 2026 12:00:00 GMT", "123456789012345678901234567890"}) {
+        const auto resp = exchange::kraken::parse_rest_response<ServerTime>(
+            exchange::rest::HttpResponse{429, R"({"error":["EAPI:Rate limit exceeded"]})", {{"retry-after", std::string(value)}}});
+        EXPECT_EQ(resp.retry_after, std::nullopt) << "'" << value << "'";
+    }
+}
+
+// A proxy's page is not JSON: a request failure, with the status and the delay that the transport delivered.
+TEST(KrakenRestResponse, AProxysPageGivesItsStatusAndItsDelay) {
+    const auto resp = exchange::kraken::parse_rest_response<ServerTime>(
+        exchange::rest::HttpResponse{502, "<html>Bad Gateway</html>", {{"retry-after", "3"}}});
+    EXPECT_FALSE(resp.ok);
+    EXPECT_FALSE(resp.result.has_value());
+    EXPECT_EQ(resp.http_status, 502);
+    EXPECT_EQ(resp.retry_after, std::optional<std::chrono::milliseconds>{std::chrono::milliseconds{3000}});
+    ASSERT_EQ(resp.errors.size(), 1u);
+    EXPECT_EQ(resp.errors[0].rfind("request failed: ", 0), 0u) << resp.errors[0];
+}
+
+// The parser that is given the parsed body alone has no HTTP response: no status and no delay.
+TEST(KrakenRestResponse, TheBodyParserHasNoStatus) {
+    const auto resp = exchange::kraken::parse_rest_response<ServerTime>(nlohmann::json::parse(kServerTime));
+    EXPECT_TRUE(resp.ok);
+    EXPECT_EQ(resp.http_status, 0);
+    EXPECT_EQ(resp.retry_after, std::nullopt);
 }
 
 // ---------------------------------------------------------------------------

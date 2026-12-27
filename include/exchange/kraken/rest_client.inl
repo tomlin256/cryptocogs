@@ -23,7 +23,7 @@ KrakenRestClient::execute(const Req& req) {
     try {
         auto http = req.build();
         const HttpResponse r = perform_(http);
-        return exchange::kraken::parse_rest_response<Resp>(json::parse(r.body));
+        return exchange::kraken::parse_rest_response<Resp>(r);
     } catch (const std::exception& e) {
         // Transport / malformed-body failures fold into the envelope so
         // `resp.ok` is the single failure check (review M2).
@@ -41,7 +41,7 @@ KrakenRestClient::execute(const Req& req, const KrakenCredentials& creds) {
     try {
         auto http = req.build(creds);
         const HttpResponse r = perform_(http);
-        return exchange::kraken::parse_rest_response<Resp>(json::parse(r.body));
+        return exchange::kraken::parse_rest_response<Resp>(r);
     } catch (const std::exception& e) {
         exchange::kraken::RestResponse<Resp> err;
         err.errors.push_back(std::string("request failed: ") + e.what());

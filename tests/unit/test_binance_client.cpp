@@ -168,6 +168,16 @@ TEST(BinanceClient, ApiErrorEnvelope_SurfacesMsg) {
     EXPECT_FALSE(resp.result.has_value());
 }
 
+// The status of the response is a field of the typed response, a failure's included.
+TEST(BinanceClient, TheHttpStatusIsAField) {
+    auto refused = make_binance_test_client([](const HttpRequest&) -> HttpResponse { return {429, "{}"}; });
+    auto auth    = make_fixed_auth();
+    const auto resp = refused.execute(BinanceAccountRequest{}, auth);
+    EXPECT_FALSE(resp.ok);
+    EXPECT_EQ(resp.http_status, 429);
+    EXPECT_EQ(resp.retry_after, std::nullopt);
+}
+
 TEST(BinanceClient, Non2xxWithoutErrorBody_SurfacesHttpStatus) {
     auto client = make_binance_test_client(
         [](const HttpRequest&) -> HttpResponse {

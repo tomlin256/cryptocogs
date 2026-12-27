@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -437,6 +438,10 @@ Incident Incident::from_json(const json& j) {
     }
     i.source_url      = j.value("source_url", "");
     return i;
+}
+
+std::optional<std::chrono::milliseconds> kraken_retry_after(const exchange::rest::HttpResponse& response) {
+    return exchange::rest::retry_after(response, std::chrono::seconds{1});
 }
 
 } // namespace exchange::kraken

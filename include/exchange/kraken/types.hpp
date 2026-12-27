@@ -25,6 +25,7 @@
 //
 // Namespace: exchange::kraken
 
+#include "exchange/common/rest.hpp"
 #include "exchange/common/types.hpp"
 #include "exchange/common/tick_price.hpp"
 
@@ -364,9 +365,27 @@ struct RestResponse {
 };
 
 // Helper: parse the outer envelope and call T::from_json(result_node).
-// Defined in kraken/types.inl.
+// Defined in kraken/types.inl. It is given no HTTP response, so http_status
+// stays 0 and retry_after empty.
 template<typename T>
 RestResponse<T> parse_rest_response(const json& j);
+
+// The delay that a response's Retry-After header asks for. Kraken documents
+// no such header (it reports a rate limit as an error text in a 200), so one
+// that arrives, from the venue or from a proxy in front of it, is read as
+// RFC 9110 has it: a whole number of seconds. Empty when the response has no
+// such header, or one that is not a number.
+std::optional<std::chrono::milliseconds> kraken_retry_after(const exchange::rest::HttpResponse& response);
+
+// The whole of one HTTP response as a RestResponse<T>, which is what
+// KrakenRestClient answers with: the envelope of the body, whatever the
+// status, with http_status and retry_after from the response. It does not
+// throw for a body that cannot be parsed (a proxy's page): that is a response
+// that is not ok, whose one error is "request failed: " and what the parse
+// threw, with http_status and retry_after still set. Defined in
+// kraken/types.inl.
+template<typename T>
+RestResponse<T> parse_rest_response(const exchange::rest::HttpResponse& response);
 
 } // namespace exchange::kraken
 

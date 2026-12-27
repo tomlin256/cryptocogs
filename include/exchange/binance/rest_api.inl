@@ -23,6 +23,7 @@ template<typename T>
 exchange::rest::RestResponse<T>
 parse_binance_response(int http_status, const json& j) {
     exchange::rest::RestResponse<T> resp;
+    resp.http_status = http_status;
     if (http_status < 400 && !(j.is_object() && j.contains("code"))) {
         resp.ok     = true;
         resp.result = T::from_json(j);

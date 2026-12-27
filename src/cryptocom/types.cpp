@@ -9,6 +9,8 @@
 
 #include "exchange/cryptocom/types.hpp"
 
+#include <chrono>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -98,6 +100,10 @@ OrderStatus cryptocom_order_status_from_string(const std::string& s) {
     if (s == "CANCELLED")        return OrderStatus::Canceled;
     if (s == "EXPIRED")          return OrderStatus::Expired;
     return OrderStatus::Unknown;  // REJECTED and any unmapped status (read raw)
+}
+
+std::optional<std::chrono::milliseconds> cryptocom_retry_after(const exchange::rest::HttpResponse& response) {
+    return exchange::rest::retry_after(response, std::chrono::seconds{1});
 }
 
 } // namespace exchange::cryptocom

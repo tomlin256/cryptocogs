@@ -12,6 +12,9 @@
 
 #pragma once
 
+#include <exception>
+#include <string>
+
 namespace exchange::kraken {
 
 template<typename T>
@@ -34,6 +37,20 @@ RestResponse<T> parse_rest_response(const json& j) {
     r.ok = r.errors.empty();
     if (r.ok && j.contains("result"))
         r.result = T::from_json(j["result"]);
+    return r;
+}
+
+template<typename T>
+RestResponse<T> parse_rest_response(const exchange::rest::HttpResponse& response) {
+    RestResponse<T> r;
+    try {
+        r = parse_rest_response<T>(json::parse(response.body));
+    } catch (const std::exception& e) {
+        r = {};
+        r.errors.push_back(std::string("request failed: ") + e.what());
+    }
+    r.http_status = response.status;
+    r.retry_after = kraken_retry_after(response);
     return r;
 }
 
