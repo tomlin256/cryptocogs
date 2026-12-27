@@ -1,123 +1,64 @@
 # CLAUDE.md — cryptocogs
 
-Type-safe C++23 client library for the Kraken, Binance, Coinbase (Exchange API), Crypto.com (Exchange v1) and Revolut X Spot REST and WebSocket APIs; each request type is bound to its response type at compile time. MIT License. This repository is public and stands alone: code, comments, tests, docs, issues and commit messages describe the library only; never name or describe an application that uses it.
+Type-safe C++23 client library for the Kraken, Binance, Coinbase (Exchange API), Crypto.com (Exchange v1) and Revolut X Spot REST and WebSocket APIs; each request type is bound to its response type at compile time. Public, MIT.
 
-Every `.hpp`, `.inl` and `.cpp` begins with this banner (before `#pragma once` or the first `#include`), as every existing file does:
+The banner's first line, in every `.hpp`, `.inl` and `.cpp`: `// cryptocogs — A type-safe C++ library for the Kraken and Binance Spot REST and WebSocket APIs`.
 
-```cpp
-// =============================================================================
-// cryptocogs — A type-safe C++ library for the Kraken and Binance Spot REST and WebSocket APIs
-//
-// Copyright (c) 2026 Rob Tomlin
-//
-// Licensed under the MIT License. See LICENSE file in the project root for
-// full license information.
-// =============================================================================
-```
+## Map
 
-## Layout
+| Path | What is there | Its notes |
+|---|---|---|
+| `include/exchange/common/`, `src/exchange/common/` | the scaffold: `exchange_common` (curl-free) and `exchange_http` (libcurl) | `src/exchange/common/CLAUDE.md` |
+| `include/exchange/<venue>/`, `src/<venue>/` | `kraken`, `binance`, `coinbase`, `cryptocom`, `revolutx`: peer libraries behind `CRYPTOCOGS_BUILD_<VENUE>`, none links another | `src/<venue>/CLAUDE.md` |
+| `tests/` | unit tests, examples, benchmarks, `cmake -P` checks | `tests/CLAUDE.md` |
+| `.github/` | the workflows | `.github/CLAUDE.md` |
+| `cmake/shared/` | a copy of build-tools at a tag: never edit it | `docs/dev-recipes.md` |
+| `docs/` | `plans/<name>.md` (cited as `plan <name>`; in a commit subject `(plan <name>, step N)`), `dev-recipes.md` (procedures, how each gate works, the fix for each common finding), `agent-add-exchange.md` (a new venue; adapter type conventions in §2 and §4) | |
 
-Headers are in `include/exchange/<tier>/`, bodies in `src/`.
+A nested `CLAUDE.md` loads when a file below its directory is read. The ones under `src/` are also the notes of the matching headers (a file in `include/` would be installed): read `src/<venue>/CLAUDE.md` before editing a header of that venue, and the comment at the top of the header itself.
 
-- `common/` (`exchange::`, `::rest::`, `::ws::`) is the scaffold; an adapter never edits it. The generic WS client, reconnection, `TickPrice`, the canonical enums and `read_toml_credentials` are the curl-free `exchange_common`; the shared libcurl transport (`CurlHttpClient`, `HttpTimeouts`) is `exchange_http`.
-- `kraken/`, `binance/`, `coinbase/`, `cryptocom/`, `revolutx/` (`exchange::<venue>::`, `::rest::`, `::ws::`; a header's namespace is its directory) are peer libraries behind `CRYPTOCOGS_BUILD_<VENUE>`. Each links `exchange_common`, `exchange_http` and OpenSSL (PUBLIC: `auth.hpp` declares signing helpers); none links another. `exchange::kraken::*` is the only Kraken surface.
-- Headers are declarative (plan declarative-headers): non-template bodies in `src/`, template bodies in a sibling `.inl`. Exception: `ix_ws_connection.hpp` is header-only so that no library links ixwebsocket; a caller of `IxWsConnection` links it.
-- Read the comment at the top of an adapter header (`auth.hpp`, `rest_api.hpp`, `ws*.hpp`) before editing it: wire formats, signing and venue quirks are there. Binance captures: `docs/plans/appendix-binance-message-formats.md`.
-- A new venue follows `docs/agent-add-exchange.md`. Each library's notes are in a `CLAUDE.md` beside its sources (`src/exchange/common/`, `src/<venue>/`): read it before editing that library's headers too.
-- `cmake/shared/` is a copy of build-tools at a tag: never edit it; `docs/dev-recipes.md` says how to move the tag.
-- Plans are `docs/plans/<name>.md`, one per non-trivial change, linked both ways with its GitHub issue; the issue is the index and there is no index file. A plan has no number: cite it as `plan <name>`, and in a commit subject as `(plan <name>, step N)`; `test_plan_docs` holds the names and every path. Procedures read for one kind of task, and how each gate works, are in `docs/dev-recipes.md`.
+A header's namespace is its directory. Headers are declarative: non-template bodies in `src/`, template bodies in a sibling `.inl`.
 
 ## Build and test
 
-CMake 4.0+, a C++23 compiler, system OpenSSL, libcurl 7.80.0+ and zlib (`libssl-dev libcurl4-openssl-dev zlib1g-dev`). Everything else is fetched at configure time (pins in `CMakeLists.txt`, `tests/CMakeLists.txt`). The README repeats the floors and the pins, and `test_cmake_floor`, `test_curl_floor` and `test_readme_dependencies` hold the two to one: change them together. `CMakePresets.json` stays at `cmakeMinimumRequired` 3.21 on purpose (`docs/dev-recipes.md` "Build notes").
-
 ```bash
 cmake --preset debug-macos-arm64 && cmake --build --preset debug-macos-arm64 && ctest --preset debug-macos-arm64
-cmake --list-presets      # this host's trees; a test preset adds --output-on-failure, a 120 s timeout, "no tests" = error
-cmake -S . -B build/release-macos-arm64 -DCMAKE_BUILD_TYPE=Release -DCRYPTOCOGS_BUILD_TESTS=OFF   # hand-made tree, library only
+cmake --list-presets      # kinds: release, debug, asan, tsan
 ```
 
-Executables land in `<tree>/bin/`, libraries in `<tree>/src/`. Options (`CMakeLists.txt`):
+Executables land in `<tree>/bin/`, libraries in `<tree>/src/`. `.clangd` reads `build/debug-macos-arm64`. Options (`CMakeLists.txt`):
 
-- `CRYPTOCOGS_BUILD_{KRAKEN,BINANCE,COINBASE,CRYPTOCOM,REVOLUTX}` (ON) are independent and each drops its library, tests and examples; `exchange_common` and `exchange_http` are always built; all OFF warns "nothing will be built".
-- `CRYPTOCOGS_BUILD_TESTS` (ON): unit tests and examples; the test-only dependencies are fetched only then. `CRYPTOCOGS_BUILD_BENCHMARKS` (OFF): google-benchmark binaries, independent of TESTS.
-- `CRYPTOCOGS_WARNINGS_AS_ERRORS` (ON at top level), `CRYPTOCOGS_SANITIZE` (OFF), `CRYPTOCOGS_CLANG_TIDY` and `_ARGS` (empty): below.
-- `CRYPTOCOGS_INSTALL` (ON at top level, OFF as a subproject): install rules and the package config; `find_package(cryptocogs 5)` accepts any 5.y.z (`test_package_version`). The prefix is cryptocogs-only (`test_install_prefix`): a fetched dependency that installs as a subproject has its install rules kept out, by its option for them set OFF or, for one with none, by `EXCLUDE_FROM_ALL` in its `FetchContent_Declare`. nlohmann_json's headers are the one thing vendored, by our own install block.
-- A caller of any REST client calls `curl_global_init(CURL_GLOBAL_ALL)` before the first client and `curl_global_cleanup()` after the last.
+- `CRYPTOCOGS_BUILD_{KRAKEN,BINANCE,COINBASE,CRYPTOCOM,REVOLUTX}` (ON): each drops its library, tests and examples.
+- `CRYPTOCOGS_BUILD_TESTS` (ON): unit tests and examples. `CRYPTOCOGS_BUILD_BENCHMARKS` (OFF).
+- `CRYPTOCOGS_WARNINGS_AS_ERRORS` (ON at top level), `CRYPTOCOGS_SANITIZE` (OFF: `asan`, `tsan`), `CRYPTOCOGS_CLANG_TIDY` (empty).
+- `CRYPTOCOGS_INSTALL` (ON at top level): the prefix is cryptocogs-only (`test_install_prefix`), so a new fetched dependency has its install rules kept out.
 
-### Build trees
-
-One tree per kind and platform, `build/<kind>-<os>-<arch>`: `<kind>` is one lower-case word, `<os>` is `macos` or `linux`, `<arch>` is `arm64` or `x86_64` (`aarch64` is spelled `arm64`, `amd64` is `x86_64`). Kinds: `release`, `debug`, `asan`, `tsan` (RelWithDebInfo plus `CRYPTOCOGS_SANITIZE`), each on `macos-arm64`, `linux-arm64` and `linux-x86_64`, with a build and a test preset of the same name. A kind preset sets `CMAKE_BUILD_TYPE` (and the mode) and nothing else, because CI adds its own flags (`test_presets`). `.clangd` reads `build/debug-macos-arm64`. The Linux half is built in the `ubuntu-dev` container.
-
-A guard (the copy's `build_tools_platform.cmake`, whose header has the rules; `test_tree_name`) refuses a tree named for another platform than the host's, an `asan-…` / `tsan-…` tree not configured for that mode, and any tree first configured on another platform. A free-form name (`build`, `scratch`) is not examined.
-
-### Sanitizers
-
-`-DCRYPTOCOGS_SANITIZE=asan` (AddressSanitizer + UBSan) or `tsan` instruments the whole tree, fetched dependencies included. One mode per tree: use the presets.
+The README repeats the floors (CMake, libcurl) and the dependency pins, and tests hold the two to one: change them together.
 
 ```bash
-cmake --preset asan-macos-arm64 && cmake --build --preset asan-macos-arm64 -j
 ASAN_OPTIONS=detect_stack_use_after_return=1:strict_string_checks=1 UBSAN_OPTIONS=print_stacktrace=1 ctest --preset asan-macos-arm64
-TSAN_OPTIONS=second_deadlock_stack=1 ctest --preset tsan-macos-arm64     # after configuring and building tsan-macos-arm64 the same way
+TSAN_OPTIONS=second_deadlock_stack=1 ctest --preset tsan-macos-arm64
+# in the container add detect_leaks=1 to ASAN_OPTIONS, halt_on_error=1 to TSAN_OPTIONS
+
+cmake --preset debug-macos-arm64 -DCRYPTOCOGS_CLANG_TIDY=clang-tidy    # registers the clang_tidy_ tests; builds nothing
+ctest --preset debug-macos-arm64 -R '^clang_tidy_' -j8                 # '^clang_tidy_src_binance_' = one adapter; -j6 in the container
+cmake --preset debug-macos-arm64 -DCRYPTOCOGS_CLANG_TIDY=              # off again
 ```
 
-In the container (`asan-linux-arm64`, `tsan-linux-arm64`) use CI's options: `ASAN_OPTIONS` plus `detect_leaks=1` (macOS has no LeakSanitizer), `TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1`.
+Fix a warning or a finding, never silence it. The `NOLINT`s that exist are the closed list (`grep -rn NOLINT include src tests`) and there is no TSan suppression file: a new one of either needs Rob's OK. A new directory of ours is named in the root's "Options for targets" block.
 
-- UBSan aborts (`-fno-sanitize-recover=undefined`): the first report fails the test. There is no TSan suppression file; adding one needs Rob's OK. Hand-made `-fsanitize=…` trees are unguarded.
-- A red `sanitizer_canary_*` or `test_sanitizer_coverage`, and proving a leak fix: `docs/dev-recipes.md` "Sanitizer trees" and "Proving a leak fix on Linux".
+A push that changes only `docs/**` or this file starts no CI run: run ctest before pushing it.
 
-### clang-tidy (opt-in)
+## Rules that no gate reports
 
-`-DCRYPTOCOGS_CLANG_TIDY=<tool>` registers clang-tidy as ctest tests over the project's own sources; empty (the default) registers nothing. Nothing is built: clang-tidy reads the tree's `compile_commands.json`. The variable stays in the tree's cache.
-
-```bash
-cmake --preset debug-macos-arm64 -DCRYPTOCOGS_CLANG_TIDY=clang-tidy
-ctest --preset debug-macos-arm64 -R '^clang_tidy_' -j8        # '^clang_tidy_src_binance_' = one adapter; -j6 in the container (a unit peaks near 0.5 GB)
-cmake --preset debug-macos-arm64 -DCRYPTOCOGS_CLANG_TIDY=     # off again
-```
-
-- Fix a finding. `NOLINT(<check>)` is for a tool that is wrong or cannot see an invariant: by check name, with a comment that says which. The ones that exist are the closed list (`grep -rn NOLINT include src tests`); a new one needs Rob's OK.
-- `.clang-tidy` is the only list of checks (clangd reads it too, so `.clangd` carries none) and has no `WarningsAsErrors`. Every header the checkout owns must match its `HeaderFilterRegex`.
-- One LLVM major, 23 (`CRYPTOCOGS_CLANG_TIDY_MAJOR` in the root `CMakeLists.txt`; `clang_tidy_version` fails on any other).
-- The tests of the gate, where each host gets LLVM 23, moving the major, and what clangd shows that is not a finding: `docs/dev-recipes.md` "The clang-tidy gate".
-
-### Compiler warnings
-
-Our own targets compile with `-Wall -Wextra -Wpedantic -Werror=deprecated-declarations` and, by default, `-Werror` (the copy's `build_tools_warnings.cmake`).
-
-- Fix a warning, never silence it. The one exception is a confirmed compiler false positive: silence it at that one site, for that one compiler, with a comment naming the bug. A warning from a dependency's header in our unit is cured by marking the dependency `SYSTEM` in its `FetchContent_Declare`. Turning a warning off for the whole build needs Rob's OK.
-- Options go to targets, never to a directory: the root's "Options for targets" block gives the flags `IN src tests tests/benchmarks` (`build_tools_add_target_options`), so a new directory of ours is named there and no target is made below it. Only the root includes FetchContent.
-- The compilers disagree (Apple clang, GCC 13, CI's GCC 15.2): build the whole tree on Apple clang and on GCC before pushing code, in every configuration the workflows build (`release-`, `asan-`, `tsan-linux-…`).
-- The way out when a new compiler's warning cannot wait, the tests that hold the flags, the known differences and the container recipe: `docs/dev-recipes.md` "Compiler warnings" and the two sections on the compilers.
-
-### CI
-
-The workflows and their rules are in `.github/CLAUDE.md`, which loads when a file under `.github/` is read. A push that changes only `docs/**` or this file starts no run (`paths-ignore`), so it skips `test_claude_md_budget` and `test_plan_docs`: run ctest before pushing it.
-
-## Tests
-
-`ctest --preset <tree>`, `-R <regex>` for a subset. No network, no credentials, no `sleep_for`, polling or wall-clock waits. The rules for a test, an example, a benchmark and a check script are in `tests/CLAUDE.md`, which loads when a file under `tests/` is read: read it before writing one.
-
-## Coding conventions
-
-- C++23 only. Every public header refuses to compile below it: a new public header includes `exchange/common/cxx_standard.hpp`, directly or through another `exchange/` header (`test_standard_guard`); a library added to `src/` carries `target_compile_features(<name> PUBLIC cxx_std_23)` (`test_standard_requirement`).
-- Conventions for adapter types (optional fields, JSON, enum converters, each venue's own `OrderType` wire string): `docs/agent-add-exchange.md` §2 and §4.
-- REST monetary and size fields arrive as JSON strings: `std::stod(j.value("field", "0"))`, not `.get<double>()`. A price or size sent to a venue as text is an exact decimal from `TickPrice` (`tick_price.hpp`: no floating-point formatting).
-- Public enums are `enum class E : std::uint8_t` (`performance-enum-size`), with `<cstdint>` and a `static_assert` on the underlying type in the nearest test. An enum member of a request struct has a `{}` initialiser, so a bare request is defined and serialises to a definite frame (`test_kraken_ws_api_defaults`).
-- Text that code reads is a `std::string_view` (a `const std::string_view` parameter in the definition), never a `const char*`, except on a line that names the C function with that type (`getenv`, `curl_slist_append`); where a `std::string` is wanted, the call converts: `std::string(view)` (`test_read_only_text`).
-- Discard a result with `std::ignore = f();` (`<tuple>`), not `static_cast<void>(f())`: `bugprone-unused-return-value` has `AllowCastToVoid` off.
-- No allocating object at namespace scope (`bugprone-throwing-static-initialization`): use a `constexpr` / `std::string_view` or a function-local static.
+- A caller of any REST client calls `curl_global_init(CURL_GLOBAL_ALL)` before the first client and `curl_global_cleanup()` after the last.
+- REST monetary and size fields arrive as JSON strings: `std::stod(j.value("field", "0"))`, not `.get<double>()`. A price or size sent to a venue as text is an exact decimal from `TickPrice`.
+- A public enum has a `static_assert` on its underlying type in the nearest test, and an enum member of a request struct has a `{}` initialiser.
 
 ## Releasing
 
-A release is a version-bump commit, an annotated tag `vX.Y.Z` and a GitHub Release; a tag alone is not a release. A layout change to a public type is a major. The steps, and what to check before the notes are written: `docs/dev-recipes.md` "Releasing" and "Before the release notes".
+A release is a version-bump commit, an annotated tag `vX.Y.Z` and a GitHub Release; a tag alone is not a release. A layout change to a public type is a major. The steps: `docs/dev-recipes.md` "Releasing" and "Before the release notes".
 
 ## Keeping this file short
 
-Rules, commands and traps only, in the place that loads when they are needed:
-
-- here: what binds every session, and every rule that needs Rob's OK;
-- `tests/CLAUDE.md`, `.github/CLAUDE.md`: what binds work in that directory (loaded when a file below it is read); a rule that also binds `include/` or `src/` stays here;
-- `docs/dev-recipes.md`: procedures, and how a gate works (read on demand, so never the only home of a rule).
-
-Test counts, timings, run ids, finding counts and plan outcomes rot: they belong in `docs/plans/<name>.md` and the issue. What a header, a CMake comment or a check script already says is a pointer, not a copy. A plan's docs step updates the comment at the declaration it changes, and one of these files only for a new rule, command or trap. `test_claude_md_budget` fails above 15750 bytes for this file and 38000 characters for any CLAUDE.md.
+This file is the map, the commands and the rules that bind every session and that no gate reports. What binds one directory goes in its nested `CLAUDE.md`; how a gate works and how to fix what it reports go in `docs/dev-recipes.md`; counts, timings and outcomes go in the plan and the issue. `test_claude_md_budget` fails above 6000 bytes for this file and 38000 characters for any CLAUDE.md.
