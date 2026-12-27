@@ -16,6 +16,8 @@
 //                   Coinbase and Crypto.com clients; Kraken's is
 //                   exchange::kraken::RestResponse<T>, with the same members.
 // HttpRequest     — prepared HTTP request passed to the transport layer.
+// HttpResponse    — what the transport gives back: the status, the body and
+//                   the response headers.
 // IRestAuth       — authentication strategy interface; implementations
 //                   inject credentials/signatures into HttpRequest.
 //
@@ -32,6 +34,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace exchange::rest {
@@ -45,6 +48,33 @@ struct HttpRequest {
     std::string query;   // URL-encoded query string, without the '?' (GET and DELETE requests)
     std::string body;    // URL-encoded or JSON body (POST and PUT requests; a DELETE may carry one)
     std::map<std::string, std::string> headers;
+};
+
+// ── Raw HTTP reply ───────────────────────────────────────────────────────────
+
+// The numeric status code, the response body and the response headers.
+// Adapters that key error handling off the status (e.g. Binance) read it and
+// the body; adapters that read errors from the JSON envelope (e.g. Kraken)
+// parse the body whatever the status. A performer that a test supplies may
+// leave the headers empty: HttpResponse{200, body}.
+struct HttpResponse {
+    // Ordered by name, and found by a std::string_view without a copy.
+    using Headers = std::map<std::string, std::string, std::less<>>;
+
+    int         status{0};
+    std::string body;
+    // The headers of the final response (not of a 1xx that came before it).
+    // A name is in lower case, whatever case the server sent it in; a value
+    // has no space around it; a header that the server sent more than once is
+    // one entry, its values joined with ", " in the order they came (RFC 9110
+    // §5.3; wrong for Set-Cookie, which no adapter reads). The initialiser
+    // keeps HttpResponse{status, body} free of -Wmissing-field-initializers.
+    Headers headers{};
+
+    // The value of the header named `lower_case_name`, or empty if the
+    // response had none. The view is into `headers`. Defined in exchange_http
+    // (cryptocogs::http), which every REST client links.
+    std::optional<std::string_view> header(std::string_view lower_case_name) const;
 };
 
 // ── Authentication strategy ──────────────────────────────────────────────────

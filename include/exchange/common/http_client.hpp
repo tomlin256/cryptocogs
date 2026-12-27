@@ -12,7 +12,7 @@
 // exchange/common/http_client.hpp
 // CurlHttpClient — a generic libcurl-backed HTTP transport shared by every REST
 // adapter. Owns one curl easy handle and maps an exchange::rest::HttpRequest to
-// an {status, body} HttpResponse (GET / POST / PUT / DELETE). Exchange-agnostic: it
+// an HttpResponse: status, body and response headers (GET / POST / PUT / DELETE). Exchange-agnostic: it
 // knows nothing about envelopes, auth, or endpoints — adapters layer their
 // typed execute()/parse on top.
 //
@@ -25,19 +25,13 @@
 #include <curl/curl.h>
 
 #include <chrono>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <string_view>
 
 namespace exchange::rest {
 
-// Raw HTTP reply: the numeric status code plus the response body. Adapters that
-// key error handling off the status (e.g. Binance) read both; adapters that read
-// errors from the JSON envelope (e.g. Kraken) ignore status.
-struct HttpResponse {
-    int         status{0};
-    std::string body;
-};
 
 // The two limits on one request (#56). libcurl's own defaults are no limit on a transfer and 300 s on a connection, so a server that
 // stops answering would block the calling thread forever, and in a trading loop that thread is the one that cancels orders. Both limits
@@ -54,7 +48,8 @@ public:
     explicit CurlHttpClient(std::string base_url, HttpTimeouts timeouts = {});
 
     // Executes one request against base_url + path (+ ?query), returning the
-    // status and body. Throws std::runtime_error on a libcurl failure: a
+    // status, the body and the headers of the response (HttpResponse, rest.hpp).
+    // Throws std::runtime_error on a libcurl failure: a
     // transport error, a timeout (HttpTimeouts), or libcurl unable to allocate
     // the request's header list (nothing is sent then, rather than a request
     // with headers missing).
@@ -91,8 +86,6 @@ public:
     // unique_ptr member — no double-cleanup possible.
 
 private:
-    static size_t write_cb(char* ptr, size_t size, size_t nmemb, void* userdata);
-
     using Handle = std::unique_ptr<CURL, void (*)(CURL*)>;
 
     std::string  base_url_;
@@ -117,6 +110,21 @@ void require_option(CURLcode result, std::string_view option);
 struct SendOnce {
     int writes{0};
 };
+
+// Adds one line of a response's head, as libcurl's header callback receives it (CR LF included), to `headers`. A status line
+// ("HTTP/1.1 200 OK", "HTTP/2 429") begins a response and empties `headers`, so that what is left when the transfer ends is the final
+// response's and nothing of a 1xx before it. A header line adds its value under its name in lower case, with the space around the
+// value removed, or appends it after ", " to a name that is already there. Any other line (the blank one that ends the head, one
+// with no colon) adds nothing. Not part of the supported surface.
+void take_header_line(HttpResponse::Headers& headers, std::string_view line);
+
+// What libcurl's write and header callbacks do with the bytes they are handed: put them in `sink`.
+using TakeBytesFn = void (*)(void* sink, std::string_view bytes);
+
+// Runs take(sink, bytes) for libcurl's write or header callback: returns the number of bytes when it returns, and 0 when it throws (a
+// failed allocation), which libcurl takes as a failed write and ends the transfer with CURLE_WRITE_ERROR. A C++ exception must not
+// pass through libcurl's C frames, and this allocates nothing itself. Not part of the supported surface.
+std::size_t guarded(TakeBytesFn take, void* sink, std::string_view bytes) noexcept;
 
 // The type of curl_easy_setopt. perform passes curl_easy_setopt itself to hold_to_one_write, and a test passes a function that stands for
 // a libcurl that refuses an option, since no libcurl that has an option refuses it.

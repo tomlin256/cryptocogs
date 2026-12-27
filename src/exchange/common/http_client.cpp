@@ -11,10 +11,13 @@
 
 #include "exchange/common/curl_header_list.hpp"
 
+#include <cctype>
 #include <chrono>
+#include <cstddef>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace exchange::rest {
 
@@ -50,16 +53,26 @@ int allow_one_send(void* clientp, char* /*conn_primary_ip*/, char* /*conn_local_
     return once->writes > 1 ? CURL_PREREQFUNC_ABORT : CURL_PREREQFUNC_OK;
 }
 
-} // namespace
-
-// ---------------------------------------------------------------------------
-// write_cb — curl write callback; appends received data to a std::string.
-// ---------------------------------------------------------------------------
-size_t CurlHttpClient::write_cb(char* ptr, size_t size, size_t nmemb, void* userdata) {
-    auto* buf = static_cast<std::string*>(userdata);
-    buf->append(ptr, size * nmemb);
-    return size * nmemb;
+// libcurl's write callback (CURLOPT_WRITEFUNCTION): appends what arrived of the body to the std::string that `userdata` points at.
+// It takes everything it is given, or reports a failed write (detail::guarded); it never ends the call another way.
+size_t write_cb(char* ptr, size_t size, size_t nmemb, void* userdata) {
+    return detail::guarded(
+        [](void* const sink, const std::string_view bytes) { static_cast<std::string*>(sink)->append(bytes); }, userdata,
+        std::string_view(ptr, size * nmemb));
 }
+
+// libcurl's header callback (CURLOPT_HEADERFUNCTION): one call for each line of the response's head, which goes to the
+// HttpResponse::Headers that `userdata` points at (detail::take_header_line). Like write_cb, it takes everything or reports a failed
+// write.
+size_t header_cb(char* ptr, size_t size, size_t nmemb, void* userdata) {
+    return detail::guarded(
+        [](void* const sink, const std::string_view line) {
+            detail::take_header_line(*static_cast<HttpResponse::Headers*>(sink), line);
+        },
+        userdata, std::string_view(ptr, size * nmemb));
+}
+
+} // namespace
 
 CurlHttpClient::CurlHttpClient(std::string base_url, const HttpTimeouts timeouts)
     : base_url_(std::move(base_url))
@@ -92,6 +105,37 @@ void require_option(const CURLcode result, const std::string_view option) {
     text.append(curl_version_info(CURLVERSION_NOW)->version).append(", and this library was built with ").append(LIBCURL_VERSION);
     text.append(". Without that option a POST, a PUT or a DELETE cannot be held to one write, so the request was not sent.");
     throw std::runtime_error(text);
+}
+
+void take_header_line(HttpResponse::Headers& headers, const std::string_view line) {
+    constexpr std::string_view blank = " \t\r\n";
+    if (line.starts_with("HTTP/")) {
+        headers.clear();
+        return;
+    }
+    const std::size_t colon = line.find(':');
+    if (colon == std::string_view::npos || colon == 0)
+        return;
+    std::string name(line.substr(0, colon));
+    for (char& ch : name)
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    std::string_view  value = line.substr(colon + 1);
+    const std::size_t first = value.find_first_not_of(blank);
+    value = first == std::string_view::npos ? std::string_view{} : value.substr(first, value.find_last_not_of(blank) - first + 1);
+
+    const auto [entry, added] = headers.try_emplace(std::move(name), value);
+    if (!added)
+        entry->second.append(", ").append(value);
+}
+
+std::size_t guarded(const TakeBytesFn take, void* const sink, const std::string_view bytes) noexcept {
+    try {
+        take(sink, bytes);
+        return bytes.size();
+    } catch (...) {
+        // Reported to libcurl as a short write: curl_easy_perform then returns CURLE_WRITE_ERROR, and perform throws for it.
+        return 0;
+    }
 }
 
 void hold_to_one_write(CURL* const curl, SendOnce& once, const SetoptFn setopt) {
@@ -172,16 +216,21 @@ HttpResponse CurlHttpClient::perform(const HttpRequest& http) {
     if (http.method != M::GET)
         detail::hold_to_one_write(curl, once, &curl_easy_setopt);
 
-    // Response buffer.
-    std::string response;
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, &CurlHttpClient::write_cb);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, static_cast<void*>(&response));
+    // The response: its body and its headers. Both callbacks are set on every call, as the reset cleared them, and both sinks live
+    // until curl_easy_perform returns.
+    HttpResponse response;
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, &write_cb);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, static_cast<void*>(&response.body));
+    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, &header_cb);
+    curl_easy_setopt(curl, CURLOPT_HEADERDATA, static_cast<void*>(&response.headers));
 
     const CURLcode rc = curl_easy_perform(curl);
     if (rc == CURLE_ABORTED_BY_CALLBACK) {
         // allow_one_send stopped a second write: the first attempt was let through, and no reply came to it. It is the only callback of
-        // this call that can end it, since write_cb takes everything it is given. One added to perform that can end the call has to be
-        // told apart from it here, or its failure would be reported in these words.
+        // this call that ends it with this code: write_cb and header_cb take everything they are given, and when one cannot (a failed
+        // allocation) libcurl reports CURLE_WRITE_ERROR, which is thrown below with libcurl's words for it. One added to perform that
+        // can end the call with CURLE_ABORTED_BY_CALLBACK has to be told apart from allow_one_send here, or its failure would be
+        // reported in these words.
         std::string text("curl_easy_perform failed: no reply came to the first attempt, and the request was not sent a second time. ");
         text.append(OUTCOME_UNKNOWN);
         throw std::runtime_error(text);
@@ -202,7 +251,8 @@ HttpResponse CurlHttpClient::perform(const HttpRequest& http) {
     long http_code = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
 
-    return HttpResponse{static_cast<int>(http_code), std::move(response)};
+    response.status = static_cast<int>(http_code);
+    return response;
 }
 
 } // namespace exchange::rest

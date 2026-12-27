@@ -82,12 +82,14 @@ struct SeenRequest {
     ix::WebSocketHttpHeaders headers;
 };
 
-// An HTTP server on 127.0.0.1 that answers every request 200 "ok" and keeps the requests it saw, in order. ixwebsocket cannot report the
+// An HTTP server on 127.0.0.1 that answers every request 200 "ok" and keeps the requests it saw, in order; a request for "/limited" is
+// answered 429 "slow down" instead, with the headers the test gave the constructor. ixwebsocket cannot report the
 // port it bound when asked for port 0, so this scans upward from a port derived from the process id until one binds, the way
 // test_ix_ws_connection finds one: two test processes under ctest -j then settle on different ports without any randomness.
 class LoopbackHttpServer {
 public:
-    LoopbackHttpServer() {
+    explicit LoopbackHttpServer(ix::WebSocketHttpHeaders limited_headers = {}) : limited_headers_(std::move(limited_headers)) {
+        limited_headers_["Connection"] = "close";
         const int first_port = 49152 + static_cast<int>(::getpid() % 16000);
         for (int attempt = 0; attempt < 200 && !server_; ++attempt) {
             const int port      = first_port + attempt;
@@ -95,6 +97,9 @@ public:
             candidate->setOnConnectionCallback(
                 [this](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>&) {
                     remember(*request);
+                    if (request->uri == "/limited")
+                        return std::make_shared<ix::HttpResponse>(429, "Too Many Requests", ix::HttpErrorCode::Ok,
+                                                                  limited_headers_, "slow down");
                     // ix::HttpServer closes the connection after every reply and does not say so. Saying it keeps libcurl from trying a
                     // connection that is going away, whose outcome (a dead-connection check, or a retry) would depend on timing.
                     return std::make_shared<ix::HttpResponse>(200, "OK", ix::HttpErrorCode::Ok,
@@ -140,6 +145,7 @@ private:
 
     std::mutex                      mutex_;
     std::vector<SeenRequest>        seen_;
+    ix::WebSocketHttpHeaders        limited_headers_;  // written by the constructor alone, before the server starts
     std::unique_ptr<ix::HttpServer> server_{};
     int                             port_{0};
 };
@@ -845,4 +851,110 @@ TEST_F(CurlHttpClientPerform, AGetOnAUsedConnectionThatClosesIsSentAgain) {
     EXPECT_EQ(times_read(reads, "/order/1"), 2U);
     EXPECT_EQ(reads[1].served_before, 1);
     EXPECT_EQ(reads[2].served_before, 0);
+}
+
+// ── The response's headers ───────────────────────────────────────────────────
+//
+// perform gives back the headers of the response, a name in lower case whatever the server sent. What a line of the head becomes is
+// tested on take_header_line, which the header callback hands every line: a server of ixwebsocket's cannot repeat a header or send a
+// 1xx before its answer.
+
+TEST_F(CurlHttpClientPerform, GivesTheHeadersOfTheResponse) {
+    LoopbackHttpServer server({{"Retry-After", "250"}, {"X-Mixed-Case", "kept As Sent"}});
+    ASSERT_TRUE(server.running());
+    CurlHttpClient client(server.base_url());
+
+    const HttpResponse response = client.perform(make_request(HttpRequest::Method::GET, "/limited", "", {}));
+    EXPECT_EQ(response.status, 429);
+    EXPECT_EQ(response.body, "slow down");
+    EXPECT_EQ(response.header("retry-after"), std::optional<std::string_view>{"250"});
+    EXPECT_EQ(response.header("x-mixed-case"), std::optional<std::string_view>{"kept As Sent"});
+    EXPECT_EQ(response.header("connection"), std::optional<std::string_view>{"close"});
+    EXPECT_EQ(response.header("Retry-After"), std::nullopt) << "a name is looked up in lower case";
+}
+
+TEST_F(CurlHttpClientPerform, AResponseWithoutAHeaderGivesNoValueForIt) {
+    LoopbackHttpServer server;
+    ASSERT_TRUE(server.running());
+    CurlHttpClient client(server.base_url());
+
+    const HttpResponse response = client.perform(make_request(HttpRequest::Method::GET, "/one", "", {}));
+    EXPECT_EQ(response.status, 200);
+    EXPECT_EQ(response.header("retry-after"), std::nullopt);
+    EXPECT_FALSE(response.headers.empty());  // the server's own headers are there
+}
+
+// The handle is reused: the headers of one response are not in the next.
+TEST_F(CurlHttpClientPerform, TheHeadersOfOneCallAreNotInTheNext) {
+    LoopbackHttpServer server({{"Retry-After", "250"}});
+    ASSERT_TRUE(server.running());
+    CurlHttpClient client(server.base_url());
+
+    EXPECT_EQ(client.perform(make_request(HttpRequest::Method::GET, "/limited", "", {})).header("retry-after"),
+              std::optional<std::string_view>{"250"});
+    const HttpResponse second = client.perform(make_request(HttpRequest::Method::POST, "/order", "a=1", {}));
+    EXPECT_EQ(second.status, 200);
+    EXPECT_EQ(second.header("retry-after"), std::nullopt);
+}
+
+TEST(HttpResponseHeaders, AResponseMadeFromAStatusAndABodyHasNoHeaders) {
+    const HttpResponse response{200, "x"};
+    EXPECT_EQ(response.status, 200);
+    EXPECT_EQ(response.body, "x");
+    EXPECT_TRUE(response.headers.empty());
+    EXPECT_EQ(response.header("retry-after"), std::nullopt);
+}
+
+namespace {
+
+// What take_header_line makes of these lines of a head, in order.
+HttpResponse::Headers headers_of(const std::vector<std::string_view>& lines) {
+    HttpResponse::Headers headers;
+    for (const std::string_view line : lines)
+        exchange::rest::detail::take_header_line(headers, line);
+    return headers;
+}
+
+} // namespace
+
+TEST(TakeHeaderLine, ANameIsLowerCasedAndAValueLosesTheSpaceAroundIt) {
+    const auto headers = headers_of({"HTTP/1.1 429 Too Many Requests\r\n", "Retry-After:   1500  \r\n", "X-EMPTY:\r\n", "\r\n"});
+    EXPECT_EQ(headers, (HttpResponse::Headers{{"retry-after", "1500"}, {"x-empty", ""}}));
+}
+
+TEST(TakeHeaderLine, AValueKeepsItsCaseAndItsInnerSpaces) {
+    const auto headers = headers_of({"Date: Sun, 27 Dec 2026 12:00:00 GMT\r\n"});
+    EXPECT_EQ(headers, (HttpResponse::Headers{{"date", "Sun, 27 Dec 2026 12:00:00 GMT"}}));
+}
+
+TEST(TakeHeaderLine, ARepeatedHeaderIsJoinedInTheOrderItCame) {
+    const auto headers = headers_of({"Via: a\r\n", "via: b\r\n", "VIA: c\r\n"});
+    EXPECT_EQ(headers, (HttpResponse::Headers{{"via", "a, b, c"}}));
+}
+
+// A 1xx before the answer has a head of its own: what is left is the final response's.
+TEST(TakeHeaderLine, AStatusLineBeginsAResponseAndDropsTheOneBefore) {
+    const auto headers = headers_of({"HTTP/1.1 100 Continue\r\n", "X-Interim: yes\r\n", "\r\n", "HTTP/2 429\r\n",
+                                     "retry-after: 3\r\n", "\r\n"});
+    EXPECT_EQ(headers, (HttpResponse::Headers{{"retry-after", "3"}}));
+}
+
+TEST(TakeHeaderLine, ALineThatIsNotAHeaderAddsNothing) {
+    EXPECT_TRUE(headers_of({"\r\n", "no colon here\r\n", ": no name\r\n", ""}).empty());
+}
+
+TEST(GuardedCallback, ReturnsTheNumberOfBytesItTook) {
+    std::string sink;
+    const auto  take = [](void* const to, const std::string_view bytes) { static_cast<std::string*>(to)->append(bytes); };
+    EXPECT_EQ(exchange::rest::detail::guarded(take, &sink, "abc"), 3U);
+    EXPECT_EQ(exchange::rest::detail::guarded(take, &sink, ""), 0U);
+    EXPECT_EQ(sink, "abc");
+}
+
+// An exception must not pass through libcurl: the callback reports a failed write instead, which is 0 bytes taken.
+TEST(GuardedCallback, ReturnsZeroWhenTheTakerThrows) {
+    const auto fails     = [](void*, std::string_view) { throw std::bad_alloc(); };
+    const auto fails_odd = [](void*, std::string_view) { throw 7; };  // NOLINT(hicpp-exception-baseclass)
+    EXPECT_EQ(exchange::rest::detail::guarded(fails, nullptr, "abc"), 0U);
+    EXPECT_EQ(exchange::rest::detail::guarded(fails_odd, nullptr, "abc"), 0U);
 }
