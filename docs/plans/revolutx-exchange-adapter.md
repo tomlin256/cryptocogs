@@ -100,7 +100,8 @@ Private (signed):
 
 - **Replace an order** (`PUT /orders/{id}`). `exchange::rest::HttpRequest::Method` has `GET`, `POST` and `DELETE`, and
   an adapter does not edit the scaffold. Step 8 opens an issue for `PUT` in the shared transport (labels
-  `enhancement`, `transport`, `revolutx`); the request type follows it.
+  `enhancement`, `transport`, `revolutx`); the request type follows it. Both came with plan
+  [put-and-revolutx-replace-order](put-and-revolutx-replace-order.md).
 - `list_subscriptions` over the WebSocket: its answer carries nothing that ties it to a request, so it does not fit
   `execute()`, and the client's own handles already say what is subscribed.
 - Keeping a book: the adapter delivers snapshots, deltas and resyncs as typed events with their `seq`; applying them

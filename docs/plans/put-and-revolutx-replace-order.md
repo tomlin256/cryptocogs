@@ -1,6 +1,6 @@
 # PUT in the REST transport, and Revolut X's replace order
 
-**Status:** approved (2026-12-27), as written: the three questions of section 5 stand at what the plan proposed.
+**Status:** done (2026-12-27): steps 1 to 4. Not run against the venue (no key), and not tested over HTTP/2 (#69). See section 6.
 
 Closes [#124](https://github.com/tomlin256/cryptocogs/issues/124).
 
@@ -128,3 +128,32 @@ Approved as written, so:
 1. `RevolutXLegChange` is the three-way variant (keep / remove / new leg), default keep.
 2. `revolutx_rest_client_example` gets no `replace` subcommand.
 3. This plan does not release; the change goes out with the next release, as a minor version.
+
+## 6. Outcome (2026-12-27)
+
+Done as planned, with these differences:
+
+- **`CoinbaseAuth::sign` gives a PUT's body its `Content-Type`** (step 1), as it does a POST's. The plan gave Coinbase
+  the method's name only; without this a PUT with a JSON body would have gone out as form data. Test:
+  `CoinbaseAuth.PutRequest_SignsWithPutMethodAndSetsContentType`.
+- **A fourth `method_str` switch**, in `test_revolutx_client.cpp`, gained `PUT` (the plan counted three).
+- **A trigger's `limit_price` set to `""` is refused** too, with the other empty decimals.
+- **`docs/agent-add-exchange.md` is unchanged**: it does not list the methods.
+- `CLAUDE.md`'s transport line now says "a non-GET request", one byte shorter than before.
+
+Checks:
+
+- `debug-macos-arm64` (Apple clang): build and `ctest` green at every step; 1103 tests at the end, 22 more than at
+  the start.
+- `ubuntu-dev` (GCC 13.3): `release-linux-arm64` and `asan-linux-arm64` built and tested green (CI's `ASAN_OPTIONS`,
+  leaks on); `tsan-linux-arm64` built, its tests left to CI (they cannot run in the container).
+- The clang-tidy gate (`ctest -R '^clang_tidy_'`, 132 tests) is green on the Mac.
+- A `Method` with no case in `perform` does not compile: `http_client.cpp` with the `PUT` case taken out fails with
+  `enumeration value 'PUT' not handled in switch [-Werror,-Wswitch]` (a scratch copy, not kept).
+
+Left for later:
+
+- CI's runs of these commits (GCC 15.2, clang-tidy, the nightly sanitizers) were not waited for.
+- One replace of a far-from-market limit order against the venue, when there is a key: the request examples were read
+  from the OpenAPI document as a summary.
+- The HTTP/2 row for a PUT, with #69.

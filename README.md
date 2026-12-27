@@ -534,11 +534,12 @@ or a function says how it is used.
 
 The Revolut X adapter (`exchange::revolutx::*`, library `cryptocogs::revolutx`) covers the Revolut X crypto exchange:
 **REST** public market data (6 requests), private market data, own trades, balances and configuration (9), and orders
-(7: place, read, list active and historical, fills, cancel one and cancel all), and the **WebSocket** market data channels
-(`order_book` and `tickers`). Orders are placed over REST only, and the venue's WebSocket has no private channel.
-Replacing an order is not covered ([#124](https://github.com/tomlin256/cryptocogs/issues/124)). A request is signed
-with an Ed25519 key, not an HMAC secret: the credentials name the key's PEM file. There is one host and no test
-environment. A request names a pair `BTC-USD`, and a response names it `BTC/USD`. Two example programs:
+(8: place, replace, read, list active and historical, fills, cancel one and cancel all), and the **WebSocket** market
+data channels (`order_book` and `tickers`). Orders are placed over REST only, and the venue's WebSocket has no private
+channel. `RevolutXReplaceOrderRequest` replaces an order in one call; the venue gives a replaced limit order a new id,
+which is the one in the answer. A request is signed with an Ed25519 key, not an HMAC secret: the credentials name the
+key's PEM file. There is one host and no test environment. A request names a pair `BTC-USD`, and a response names it
+`BTC/USD`. Two example programs:
 
 ```bash
 # Every public REST endpoint (no credentials): order-book, tickers, candles, trades, currencies, pairs
@@ -862,7 +863,7 @@ clients catch it and put it in `resp.errors`.
 Every request reuses an open connection when there is one, whatever its method: `exchange::rest::CurlHttpClient` keeps its connections
 between calls, so a call pays for a TCP connect, and a TLS handshake for `https`, only when the client has none open.
 
-A POST or a DELETE is written at most once. When an attempt gets no reply (the server closed or reset a connection that an earlier
+A POST, a PUT or a DELETE is written at most once. When an attempt gets no reply (the server closed or reset a connection that an earlier
 request had used, or refused an HTTP/2 stream), libcurl cannot tell a request that the server never read from one that it read and
 acted on, and it writes the request again on another connection: for an order, that would be an order placed twice. The transport stops
 the second write, and the call comes back with `resp.ok == false` and this line in `resp.errors`:
@@ -872,14 +873,14 @@ request failed: curl_easy_perform failed: no reply came to the first attempt, an
 ```
 
 The request went out once and may have been acted on: check your open orders before you send an order again, or you may place it
-twice. A POST or a DELETE can fail after it went out in other ways (a new connection that closes without a reply, a reply that is cut
+twice. A POST, a PUT or a DELETE can fail after it went out in other ways (a new connection that closes without a reply, a reply that is cut
 short), and the same is true of those, though their text is libcurl's and does not say so yet
 ([#57](https://github.com/tomlin256/cryptocogs/issues/57)).
 
 A GET is safe to repeat, so libcurl's second attempt is left to run and the call returns its reply.
 
 The rule rests on an option that an older libcurl does not have. The build refuses one (see [Dependencies](#dependencies)), and if the
-libcurl in use at run time lacks the option, a POST or a DELETE fails before anything is sent, with a text that names both libcurls.
+libcurl in use at run time lacks the option, a POST, a PUT or a DELETE fails before anything is sent, with a text that names both libcurls.
 
 ### WebSocket — `KrakenWsClient` (recommended)
 
