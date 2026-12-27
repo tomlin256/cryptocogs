@@ -265,4 +265,164 @@ struct RevolutXPublicPairsRequest : TypedPublicRequest<RevolutXPairs> {
     HttpRequest build() const override;
 };
 
+// ═════════════════════════════════════════════════════════════════════════════
+// Private endpoints: account, configuration and market data (signed)
+// ═════════════════════════════════════════════════════════════════════════════
+
+// ── GET /api/1.0/balances ────────────────────────────────────────────────────
+
+struct RevolutXBalance {
+    std::string           currency;
+    double                available{0.0};
+    double                reserved{0.0};   // locked by open orders
+    double                total{0.0};      // available + reserved
+    std::optional<double> staked;          // sent only for a currency that has a staked amount
+    static RevolutXBalance from_json(const json& j);
+};
+
+struct RevolutXBalances {
+    std::vector<RevolutXBalance> balances;
+    // A bare array.
+    static RevolutXBalances from_json(const json& j);
+};
+
+struct RevolutXBalancesRequest : TypedPrivateRequest<RevolutXBalances> {
+    HttpRequest build() const override;
+};
+
+// ── GET /api/1.0/configuration/currencies and .../pairs ──────────────────────
+
+struct RevolutXCurrenciesRequest : TypedPrivateRequest<RevolutXCurrencies> {
+    HttpRequest build() const override;
+};
+
+struct RevolutXPairsRequest : TypedPrivateRequest<RevolutXPairs> {
+    HttpRequest build() const override;
+};
+
+// ── GET /api/1.0/configuration/fees/tiers ────────────────────────────────────
+//
+// One group per product the account can trade ("spot" always). A fee is a rate:
+// 0.0009 is nine basis points.
+
+struct RevolutXFeeTier {
+    int                   tier{0};          // from zero
+    double                volume_from{0.0}; // 30-day volume the band starts at (inclusive)
+    std::optional<double> volume_to;        // where it ends (exclusive); absent on the top tier
+    double                maker_fee{0.0};
+    double                taker_fee{0.0};
+    static RevolutXFeeTier from_json(const json& j);
+};
+
+struct RevolutXFeeTierGroup {
+    std::string                  type;          // "spot", "futures"
+    std::optional<int>           current_tier;  // empty (the venue's null) when no volume is on record
+    std::string                  currency;      // of the volume thresholds
+    std::vector<RevolutXFeeTier> tiers;         // ascending by volume_from
+    static RevolutXFeeTierGroup from_json(const json& j);
+};
+
+struct RevolutXFeeTiers {
+    std::vector<RevolutXFeeTierGroup> groups;
+    std::int64_t                      timestamp{0};
+    static RevolutXFeeTiers from_json(const json& j);
+};
+
+struct RevolutXFeeTiersRequest : TypedPrivateRequest<RevolutXFeeTiers> {
+    HttpRequest build() const override;
+};
+
+// ── GET /api/1.0/order-book/{symbol} ─────────────────────────────────────────
+//
+// The private book's level is the venue's regulatory record, with two-letter
+// keys; each member says which key it is read from. The venue writes the buy
+// side of a level as "BUYI" (and the sell side "SELL"); it is read into Side.
+
+struct RevolutXOrderBookLevel {
+    std::string  asset_id;            // aid: "ETH"
+    std::string  asset_name;          // anm: "Ethereum"
+    Side         side{};              // s:   "SELL" / "BUYI"
+    double       price{0.0};          // p
+    std::string  price_currency;      // pc:  "USD"
+    std::string  price_notation;      // pn:  "MONE"
+    double       quantity{0.0};       // q:   the sum of the orders at this price
+    std::string  quantity_currency;   // qc:  "ETH"
+    std::string  quantity_notation;   // qn:  "UNIT"
+    std::string  venue;               // ve:  "REVX"
+    std::int64_t orders{0};           // no:  how many orders (the venue sends it as a string)
+    std::string  trading_system;      // ts:  "CLOB"
+    std::int64_t published{0};        // pdt: ms
+    static RevolutXOrderBookLevel from_json(const json& j);
+};
+
+struct RevolutXOrderBook {
+    std::vector<RevolutXOrderBookLevel> asks;  // ascending: asks[0] is the best
+    std::vector<RevolutXOrderBookLevel> bids;  // descending: bids[0] is the best
+    std::int64_t                        timestamp{0};
+    static RevolutXOrderBook from_json(const json& j);
+};
+
+struct RevolutXOrderBookRequest : TypedPrivateRequest<RevolutXOrderBook> {
+    std::string        symbol;  // required: "BTC-USD"
+    std::optional<int> limit;   // levels a side, 1 to 192 (the venue refuses another value); its default is 20
+    HttpRequest build() const override;
+};
+
+// ── GET /api/1.0/tickers ─────────────────────────────────────────────────────
+
+struct RevolutXTickersRequest : TypedPrivateRequest<RevolutXTickers> {
+    std::vector<std::string> symbols;  // "BTC-USD", ...; empty asks for every pair
+    HttpRequest build() const override;
+};
+
+// ── GET /api/1.0/candles/{symbol} ────────────────────────────────────────────
+
+struct RevolutXCandlesRequest : TypedPrivateRequest<RevolutXCandles> {
+    std::string                 symbol;    // required
+    std::optional<int>          interval;  // minutes, as RevolutXPublicCandlesRequest
+    std::optional<std::int64_t> since;     // ms
+    std::optional<std::int64_t> until;     // ms; the venue's default is now
+    HttpRequest build() const override;
+};
+
+// ── GET /api/1.0/trades/all/{symbol} ─────────────────────────────────────────
+//
+// Every trade of a pair, not only the account's. The trade is the venue's
+// regulatory record, with two- and three-letter keys, as the private book's
+// level is. RevolutXTrades is also the answer of the account's own trades and of
+// an order's fills.
+
+struct RevolutXTrade {
+    std::int64_t traded{0};           // tdt: ms
+    std::string  asset_id;            // aid: "BTC"
+    std::string  asset_name;          // anm: "Bitcoin"
+    double       price{0.0};          // p
+    std::string  price_currency;      // pc:  "USD"
+    std::string  price_notation;      // pn:  "MONE"
+    double       quantity{0.0};       // q
+    std::string  quantity_currency;   // qc:  "BTC"
+    std::string  quantity_notation;   // qn:  "UNIT"
+    std::string  venue;               // ve:  "REVX"
+    std::int64_t published{0};        // pdt: ms
+    std::string  publication_venue;   // vp:  "REVX"
+    std::string  id;                  // tid
+    static RevolutXTrade from_json(const json& j);
+};
+
+struct RevolutXTrades {
+    std::vector<RevolutXTrade>  trades;
+    std::optional<std::int64_t> timestamp;    // absent from an order's fills
+    std::optional<std::string>  next_cursor;  // pass as `cursor` for the next page
+    static RevolutXTrades from_json(const json& j);
+};
+
+struct RevolutXAllTradesRequest : TypedPrivateRequest<RevolutXTrades> {
+    std::string                 symbol;      // required
+    std::optional<std::int64_t> start_date;  // ms; the venue's default is end_date less a week
+    std::optional<std::int64_t> end_date;    // ms; at most a week after start_date
+    std::optional<std::string>  cursor;
+    std::optional<int>          limit;       // 1 to 100 (the default)
+    HttpRequest build() const override;
+};
+
 } // namespace exchange::revolutx::rest

@@ -167,6 +167,106 @@ TEST(RevolutXPublicPairsRequestTest, PathAndRegion) {
     EXPECT_EQ(req.build().query, "region=UK");
 }
 
+// ── Private reads: account and configuration ─────────────────────────────────
+//
+// A private request is built without the X-Revx-* headers: the client signs it.
+
+TEST(RevolutXBalancesRequestTest, Path) {
+    const auto r = RevolutXBalancesRequest{}.build();
+    expect_plain_get(r);
+    EXPECT_EQ(r.path, "/api/1.0/balances");
+    EXPECT_EQ(r.query, "");
+}
+
+TEST(RevolutXConfigurationRequestTest, Paths) {
+    const auto currencies = RevolutXCurrenciesRequest{}.build();
+    expect_plain_get(currencies);
+    EXPECT_EQ(currencies.path, "/api/1.0/configuration/currencies");
+    EXPECT_EQ(currencies.query, "");
+
+    const auto pairs = RevolutXPairsRequest{}.build();
+    expect_plain_get(pairs);
+    EXPECT_EQ(pairs.path, "/api/1.0/configuration/pairs");
+    EXPECT_EQ(pairs.query, "");
+
+    const auto tiers = RevolutXFeeTiersRequest{}.build();
+    expect_plain_get(tiers);
+    EXPECT_EQ(tiers.path, "/api/1.0/configuration/fees/tiers");
+    EXPECT_EQ(tiers.query, "");
+}
+
+// ── Private market data ──────────────────────────────────────────────────────
+
+TEST(RevolutXOrderBookRequestTest, PathIsVersionOneAndLimitIsOptional) {
+    RevolutXOrderBookRequest req;
+    req.symbol = "BTC-USD";
+    auto r = req.build();
+    expect_plain_get(r);
+    EXPECT_EQ(r.path, "/api/1.0/order-book/BTC-USD");
+    EXPECT_EQ(r.query, "");
+
+    req.limit = 20;
+    EXPECT_EQ(req.build().query, "limit=20");
+}
+
+TEST(RevolutXOrderBookRequestTest, AnEmptySymbolIsRefusedByName) {
+    const RevolutXOrderBookRequest req;
+    EXPECT_EQ(invalid_argument_text([&req] { std::ignore = req.build(); }),
+              "RevolutXOrderBookRequest: symbol is required and is empty");
+}
+
+TEST(RevolutXTickersRequestTest, PathAndSymbols) {
+    RevolutXTickersRequest req;
+    auto r = req.build();
+    expect_plain_get(r);
+    EXPECT_EQ(r.path, "/api/1.0/tickers");
+    EXPECT_EQ(r.query, "");
+
+    req.symbols = {"BTC-USD", "ETH-USD"};
+    EXPECT_EQ(req.build().query, "symbols=BTC-USD%2CETH-USD");
+}
+
+TEST(RevolutXCandlesRequestTest, PathAndEveryParameter) {
+    RevolutXCandlesRequest req;
+    req.symbol = "BTC-USD";
+    auto r = req.build();
+    expect_plain_get(r);
+    EXPECT_EQ(r.path, "/api/1.0/candles/BTC-USD");
+    EXPECT_EQ(r.query, "");
+
+    req.interval = 1440;
+    req.since    = 3318215482991;
+    req.until    = 3318215782991;
+    EXPECT_EQ(req.build().query, "interval=1440&since=3318215482991&until=3318215782991");
+}
+
+TEST(RevolutXCandlesRequestTest, AnEmptySymbolIsRefusedByName) {
+    const RevolutXCandlesRequest req;
+    EXPECT_EQ(invalid_argument_text([&req] { std::ignore = req.build(); }),
+              "RevolutXCandlesRequest: symbol is required and is empty");
+}
+
+TEST(RevolutXAllTradesRequestTest, PathAndEveryParameter) {
+    RevolutXAllTradesRequest req;
+    req.symbol = "BTC-USD";
+    auto r = req.build();
+    expect_plain_get(r);
+    EXPECT_EQ(r.path, "/api/1.0/trades/all/BTC-USD");
+    EXPECT_EQ(r.query, "");
+
+    req.start_date = 3318215482991;
+    req.end_date   = 3318561082991;
+    req.cursor     = "GF0ZT0x==";
+    req.limit      = 50;
+    EXPECT_EQ(req.build().query, "start_date=3318215482991&end_date=3318561082991&cursor=GF0ZT0x%3D%3D&limit=50");
+}
+
+TEST(RevolutXAllTradesRequestTest, AnEmptySymbolIsRefusedByName) {
+    const RevolutXAllTradesRequest req;
+    EXPECT_EQ(invalid_argument_text([&req] { std::ignore = req.build(); }),
+              "RevolutXAllTradesRequest: symbol is required and is empty");
+}
+
 // ── Percent-encoding ─────────────────────────────────────────────────────────
 
 TEST(RevolutXQueryEncoding, UnreservedCharactersAreLeftAndTheRestAreEncodedInUpperCaseHex) {

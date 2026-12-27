@@ -8,11 +8,13 @@
 // =============================================================================
 //
 // Verifies the Revolut X REST response types against the venue's own bodies, field by field: the public ones are captures from
-// production (revolutx_rest_example_json.hpp), parsed through parse_revolutx_response as the client parses them.
+// production (revolutx_rest_example_json.hpp) and the private ones are the venue's documented examples
+// (revolutx_account_example_json.hpp), each parsed through parse_revolutx_response as the client parses it.
 
 #include "exchange/revolutx/rest_api.hpp"
 
 #include "assert_has_value.hpp"
+#include "revolutx_account_example_json.hpp"
 #include "revolutx_rest_example_json.hpp"
 
 #include <gtest/gtest.h>
@@ -251,4 +253,234 @@ TEST(RevolutXPairsTest, TheTwoFieldsTheReferenceLacksMayBeAbsent) {
 
 TEST(RevolutXPairsTest, ABodyThatIsNotAMapThrows) {
     EXPECT_THROW(parse_revolutx_response<RevolutXPairs>(200, "[]"), std::invalid_argument);
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Private reads (the venue's documented examples)
+// ═════════════════════════════════════════════════════════════════════════════
+
+// ── Balances ─────────────────────────────────────────────────────────────────
+
+TEST(RevolutXBalancesTest, ParsesTheBareArray) {
+    const auto r = parsed<RevolutXBalances>(revolutx_fixtures::BALANCES_JSON);
+    ASSERT_EQ(r.balances.size(), 3U);
+
+    EXPECT_EQ(r.balances[0].currency, "BTC");
+    EXPECT_DOUBLE_EQ(r.balances[0].available, 1.25);
+    EXPECT_DOUBLE_EQ(r.balances[0].reserved, 0.10);
+    EXPECT_DOUBLE_EQ(r.balances[0].total, 1.35);
+
+    EXPECT_EQ(r.balances[2].currency, "USD");
+    EXPECT_DOUBLE_EQ(r.balances[2].available, 5400.50);
+    EXPECT_DOUBLE_EQ(r.balances[2].reserved, 100.0);
+    EXPECT_DOUBLE_EQ(r.balances[2].total, 5500.50);
+}
+
+TEST(RevolutXBalancesTest, StakedIsEmptyWhenTheVenueDoesNotSendIt) {
+    const auto r = parsed<RevolutXBalances>(revolutx_fixtures::BALANCES_JSON);
+    ASSERT_EQ(r.balances.size(), 3U);
+    EXPECT_FALSE(r.balances[0].staked.has_value());  // BTC
+    ASSERT_HAS_VALUE(r.balances[1].staked);          // ETH
+    EXPECT_DOUBLE_EQ(*r.balances[1].staked, 32.0);
+    EXPECT_FALSE(r.balances[2].staked.has_value());  // USD
+}
+
+TEST(RevolutXBalancesTest, AnAccountWithNothingIsAnEmptyList) {
+    EXPECT_TRUE(parsed<RevolutXBalances>("[]").balances.empty());
+}
+
+TEST(RevolutXBalancesTest, ABodyThatIsNotAnArrayThrows) {
+    EXPECT_THROW(parse_revolutx_response<RevolutXBalances>(200, R"({"data":[]})"), std::invalid_argument);
+}
+
+// ── Configuration ────────────────────────────────────────────────────────────
+
+TEST(RevolutXCurrenciesTest, ParsesTheDocumentedPrivateExample) {
+    const auto r = parsed<RevolutXCurrencies>(revolutx_fixtures::CURRENCIES_JSON);
+    ASSERT_EQ(r.currencies.size(), 2U);
+    EXPECT_EQ(r.currencies[0].code, "BTC");
+    EXPECT_EQ(r.currencies[0].name, "Bitcoin");
+    EXPECT_EQ(r.currencies[1].code, "ETH");
+    EXPECT_EQ(r.currencies[1].symbol, "ETH");
+    EXPECT_EQ(r.currencies[1].scale, 8);
+}
+
+TEST(RevolutXPairsTest, ParsesTheDocumentedPrivateExample) {
+    const auto r = parsed<RevolutXPairs>(revolutx_fixtures::PAIRS_JSON);
+    ASSERT_EQ(r.pairs.size(), 2U);
+    EXPECT_EQ(r.pairs[1].pair, "ETH/EUR");
+    EXPECT_EQ(r.pairs[1].base, "ETH");
+    EXPECT_EQ(r.pairs[1].quote, "EUR");
+    EXPECT_DOUBLE_EQ(r.pairs[1].base_step, 0.0000001);
+    EXPECT_DOUBLE_EQ(r.pairs[1].min_order_size, 0.00001);
+    EXPECT_DOUBLE_EQ(r.pairs[1].max_order_size, 9000.0);
+    EXPECT_DOUBLE_EQ(r.pairs[1].min_order_size_quote, 0.01);
+    EXPECT_EQ(r.pairs[1].status, "active");
+}
+
+TEST(RevolutXFeeTiersTest, ParsesBothGroups) {
+    const auto r = parsed<RevolutXFeeTiers>(revolutx_fixtures::FEE_TIERS_JSON);
+    EXPECT_EQ(r.timestamp, 3318215482991);
+    ASSERT_EQ(r.groups.size(), 2U);
+
+    const auto& spot = r.groups[0];
+    EXPECT_EQ(spot.type, "spot");
+    ASSERT_HAS_VALUE(spot.current_tier);
+    EXPECT_EQ(*spot.current_tier, 1);
+    EXPECT_EQ(spot.currency, "USD");
+    ASSERT_EQ(spot.tiers.size(), 3U);
+    EXPECT_EQ(spot.tiers[1].tier, 1);
+    EXPECT_DOUBLE_EQ(spot.tiers[1].volume_from, 10000000.0);
+    ASSERT_HAS_VALUE(spot.tiers[1].volume_to);
+    EXPECT_DOUBLE_EQ(*spot.tiers[1].volume_to, 50000000.0);
+    EXPECT_DOUBLE_EQ(spot.tiers[1].maker_fee, 0.0);
+    EXPECT_DOUBLE_EQ(spot.tiers[1].taker_fee, 0.0004);
+}
+
+TEST(RevolutXFeeTiersTest, TheTopTierHasNoVolumeTo) {
+    const auto r = parsed<RevolutXFeeTiers>(revolutx_fixtures::FEE_TIERS_JSON);
+    ASSERT_EQ(r.groups.size(), 2U);
+    ASSERT_EQ(r.groups[0].tiers.size(), 3U);
+    EXPECT_FALSE(r.groups[0].tiers[2].volume_to.has_value());
+    EXPECT_DOUBLE_EQ(r.groups[0].tiers[2].volume_from, 50000000.0);
+    EXPECT_DOUBLE_EQ(r.groups[0].tiers[2].taker_fee, 0.0002);
+    ASSERT_EQ(r.groups[1].tiers.size(), 2U);
+    EXPECT_FALSE(r.groups[1].tiers[1].volume_to.has_value());
+}
+
+TEST(RevolutXFeeTiersTest, ANullCurrentTierIsAnEmptyOptional) {
+    const auto r = parsed<RevolutXFeeTiers>(revolutx_fixtures::FEE_TIERS_JSON);
+    ASSERT_EQ(r.groups.size(), 2U);
+    EXPECT_EQ(r.groups[1].type, "futures");
+    EXPECT_FALSE(r.groups[1].current_tier.has_value());
+}
+
+TEST(RevolutXFeeTiersTest, NoTiersIsAnEmptyList) {
+    const auto r = parsed<RevolutXFeeTiers>(R"({"data":[],"metadata":{"timestamp":7}})");
+    EXPECT_TRUE(r.groups.empty());
+    EXPECT_EQ(r.timestamp, 7);
+}
+
+// ── Private order book ───────────────────────────────────────────────────────
+
+TEST(RevolutXOrderBookTest, ParsesEveryFieldOfALevel) {
+    const auto book = parsed<RevolutXOrderBook>(revolutx_fixtures::ORDER_BOOK_JSON);
+    EXPECT_EQ(book.timestamp, 3318215482991);
+    ASSERT_EQ(book.asks.size(), 2U);
+
+    const auto& ask = book.asks[0];
+    EXPECT_EQ(ask.asset_id, "ETH");
+    EXPECT_EQ(ask.asset_name, "Ethereum");
+    EXPECT_EQ(ask.side, Side::Sell);
+    EXPECT_DOUBLE_EQ(ask.price, 4555.0);
+    EXPECT_EQ(ask.price_currency, "USD");
+    EXPECT_EQ(ask.price_notation, "MONE");
+    EXPECT_DOUBLE_EQ(ask.quantity, 2.1234);
+    EXPECT_EQ(ask.quantity_currency, "ETH");
+    EXPECT_EQ(ask.quantity_notation, "UNIT");
+    EXPECT_EQ(ask.venue, "REVX");
+    EXPECT_EQ(ask.orders, 2);  // "no" is a string on the wire
+    EXPECT_EQ(ask.trading_system, "CLOB");
+    EXPECT_EQ(ask.published, 3318215482991);
+
+    EXPECT_DOUBLE_EQ(book.asks[1].price, 4600.0);
+    EXPECT_EQ(book.asks[1].orders, 3);
+}
+
+TEST(RevolutXOrderBookTest, TheBuyiSideOfABidIsBuy) {
+    const auto book = parsed<RevolutXOrderBook>(revolutx_fixtures::ORDER_BOOK_JSON);
+    ASSERT_EQ(book.bids.size(), 2U);
+    EXPECT_EQ(book.bids[0].side, Side::Buy);
+    EXPECT_DOUBLE_EQ(book.bids[0].price, 4550.0);
+    EXPECT_DOUBLE_EQ(book.bids[0].quantity, 0.25);
+    EXPECT_EQ(book.bids[1].side, Side::Buy);
+    EXPECT_DOUBLE_EQ(book.bids[1].quantity, 24.42);
+    EXPECT_EQ(book.bids[1].orders, 5);
+}
+
+TEST(RevolutXOrderBookTest, ASideThatIsNeitherBuyiNorSellThrowsAndIsNamed) {
+    // "BUY" is not what the venue writes for a level.
+    try {
+        parse_revolutx_response<RevolutXOrderBook>(
+            200, R"({"data":{"asks":[],"bids":[{"aid":"ETH","anm":"Ethereum","s":"BUY","p":"1","pc":"USD","pn":"MONE",)"
+                 R"("q":"1","qc":"ETH","qn":"UNIT","ve":"REVX","no":"1","ts":"CLOB","pdt":1}]},"metadata":{"timestamp":1}})");
+        FAIL() << "a level with the side BUY was accepted";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_STREQ(e.what(), "Unknown Revolut X order-book side: BUY");
+    }
+}
+
+// ── Private tickers and candles ──────────────────────────────────────────────
+
+TEST(RevolutXTickersTest, ParsesTheDocumentedPrivateExampleWhichHasNoRegion) {
+    const auto r = parsed<RevolutXTickers>(revolutx_fixtures::TICKERS_JSON);
+    EXPECT_EQ(r.timestamp, 1770201294631);
+    ASSERT_EQ(r.tickers.size(), 2U);
+    EXPECT_EQ(r.tickers[0].symbol, "BTC/USD");
+    EXPECT_FALSE(r.tickers[0].region.has_value());
+    ASSERT_HAS_VALUE(r.tickers[0].index_price);
+    EXPECT_DOUBLE_EQ(*r.tickers[0].index_price, 0.02);
+    ASSERT_HAS_VALUE(r.tickers[0].volume_24h);
+    EXPECT_DOUBLE_EQ(*r.tickers[0].volume_24h, 123456.78);
+    ASSERT_HAS_VALUE(r.tickers[0].quote_volume_24h);
+    EXPECT_DOUBLE_EQ(*r.tickers[0].quote_volume_24h, 2469.1356);
+}
+
+TEST(RevolutXTickersTest, TheDocumentedEmptyStringFieldsAreEmptyOptionals) {
+    const auto  r   = parsed<RevolutXTickers>(revolutx_fixtures::TICKERS_JSON);
+    const auto& eth = r.tickers.at(1);
+    EXPECT_EQ(eth.symbol, "ETH/USD");
+    EXPECT_FALSE(eth.index_price.has_value());
+    EXPECT_FALSE(eth.quote_volume_24h.has_value());
+    ASSERT_HAS_VALUE(eth.bid);
+    EXPECT_DOUBLE_EQ(*eth.bid, 0.02);
+    ASSERT_HAS_VALUE(eth.high_24h);
+    EXPECT_DOUBLE_EQ(*eth.high_24h, 0.03);
+}
+
+TEST(RevolutXCandlesTest, ParsesTheDocumentedPrivateExampleWhichHasNoMetadata) {
+    const auto r = parsed<RevolutXCandles>(revolutx_fixtures::CANDLES_JSON);
+    ASSERT_EQ(r.candles.size(), 2U);
+    EXPECT_EQ(r.candles[0].start, 3318215482991);
+    EXPECT_DOUBLE_EQ(r.candles[0].open, 92087.81);
+    EXPECT_DOUBLE_EQ(r.candles[0].high, 92133.89);
+    EXPECT_DOUBLE_EQ(r.candles[0].low, 92052.39);
+    EXPECT_DOUBLE_EQ(r.candles[0].close, 92067.31);
+    EXPECT_DOUBLE_EQ(r.candles[0].volume, 0.00067964);
+    EXPECT_DOUBLE_EQ(r.candles[1].high, 90395.0);
+    EXPECT_FALSE(r.region.has_value());
+    EXPECT_FALSE(r.timestamp.has_value());
+}
+
+// ── Trades ───────────────────────────────────────────────────────────────────
+
+TEST(RevolutXTradesTest, ParsesEveryFieldOfATrade) {
+    const auto r = parsed<RevolutXTrades>(revolutx_fixtures::TRADES_JSON);
+    ASSERT_EQ(r.trades.size(), 1U);
+    const auto& t = r.trades[0];
+    EXPECT_EQ(t.traded, 3318215482991);
+    EXPECT_EQ(t.asset_id, "BTC");
+    EXPECT_EQ(t.asset_name, "Bitcoin");
+    EXPECT_DOUBLE_EQ(t.price, 125056.76);
+    EXPECT_EQ(t.price_currency, "USD");
+    EXPECT_EQ(t.price_notation, "MONE");
+    EXPECT_DOUBLE_EQ(t.quantity, 0.00003999);
+    EXPECT_EQ(t.quantity_currency, "BTC");
+    EXPECT_EQ(t.quantity_notation, "UNIT");
+    EXPECT_EQ(t.venue, "REVX");
+    EXPECT_EQ(t.published, 3318215482991);
+    EXPECT_EQ(t.publication_venue, "REVX");
+    EXPECT_EQ(t.id, "80654a036323311cb0ea28462b42db6d");
+
+    ASSERT_HAS_VALUE(r.timestamp);
+    EXPECT_EQ(*r.timestamp, 3318215482991);
+    ASSERT_HAS_VALUE(r.next_cursor);
+    EXPECT_EQ(*r.next_cursor, "GF0ZT0xNzY0OTMx...");
+}
+
+TEST(RevolutXTradesTest, AnswerWithNoMetadataHasNeitherTimestampNorCursor) {
+    const auto r = parsed<RevolutXTrades>(R"({"data":[]})");
+    EXPECT_TRUE(r.trades.empty());
+    EXPECT_FALSE(r.timestamp.has_value());
+    EXPECT_FALSE(r.next_cursor.has_value());
 }

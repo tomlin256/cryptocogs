@@ -132,6 +132,15 @@ std::optional<std::int64_t> opt_int(const json& j, const std::string_view key) {
     return it->get<std::int64_t>();
 }
 
+// The side of a private order-book level: the venue writes a bid as "BUYI".
+Side level_side(const std::string_view s) {
+    if (s == "BUYI") return Side::Buy;
+    if (s == "SELL") return Side::Sell;
+    std::string msg = "Unknown Revolut X order-book side: ";
+    msg.append(s);
+    throw std::invalid_argument(msg);
+}
+
 // The elements of the array j[key], each through T::from_json.
 template<typename T>
 std::vector<T> list_of(const json& j, const std::string_view key) {
@@ -335,6 +344,164 @@ HttpRequest RevolutXPublicPairsRequest::build() const {
     Query q;
     q.add("region", region);
     return get(make_path(API_1, "/public/configuration/pairs"), q.take());
+}
+
+// ── GET /api/1.0/balances ────────────────────────────────────────────────────
+
+RevolutXBalance RevolutXBalance::from_json(const json& j) {
+    RevolutXBalance b;
+    b.currency  = j.at("currency").get<std::string>();
+    b.available = num(j, "available");
+    b.reserved  = num(j, "reserved");
+    b.total     = num(j, "total");
+    b.staked    = opt_num(j, "staked");
+    return b;
+}
+
+RevolutXBalances RevolutXBalances::from_json(const json& j) {
+    if (!j.is_array()) throw std::invalid_argument("Revolut X balances: the body is not a JSON array");
+    RevolutXBalances r;
+    r.balances.reserve(j.size());
+    for (const auto& row : j) r.balances.push_back(RevolutXBalance::from_json(row));
+    return r;
+}
+
+HttpRequest RevolutXBalancesRequest::build() const {
+    return get(make_path(API_1, "/balances"));
+}
+
+// ── GET /api/1.0/configuration/currencies and .../pairs ──────────────────────
+
+HttpRequest RevolutXCurrenciesRequest::build() const {
+    return get(make_path(API_1, "/configuration/currencies"));
+}
+
+HttpRequest RevolutXPairsRequest::build() const {
+    return get(make_path(API_1, "/configuration/pairs"));
+}
+
+// ── GET /api/1.0/configuration/fees/tiers ────────────────────────────────────
+
+RevolutXFeeTier RevolutXFeeTier::from_json(const json& j) {
+    RevolutXFeeTier t;
+    t.tier        = j.at("tier").get<int>();
+    t.volume_from = num(j, "volume_from");
+    t.volume_to   = opt_num(j, "volume_to");
+    t.maker_fee   = num(j, "maker_fee");
+    t.taker_fee   = num(j, "taker_fee");
+    return t;
+}
+
+RevolutXFeeTierGroup RevolutXFeeTierGroup::from_json(const json& j) {
+    RevolutXFeeTierGroup g;
+    g.type = j.at("type").get<std::string>();
+    if (const json& tier = j.at("current_tier"); !tier.is_null()) g.current_tier = tier.get<int>();
+    g.currency = j.at("currency").get<std::string>();
+    g.tiers    = list_of<RevolutXFeeTier>(j, "tiers");
+    return g;
+}
+
+RevolutXFeeTiers RevolutXFeeTiers::from_json(const json& j) {
+    RevolutXFeeTiers r;
+    r.groups    = list_of<RevolutXFeeTierGroup>(j, "data");
+    r.timestamp = j.at("metadata").at("timestamp").get<std::int64_t>();
+    return r;
+}
+
+HttpRequest RevolutXFeeTiersRequest::build() const {
+    return get(make_path(API_1, "/configuration/fees/tiers"));
+}
+
+// ── GET /api/1.0/order-book/{symbol} ─────────────────────────────────────────
+
+RevolutXOrderBookLevel RevolutXOrderBookLevel::from_json(const json& j) {
+    RevolutXOrderBookLevel l;
+    l.asset_id          = j.at("aid").get<std::string>();
+    l.asset_name        = j.at("anm").get<std::string>();
+    l.side              = level_side(j.at("s").get_ref<const std::string&>());
+    l.price             = num(j, "p");
+    l.price_currency    = j.at("pc").get<std::string>();
+    l.price_notation    = j.at("pn").get<std::string>();
+    l.quantity          = num(j, "q");
+    l.quantity_currency = j.at("qc").get<std::string>();
+    l.quantity_notation = j.at("qn").get<std::string>();
+    l.venue             = j.at("ve").get<std::string>();
+    l.orders            = std::stoll(j.at("no").get<std::string>());
+    l.trading_system    = j.at("ts").get<std::string>();
+    l.published         = j.at("pdt").get<std::int64_t>();
+    return l;
+}
+
+RevolutXOrderBook RevolutXOrderBook::from_json(const json& j) {
+    const json& data = j.at("data");
+    RevolutXOrderBook b;
+    b.asks      = list_of<RevolutXOrderBookLevel>(data, "asks");
+    b.bids      = list_of<RevolutXOrderBookLevel>(data, "bids");
+    b.timestamp = j.at("metadata").at("timestamp").get<std::int64_t>();
+    return b;
+}
+
+HttpRequest RevolutXOrderBookRequest::build() const {
+    Query q;
+    q.add("limit", limit);
+    return get(make_path(API_1, "/order-book", required(symbol, "RevolutXOrderBookRequest", "symbol")), q.take());
+}
+
+// ── GET /api/1.0/tickers ─────────────────────────────────────────────────────
+
+HttpRequest RevolutXTickersRequest::build() const {
+    Query q;
+    q.add_list("symbols", symbols);
+    return get(make_path(API_1, "/tickers"), q.take());
+}
+
+// ── GET /api/1.0/candles/{symbol} ────────────────────────────────────────────
+
+HttpRequest RevolutXCandlesRequest::build() const {
+    Query q;
+    q.add("interval", interval);
+    q.add("since", since);
+    q.add("until", until);
+    return get(make_path(API_1, "/candles", required(symbol, "RevolutXCandlesRequest", "symbol")), q.take());
+}
+
+// ── GET /api/1.0/trades/all/{symbol} ─────────────────────────────────────────
+
+RevolutXTrade RevolutXTrade::from_json(const json& j) {
+    RevolutXTrade t;
+    t.traded            = j.at("tdt").get<std::int64_t>();
+    t.asset_id          = j.at("aid").get<std::string>();
+    t.asset_name        = j.at("anm").get<std::string>();
+    t.price             = num(j, "p");
+    t.price_currency    = j.at("pc").get<std::string>();
+    t.price_notation    = j.at("pn").get<std::string>();
+    t.quantity          = num(j, "q");
+    t.quantity_currency = j.at("qc").get<std::string>();
+    t.quantity_notation = j.at("qn").get<std::string>();
+    t.venue             = j.at("ve").get<std::string>();
+    t.published         = j.at("pdt").get<std::int64_t>();
+    t.publication_venue = j.at("vp").get<std::string>();
+    t.id                = j.at("tid").get<std::string>();
+    return t;
+}
+
+RevolutXTrades RevolutXTrades::from_json(const json& j) {
+    RevolutXTrades r;
+    r.trades = list_of<RevolutXTrade>(j, "data");
+    if (const auto meta = j.find("metadata"); meta != j.end()) {
+        r.timestamp   = opt_int(*meta, "timestamp");
+        r.next_cursor = opt_text(*meta, "next_cursor");
+    }
+    return r;
+}
+
+HttpRequest RevolutXAllTradesRequest::build() const {
+    Query q;
+    q.add("start_date", start_date);
+    q.add("end_date", end_date);
+    q.add("cursor", cursor);
+    q.add("limit", limit);
+    return get(make_path(API_1, "/trades/all", required(symbol, "RevolutXAllTradesRequest", "symbol")), q.take());
 }
 
 } // namespace exchange::revolutx::rest
