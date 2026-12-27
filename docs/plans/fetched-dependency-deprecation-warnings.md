@@ -1,6 +1,6 @@
 # A configure with no deprecation warning from backward-cpp and CLI11
 
-**Status:** approved (2026-12-27), as proposed.
+**Status:** done (2026-12-27): steps 1 to 5. See section 5.
 
 Closes [#26](https://github.com/tomlin256/cryptocogs/issues/26).
 
@@ -114,3 +114,27 @@ Each step ends with a full build and `ctest --preset debug-macos-arm64`, both pa
 - **CI's `deps-` cache misses once**, because `tests/CMakeLists.txt` is in its key.
 - **Assumption:** nothing outside this repository links `backward` or `backward_object` through cryptocogs. They are
   test-tree targets, built only with `CRYPTOCOGS_BUILD_TESTS`, and are not installed or exported.
+
+## 5. Outcome (2026-12-27)
+
+A configure with the tests on prints no CMake deprecation warning, on macOS (CMake 4.5.2) and in the Linux container
+(CMake 4.4.5), and `test_strict_configure` holds it on both.
+
+| Step | Commit | Result |
+|---|---|---|
+| 1. CLI11 `v2.7.2` | `8f73d19` | The examples build unchanged; one deprecation warning left (backward-cpp's) |
+| 2. backward-cpp without its project | `e574670` | No deprecation warning; `example_backward` is the only `backward*` target; `test_install_prefix` passes; `CLAUDE.md` is 20978 bytes |
+| 3. The test | `f0a7800` | Passes unchanged (8 configures on CMake 4.5.2). Given CLI11 `v2.4.2`'s source it fails, exit 1, and so does a copy with the 4.5 skip forced |
+| 4. GCC and Linux | none (no change was needed) | GCC 13.3, CMake 4.4.5: `release-`, `asan-` and `tsan-linux-arm64` configure and build with no warning; ctest passes in the release tree and in the asan tree |
+
+Each of steps 1 to 3 ended with a full build of `debug-macos-arm64` and its ctest passing.
+
+**Deviations.**
+
+- With CLI11 `v2.4.2`'s source on CMake 4.5, the check fails at the new `-Werror=deprecated` case, which runs first,
+  and not only at the strict cases as step 3 expected. The outcome is the one wanted: the old pin fails the check.
+- The container's CMake is 4.4.5, older than 4.5, so step 4 ran the new case as CI's runners will, without the skip
+  being forced. No other dependency reports a deprecation there.
+- Step 4 also ran the asan tree's tests, which the plan did not ask for.
+
+**Left for later.** CI's GCC 15.2 has not built CLI11 `v2.7.2`'s headers locally; the push's own runs do that.
