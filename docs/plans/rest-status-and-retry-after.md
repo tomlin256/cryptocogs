@@ -1,6 +1,6 @@
 # REST: the HTTP status and Retry-After, typed, on every response
 
-**Status:** approved (2026-12-27), D1 to D4 at their defaults; Binance gets no `Retry-After` conversion (section 5).
+**Status:** done (2026-12-27): steps 1 to 4; Binance gets no `Retry-After` conversion (section 5). The Linux half is not tested (section 6).
 
 Closes [#127](https://github.com/tomlin256/cryptocogs/issues/127).
 
@@ -129,3 +129,43 @@ be deleted (#129), so it gets no `binance_retry_after` and its `retry_after` sta
 - **D2.** Two fields on `RestResponse<T>` (recommended), or a typed error object beside `errors`.
 - **D3.** A venue that documents no `Retry-After` reads one as seconds (recommended), or never fills `retry_after`.
 - **D4.** Released with #126 as v6.0.0, by a release issue of its own (recommended).
+
+## 6. Outcome (2026-12-27)
+
+Done as planned, steps 1 to 4, with these differences:
+
+- **`HttpResponse::header` and `exchange::rest::retry_after` are defined in `exchange_http`** (`src/exchange/common/rest.cpp`),
+  not `exchange_common`: a target that links the transport alone uses them, and every REST client links it.
+- **`exchange::rest::retry_after(response, unit)`** is the one parser; each venue's `<venue>_retry_after` names its
+  unit over it. A count that does not fit in milliseconds gives no delay, as a value that is not a number does.
+- **`detail::guarded` takes a function pointer and a sink**, not a callable object, so that it allocates nothing.
+  `write_cb` is a file-local function and no longer a private static member of `CurlHttpClient` (no layout change).
+- **`HttpResponse::headers` has a `{}` initialiser**: without it `HttpResponse{200, body}` is a
+  `-Wmissing-field-initializers` error under `-Wextra`.
+- **The whole-response parsers catch the parse's exception themselves** (`parse_<venue>_response(const HttpResponse&)`,
+  Kraken's `parse_rest_response(const HttpResponse&)`), so the status and the delay survive a proxy's page; the
+  clients' own `catch` is left for the transport.
+- **Kraken's test client gives a body alone**, so through it the status is always 200; the other statuses are tested
+  on the parser the client calls.
+- **Binance** gets `http_status` from its parser and one test, and nothing else (section 5, #129).
+- **The measurement is a scratch harness**, not `bench_kraken_rest`, which does not call `perform`:
+  `detail::take_header_line` over a 20-header response head takes 1.2 µs a response (Apple clang -O2, M-series, load
+  average 13), against a network round trip. D1 stands: every header is kept.
+
+Sizes (Apple clang, libc++; v5.3.0 then here): `HttpResponse` 32 then 56 bytes, `exchange::rest::RestResponse<int>` 40
+then 64, `exchange::kraken::RestResponse<int>` 40 then 56. `CurlHttpClient` is 56 in both.
+
+Checks:
+
+- `debug-macos-arm64` (Apple clang): build and `ctest` green at every step; 1180 tests at the end.
+- The clang-tidy gate (`ctest -R '^clang_tidy_'`, 134 tests) is green on the Mac. It refused a test that threw an
+  `int` (`bugprone-std-exception-baseclass`); that case was taken out and no `NOLINT` added.
+- `test_read_only_text` refused a `const char*` in the Retry-After parser; the line was rewritten.
+- `ubuntu-dev` (GCC 13.3): `release-linux-arm64` built with both plans in, exit 0. It was not tested there, and the
+  `asan-` and `tsan-linux-arm64` trees were not built: Rob stopped the container run and takes any Linux problem later.
+
+Left for later:
+
+- The Linux half, as in plan ws-close-code's outcome; CI's runs were not waited for.
+- The header row of the HTTP/2 test, with #69 (a comment there asks for it).
+- No 429 was provoked at a venue.

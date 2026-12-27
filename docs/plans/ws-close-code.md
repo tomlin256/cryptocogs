@@ -1,6 +1,6 @@
 # WebSocket close code: typed, beside the reason text
 
-**Status:** approved (2026-12-27), D1 to D4 at their defaults.
+**Status:** done (2026-12-27): steps 1 to 4. The Linux half is not tested (section 6).
 
 Closes [#126](https://github.com/tomlin256/cryptocogs/issues/126).
 
@@ -141,3 +141,41 @@ Rob's answer (2026-12-27): approved, each at its recommended default.
 - **D3.** The session takes a delay from its caller (recommended), or takes a `WsClose` and a delay policy function at
   construction.
 - **D4.** Released with #127 as v6.0.0, by a release issue of its own (recommended).
+
+## 6. Outcome (2026-12-27)
+
+Done as planned, steps 1 to 4, with these differences:
+
+- **The worker thread takes the pending request at the attempt** (step 3, said there): schedules made during the wait
+  are one reconnect in both modes.
+- **A delay scheduled from `ConnectFn` outlives that connect.** An attempt that connects clears `atLeast` only if no
+  `scheduleReconnect` came while it ran (a counter, `ReconnectCore::schedules`): a close during the connect asks for
+  the reconnect after it. Test: `ManualReconnectAtLeast.ADelayScheduledWhileConnectingOutlivesThatConnect`.
+- **`report_connection_error(handler, error)`** (`ws.hpp`) is the one place that chooses between `on_handshake_refused`
+  and `on_connection_error`; both clients call it.
+- **The refused upgrade is tested with a 409**, which `raw_ws_server.hpp` already answered, not a 403. The server
+  gained `send_close(n, code, reason)`.
+- **`docs/agent-add-exchange.md` is unchanged**: it shows no close callback.
+- Both assumptions about ixwebsocket hold: it reports a drop as 1006 and a close frame without a code as 1005 (both
+  read as no code), and `errorInfo.http_status` is the upgrade's status (409 in the test) and 0 for a connect that
+  reaches no server.
+
+Checks:
+
+- `debug-macos-arm64` (Apple clang): build and `ctest` green at every step; 1130 tests at the end of step 4.
+- The clang-tidy gate (`ctest -R '^clang_tidy_'`, 132 tests) is green on the Mac, after one finding of the gate was
+  fixed (`bugprone-signed-bitwise` in `raw_ws_server.hpp`).
+- `ubuntu-dev` (GCC 13.3): `release-linux-arm64` built at step 1 and again with both plans in, exit 0. It was not
+  tested there, and the `asan-` and `tsan-linux-arm64` trees were not built: Rob stopped the container run (the Mac was
+  in full use) and takes any Linux problem later.
+
+Left for later:
+
+- The Linux half: `release-linux-arm64`'s tests, and the `asan-` and `tsan-linux-arm64` builds and tests. CI's runs
+  were not waited for (its compute is used up).
+- The threaded mode's wake-and-wait-the-rest path has no unit test (section 4); TSan has not run over it.
+- What Revolut X does at a third connection is still not observed.
+
+Another session's test run in the same build tree made five configure-check tests fail once (`test_tree_name`,
+`test_sanitize_option`, `test_clang_tidy_wiring`, `test_warning_option`, `test_strict_configure`: nested configures
+that share a scratch directory); they pass when run alone.
