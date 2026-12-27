@@ -1,6 +1,6 @@
 # A configure with no deprecation warning from backward-cpp and CLI11
 
-**Status:** proposed (2026-12-27).
+**Status:** approved (2026-12-27), as proposed.
 
 Closes [#26](https://github.com/tomlin256/cryptocogs/issues/26).
 
