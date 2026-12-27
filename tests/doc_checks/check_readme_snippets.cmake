@@ -14,7 +14,7 @@
 #     Trailing whitespace is not compared, and nor are blank lines at the ends of a block, or
 #   - a file shows an #include and has another outside its regions: a block shows every include that it needs, or none (a
 #     fragment, whose includes and the parameters of the function around it are the file's hidden text), or
-#   - a file of the directory is not named <venue>_<what>.cpp for one of the four venues (tests/CMakeLists.txt compiles the
+#   - a file of the directory is not named <venue>_<what>.cpp for one of the five venues (tests/CMakeLists.txt compiles the
 #     <venue>_*.cpp files under each venue's flag, so another name is never compiled), or no block names it, or two do, or
 #   - a file has no region, a begin inside a region, an end outside one, or a region that does not end, or
 #   - the README has no C++ block, or the directory holds no file (a check must not pass by checking nothing).
@@ -32,7 +32,7 @@ endif()
 
 set(SNIPPETS_RELATIVE "tests/readme_snippets")
 set(SNIPPETS "${SOURCE_DIR}/${SNIPPETS_RELATIVE}")
-set(VENUE_FILE_NAME "^(kraken|binance|coinbase|cryptocom)_[a-z0-9_]+\\.cpp$")
+set(VENUE_FILE_NAME "^(kraken|binance|coinbase|cryptocom|revolutx)_[a-z0-9_]+\\.cpp$")
 set(BEGIN_LINE "// README: begin")
 set(END_LINE "// README: end")
 set(MARKER_EXAMPLE "<!-- snippet: ${SNIPPETS_RELATIVE}/<file>.cpp -->")
@@ -256,7 +256,7 @@ else()
         endif()
         list(APPEND file_names "${entry}")
         if(NOT entry MATCHES "${VENUE_FILE_NAME}")
-            string(APPEND problems "  ${path}: is not named <venue>_<what>.cpp for one of kraken, binance, coinbase, cryptocom, so "
+            string(APPEND problems "  ${path}: is not named <venue>_<what>.cpp for one of kraken, binance, coinbase, cryptocom, revolutx, so "
                                    "the build never compiles it\n")
         endif()
         read_lines("${SNIPPETS}/${entry}" file_${entry}_lines)

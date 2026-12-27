@@ -1,14 +1,14 @@
 # cryptocogs
 
 A type-safe C++ library for the [Kraken](https://kraken.com), [Binance](https://binance.com),
-[Coinbase](https://exchange.coinbase.com) and [Crypto.com](https://crypto.com/exchange) Spot REST and
-WebSocket APIs.
+[Coinbase](https://exchange.coinbase.com), [Crypto.com](https://crypto.com/exchange) and
+[Revolut X](https://exchange.revolut.com) Spot REST and WebSocket APIs.
 
 The compiler links each request type to its exact response type — no casts, no
-stringly-typed keys. The four exchanges are built on one shared, exchange-agnostic
+stringly-typed keys. The five exchanges are built on one shared, exchange-agnostic
 engine; each is an independent static library you can enable or disable at
 configure time (`CRYPTOCOGS_BUILD_KRAKEN`, `CRYPTOCOGS_BUILD_BINANCE`,
-`CRYPTOCOGS_BUILD_COINBASE` and `CRYPTOCOGS_BUILD_CRYPTOCOM`, all `ON` by default).
+`CRYPTOCOGS_BUILD_COINBASE`, `CRYPTOCOGS_BUILD_CRYPTOCOM` and `CRYPTOCOGS_BUILD_REVOLUTX`, all `ON` by default).
 Adding another exchange follows a documented [playbook](docs/agent-add-exchange.md).
 
 ---
@@ -530,12 +530,114 @@ or a function says how it is used.
 
 ---
 
+## Revolut X
+
+The Revolut X adapter (`exchange::revolutx::*`, library `cryptocogs::revolutx`) covers the Revolut X crypto exchange:
+**REST** public market data (6 requests), private market data, own trades, balances and configuration (9), and orders
+(7: place, read, list active and historical, fills, cancel one and cancel all), and the **WebSocket** market data channels
+(`order_book` and `tickers`). Orders are placed over REST only, and the venue's WebSocket has no private channel.
+Replacing an order is not covered ([#124](https://github.com/tomlin256/cryptocogs/issues/124)). A request is signed
+with an Ed25519 key, not an HMAC secret: the credentials name the key's PEM file. There is one host and no test
+environment. A request names a pair `BTC-USD`, and a response names it `BTC/USD`. Two example programs:
+
+```bash
+# Every public REST endpoint (no credentials): order-book, tickers, candles, trades, currencies, pairs
+./build/bin/revolutx_rest_client_example order-book BTC-USD --limit 5
+./build/bin/revolutx_rest_client_example tickers BTC-USD ETH-USD
+
+# Two private ones that only read
+./build/bin/revolutx_rest_client_example balances --credentials default
+
+# The WebSocket, which the venue signs for market data too: book, or tickers
+./build/bin/revolutx_ws_client_example book BTC-USD --credentials default --limit 10
+./build/bin/revolutx_ws_client_example tickers BTC-USD ETH-USD --credentials default --seconds 45   # outlasts the 20 s idle limit
+```
+
+**REST** — `execute(req)` for a public request:
+
+<!-- snippet: tests/readme_snippets/revolutx_rest.cpp -->
+```cpp
+#include "exchange/revolutx/rest_client.hpp"
+#include <spdlog/spdlog.h>
+using namespace exchange::revolutx::rest;
+
+curl_global_init(CURL_GLOBAL_ALL);                 // once, before the first client
+RevolutXRestClient client;                         // https://revx.revolut.com
+
+RevolutXPublicOrderBookRequest req;
+req.symbol = "BTC-USD";                            // a request says BTC-USD; a response says BTC/USD
+req.limit  = 10;
+auto resp = client.execute(req);                   // RestResponse<RevolutXPublicOrderBook>
+if (!resp.ok)
+    spdlog::error("{}", resp.first_error());       // the venue's message first: "No such pair: BTC-BTC"
+else if (resp.result && !resp.result->bids.empty())
+    spdlog::info("best bid {} x {}", resp.result->bids[0].price, resp.result->bids[0].quantity);
+```
+
+and `execute(req, creds)` for a private one, which the client signs (the three `X-Revx-*` headers) before it sends it:
+
+<!-- snippet: tests/readme_snippets/revolutx_rest_private.cpp -->
+```cpp
+auto creds    = RevolutXCredentials::from_file("default");        // ~/.revolutx/default
+auto balances = client.execute(RevolutXBalancesRequest{}, creds); // RestResponse<RevolutXBalances>
+```
+
+**WebSocket** — the order book of one pair:
+
+<!-- snippet: tests/readme_snippets/revolutx_ws.cpp -->
+```cpp
+#include "exchange/revolutx/ws.hpp"
+#include "exchange/common/ix_ws_connection.hpp"
+#include <spdlog/spdlog.h>
+#include <chrono>
+#include <memory>
+#include <string>
+#include <thread>
+#include <utility>
+using namespace exchange::revolutx::ws;
+
+auto creds = RevolutXCredentials::from_file("default");  // the venue signs every connection, market data too
+auto conn  = std::make_shared<exchange::ws::IxWsConnection>(std::string(WS_URL));
+conn->set_header_provider([creds] { return revolutx_ws_headers(creds); });  // signed afresh for each handshake
+conn->set_ping_interval(WS_PING_INTERVAL);               // the venue closes a connection silent for 20 s
+auto client = make_revolutx_ws_client(conn, [](const RevolutXWsError& e) {  // every error frame of the venue
+    spdlog::error("venue error {}: {}", e.code, e.message);
+});
+conn->connect();                                         // the subscribe frame waits for the socket to open
+
+RevolutXOrderBookSubscribe req;
+req.symbol = "BTC-USD";
+req.limit  = 10;                                         // levels a side, 1 to 50
+auto [ack, handle] = client->subscribe(std::move(req), [](const RevolutXOrderBookEvent& e) {
+    if (e.kind == RevolutXWsEventKind::Resync)
+        return;                                          // apply no delta until the next snapshot
+    spdlog::info("{} {} seq={} bids={} asks={}", e.symbol, to_string(e.kind), e.seq.value_or(0), e.bids.size(),
+                 e.asks.size());
+});
+if (!ack.ok)
+    spdlog::error("subscribe failed: {}", ack.error.value_or("unknown"));
+
+std::this_thread::sleep_for(std::chrono::seconds(12));
+handle.cancel();
+conn->disconnect();
+```
+
+An order book subscription delivers a snapshot and then deltas: each delta's `seq` is the one before plus one, a
+level whose quantity is `0` has left the book, and on a gap the caller cancels the subscription and subscribes again.
+`RevolutXTickersSubscribe` takes a list of symbols. A subscription ends with its connection, so a caller subscribes
+again after a reconnect. The wire formats, the signing and the venue's quirks are in the comments of the headers in
+[`include/exchange/revolutx/`](include/exchange/revolutx/) (`auth.hpp`, `rest_api.hpp`, `rest_client.hpp`, `types.hpp`,
+`ws.hpp`): the block at the top of each says what it holds, and the comment above a type or a function says how it is
+used.
+
+---
+
 ## Building your own project
 
-The build produces up to six static libraries: two that are always built, `exchange_common`
+The build produces up to seven static libraries: two that are always built, `exchange_common`
 (the generic WebSocket-client engine, which needs no libcurl) and `exchange_http` (the shared
 libcurl transport), and one adapter per exchange, each linking both: `cryptocogs::kraken`,
-`cryptocogs::binance`, `cryptocogs::coinbase` and `cryptocogs::cryptocom`. Link
+`cryptocogs::binance`, `cryptocogs::coinbase`, `cryptocogs::cryptocom` and `cryptocogs::revolutx`. Link
 whichever adapter(s) you use — each one transitively pulls in `exchange_common`,
 `exchange_http`, OpenSSL, and libcurl, so you do not name those yourself.
 
@@ -545,13 +647,14 @@ whichever adapter(s) you use — each one transitively pulls in `exchange_common
 | `CRYPTOCOGS_BUILD_BINANCE` | `ON` | Build the Binance adapter + its tests/examples |
 | `CRYPTOCOGS_BUILD_COINBASE` | `ON` | Build the Coinbase adapter + its tests/examples |
 | `CRYPTOCOGS_BUILD_CRYPTOCOM` | `ON` | Build the Crypto.com adapter + its tests/examples |
+| `CRYPTOCOGS_BUILD_REVOLUTX` | `ON` | Build the Revolut X adapter + its tests/examples |
 | `CRYPTOCOGS_BUILD_TESTS` | `ON` | Build unit tests and example programs |
 | `CRYPTOCOGS_WARNINGS_AS_ERRORS` | `ON` (top level only) | `-Werror` on cryptocogs's own targets, on top of `-Wall -Wextra -Wpedantic`; a project that fetches cryptocogs keeps its own flags |
 
-The four exchange flags are independent: each one drops only its own adapter, tests and
-examples, so `-DCRYPTOCOGS_BUILD_KRAKEN=OFF` builds the other three, and turning off all
+The five exchange flags are independent: each one drops only its own adapter, tests and
+examples, so `-DCRYPTOCOGS_BUILD_KRAKEN=OFF` builds the other four, and turning off all
 but one builds a tree of a single exchange. `exchange_common` and `exchange_http` are
-always built, and with all four flags `OFF` CMake warns that nothing will be built.
+always built, and with all five flags `OFF` CMake warns that nothing will be built.
 
 A build of cryptocogs itself is strict: its own targets compile with `-Wall -Wextra -Wpedantic` and `-Werror` on GCC and Clang, and
 none of it reaches a dependency or a project that fetches it. `-DCRYPTOCOGS_WARNINGS_AS_ERRORS=OFF` takes `-Werror` off, for a build
@@ -568,7 +671,7 @@ FetchContent_Declare(cryptocogs
 )
 FetchContent_MakeAvailable(cryptocogs)
 
-target_link_libraries(my_app PRIVATE cryptocogs::kraken)   # and/or cryptocogs::binance, ::coinbase, ::cryptocom
+target_link_libraries(my_app PRIVATE cryptocogs::kraken)   # and/or cryptocogs::binance, ::coinbase, ::cryptocom, ::revolutx
 ```
 
 v1.0.0 is the first release that is C++23 and needs CMake 4.0; v0.6.0 and the tags before it are C++17 and CMake 3.15.
@@ -603,7 +706,7 @@ and a CMake package config. A downstream project then just:
 
 ```cmake
 find_package(cryptocogs 5 REQUIRED)      # add -DCMAKE_PREFIX_PATH=/your/prefix
-target_link_libraries(my_app PRIVATE cryptocogs::kraken)   # and/or cryptocogs::binance, ::coinbase, ::cryptocom
+target_link_libraries(my_app PRIVATE cryptocogs::kraken)   # and/or cryptocogs::binance, ::coinbase, ::cryptocom, ::revolutx
 ```
 
 `find_package(cryptocogs 5)` accepts any 5.y.z release and nothing older or newer (`SameMajorVersion`), so a project
@@ -654,6 +757,7 @@ Each exchange's credentials type reads them with `from_file(name)` from a TOML f
 | Binance | `exchange::binance::rest::BinanceCredentials` | `~/.binance/<name>` | `api_key`, `api_secret` (read into `secret_key`) |
 | Coinbase | `exchange::coinbase::rest::CoinbaseCredentials` | `~/.coinbase/<name>` | `api_key`, `api_secret` (base64), `passphrase` |
 | Crypto.com | `exchange::cryptocom::rest::CryptoComCredentials` | `~/.cryptocom/<name>` | `api_key`, `api_secret` |
+| Revolut X | `exchange::revolutx::rest::RevolutXCredentials` | `~/.revolutx/<name>` | `api_key`, `private_key_file` (the path of the Ed25519 private key's PEM; a relative path is read from the file's directory) |
 
 `from_file(name, location)` reads `<location>/<name>` instead. A file that is missing or malformed, or a key that is
 absent, empty or not a string, throws `std::runtime_error`. A private call takes the credentials, or for Binance a

@@ -60,9 +60,9 @@ public:
 };
 
 // A connection that signs each handshake and pings, and a client on it. The caller connects.
-std::pair<std::shared_ptr<RevolutXWsClient>, std::shared_ptr<IxWsConnection>> make_client(const RevolutXCredentials& creds) {
+std::pair<std::shared_ptr<RevolutXWsClient>, std::shared_ptr<IxWsConnection>> make_client(RevolutXCredentials creds) {
     auto conn = std::make_shared<IxWsConnection>(std::string(WS_URL));
-    conn->set_header_provider([creds] { return revolutx_ws_headers(creds); });
+    conn->set_header_provider([creds = std::move(creds)] { return revolutx_ws_headers(creds); });
     conn->set_ping_interval(WS_PING_INTERVAL);
     auto client = make_revolutx_ws_client(
         conn,

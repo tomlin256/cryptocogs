@@ -16,10 +16,18 @@ adapters already in the repo:
 - **Crypto.com** (`include/exchange/cryptocom/`, `src/cryptocom/`) — the
   reference for a mandatory keepalive: an `ExchangeWsClient` behind a
   `HeartbeatResponder` connection decorator, and a signature inside the JSON body.
+- **Revolut X** (`include/exchange/revolutx/`, `src/revolutx/`) — the reference
+  for a venue whose WebSocket has no request id but lets the caller choose a
+  subscription id that every answer and push carries: the request writes
+  `std::to_string(req_id)` there, so it is still an `ExchangeWsClient`
+  (`revolutx_frame_descriptor`). Also the reference for an asymmetric signature
+  (Ed25519, a PEM file named by the credentials), a signed WebSocket handshake
+  (`IxWsConnection::set_header_provider`), and an error frame that names no
+  request (`RevolutXErrorTap`, a connection decorator).
 
 Everything generic lives in `include/exchange/common/` (the `exchange_common`
 and `exchange_http` libraries). **You will not modify it.** A new exchange is
-built entirely on top of it, the same way the four adapters are.
+built entirely on top of it, the same way the five adapters are.
 
 Where this guide says "follow this pattern", it names a real file and — when the
 change is non-obvious — a commit on the `feature/multi-exchange-abstraction`
@@ -56,7 +64,7 @@ Two always-built common libraries and one peer library per adapter:
   edited by an adapter.**
 - `exchange_http` — the shared libcurl transport (`CurlHttpClient`), always
   built; every REST adapter links it.
-- `kraken`, `binance`, `coinbase`, `cryptocom` — peers, each linking
+- `kraken`, `binance`, `coinbase`, `cryptocom`, `revolutx` — peers, each linking
   `exchange_common`, `exchange_http` and OpenSSL `PUBLIC`; none links another.
 
 Your new exchange becomes another peer library, `<name>`, behind a

@@ -227,7 +227,7 @@ write_file(file_has_no_venue_prefix README.md "${readme}")
 write_file(file_has_no_venue_prefix tests/readme_snippets/ping.cpp "${FILE_FRAGMENT}")
 file(REMOVE "${SCRATCH}/file_has_no_venue_prefix/tests/readme_snippets/binance_ping.cpp")
 expect_check(file_has_no_venue_prefix REFUSE
-             WORDS "tests/readme_snippets/ping.cpp: is not named <venue>_<what>.cpp for one of kraken, binance, coinbase, cryptocom"
+             WORDS "tests/readme_snippets/ping.cpp: is not named <venue>_<what>.cpp for one of kraken, binance, coinbase, cryptocom, revolutx"
                    "so the build never compiles it")
 
 write_agreeing(directory_in_the_directory)

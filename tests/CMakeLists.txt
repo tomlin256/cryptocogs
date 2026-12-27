@@ -173,7 +173,7 @@ endif()
 # is compiled without an edit here.
 #-------------------------------------------------------------------------------
 
-foreach(_readme_venue IN ITEMS kraken binance coinbase cryptocom)
+foreach(_readme_venue IN ITEMS kraken binance coinbase cryptocom revolutx)
     string(TOUPPER "${_readme_venue}" _readme_flag)
     if(CRYPTOCOGS_BUILD_${_readme_flag})
         file(GLOB _readme_snippets CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/readme_snippets/${_readme_venue}_*.cpp")

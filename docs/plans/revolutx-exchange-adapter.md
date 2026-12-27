@@ -1,6 +1,7 @@
 # Revolut X adapter (REST and WebSocket market data)
 
-**Status:** approved (2026-12-27), in progress: steps 1 to 9 are done.
+**Status:** done (2026-12-27): steps 1 to 10. Not run against the venue: the private REST requests and the WebSocket
+(no key). See section 6.
 
 Closes [#123](https://github.com/tomlin256/cryptocogs/issues/123).
 
@@ -407,3 +408,48 @@ A release (5.3.0: a new library, no existing type changes) is not part of this p
 
 Still open, and neither holds up a step before 9: whether there is an API key (with `ws.md.read`) for the two live
 checks of R1, and whether a 5.3.0 release follows.
+
+## 6. Outcome (2026-12-27)
+
+All ten steps are done, each a checkpoint commit on `main` (steps 1 to 9, and 2a for base64, then this one).
+
+**What was measured**
+
+- `debug-macos-arm64` (Apple clang): 1081 tests pass. `release-linux-arm64` (GCC 13, in the container): 1081 pass.
+- `asan-linux-arm64`: 1084 pass; `tsan-linux-arm64`: 1083 pass; both with CI's options. Measured at step 8; steps 9
+  and 10 add two example programs, three README snippet files (compiled, never run) and documentation.
+- The clang-tidy gate on the Mac, over the final tree: 132 of 132. Its run here found one finding in step 9's
+  WebSocket example (`bugprone-exception-escape`: a lambda that captured a copy of a `const` reference, so its move
+  copied), fixed in step 10, so the `clang-tidy.yml` run of step 9's push is red.
+- A tree with `-DCRYPTOCOGS_BUILD_REVOLUTX=OFF`: no target named `revolutx`, 873 tests pass. A tree with only
+  `REVOLUTX` on: no target of another venue, 336 tests pass.
+- The six public REST endpoints answered the example program from production, parsed.
+- `CLAUDE.md` is 20,994 of its 21,000 bytes (R6): the room came from shorter wording in the lines that were edited,
+  and no rule was removed.
+
+**Not measured**
+
+- The private REST requests and the WebSocket have never met the venue (R1): there was no key. Their fixtures are
+  the venue's documented examples. Before either is relied on: `revolutx_rest_client_example balances --credentials
+  <name>` and `revolutx_ws_client_example book BTC-USD --credentials <name> --seconds 45` (the second also shows
+  the pings holding a connection past 20 s, and the signed handshake).
+- The x86_64 trees, which CI builds, were not built here; nor was GCC 15.2.
+- No CI run was watched.
+
+**Where it differs from the plan** (each is written up in its step)
+
+- Step 2a: one base64 in `exchange_common`, at Rob's request, replacing the copies in the Kraken and Coinbase
+  adapters.
+- Steps 2 and 3: `parse_revolutx_response` takes the body's text and the status; the deprecated `last-trades` and
+  1.0 public order book are left out; a limit order takes `time_in_force`; query values are percent-encoded.
+- Step 7: ixwebsocket's own retry is kept, and the header provider is asked again after each failed attempt; the
+  two options are setters.
+- Step 8: the error tap reports every error frame of the venue; `seq` and `limit` are optional. The clang-tidy
+  findings of steps 3 to 5 were fixed here, so the `clang-tidy.yml` runs of the pushes of steps 3 to 7 are red.
+- The `PUT` issue is [#124](https://github.com/tomlin256/cryptocogs/issues/124). The `revolutx` label existed with
+  its description.
+
+**Left for Rob**
+
+- A key with `ws.md.read`, for the two live checks above.
+- Whether 5.3.0 is released: a new library, and two additions to `IxWsConnection`; no existing type changes layout.
