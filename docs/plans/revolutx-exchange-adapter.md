@@ -1,6 +1,6 @@
 # Revolut X adapter (REST and WebSocket market data)
 
-**Status:** approved (2026-12-27), in progress: steps 1 to 4 are done.
+**Status:** approved (2026-12-27), in progress: steps 1 to 5 are done.
 
 Closes [#123](https://github.com/tomlin256/cryptocogs/issues/123).
 
@@ -254,6 +254,14 @@ the `release-linux-arm64` tree builds and passes under GCC in the `ubuntu-dev` c
    Tests: the JSON body of each of the four configurations against the venue's examples, key for key; unset
    optionals absent; each `build()` refusal of D7; list filters joined with commas; every documented order example
    parsed (limit, market, tpsl, conditional, `triggered_by`, `on_fill`), a `twap` order parsed as its type.
+
+   As built: a limit order takes an optional `time_in_force` (step 3, R3), and `build()` refuses one that is not
+   GTC or IOC, an empty `symbol`, `price` or `trigger_price`, and a size given as `""`, beside the refusals of D7.
+   An order's `quantity`, `leaves_quantity` and `price` are optional: the venue's reference requires the two
+   quantities and its client's types do not. `triggered_by.reason` is kept as text (the client's types add `twap`
+   to the reference's three). Two fixtures are synthetic and say so: a `twap` order, and an order with the four
+   fields the reference names and prints no example of (`reject_reason`, `previous_order_id`, `total_fee`,
+   `fee_currency`).
 6. **Client.** `RevolutXRestClient` with both `execute` overloads, `make_revolutx_test_client(fn)`, `HttpTimeouts`.
    Tests, `test_revolutx_client.cpp`: a public request goes out with no auth header; a private one carries the three
    headers and its signature verifies against the prehash of what was sent; the signed body is the body sent, byte

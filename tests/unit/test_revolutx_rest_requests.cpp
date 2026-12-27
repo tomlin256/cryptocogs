@@ -13,14 +13,24 @@
 
 #include "exchange/revolutx/rest_api.hpp"
 
+#include "revolutx_account_example_json.hpp"
+
 #include <gtest/gtest.h>
 
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 using namespace exchange::revolutx::rest;
+using exchange::revolutx::json;
+using exchange::revolutx::RevolutXExecutionInstruction;
+using exchange::revolutx::RevolutXOrderStatus;
+using exchange::revolutx::RevolutXOrderType;
+using exchange::Side;
+using exchange::TimeInForce;
 
 namespace {
 
@@ -265,6 +275,343 @@ TEST(RevolutXAllTradesRequestTest, AnEmptySymbolIsRefusedByName) {
     const RevolutXAllTradesRequest req;
     EXPECT_EQ(invalid_argument_text([&req] { std::ignore = req.build(); }),
               "RevolutXAllTradesRequest: symbol is required and is empty");
+}
+
+TEST(RevolutXOwnTradesRequestTest, PathAndEveryParameter) {
+    RevolutXOwnTradesRequest req;
+    req.symbol = "ETH-EUR";
+    auto r = req.build();
+    expect_plain_get(r);
+    EXPECT_EQ(r.path, "/api/1.0/trades/private/ETH-EUR");
+    EXPECT_EQ(r.query, "");
+
+    req.start_date = 1;
+    req.end_date   = 2;
+    req.cursor     = "abc";
+    req.limit      = 10;
+    EXPECT_EQ(req.build().query, "start_date=1&end_date=2&cursor=abc&limit=10");
+}
+
+TEST(RevolutXOwnTradesRequestTest, AnEmptySymbolIsRefusedByName) {
+    const RevolutXOwnTradesRequest req;
+    EXPECT_EQ(invalid_argument_text([&req] { std::ignore = req.build(); }),
+              "RevolutXOwnTradesRequest: symbol is required and is empty");
+}
+
+// ── Place order ──────────────────────────────────────────────────────────────
+//
+// Each body is compared, as JSON, with the venue's documented example of that configuration: the same keys and the same values,
+// and no key of ours beside them.
+
+namespace {
+
+constexpr std::string_view EXAMPLE_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
+
+RevolutXPlaceOrderRequest order(const Side side, RevolutXOrderConfiguration configuration) {
+    RevolutXPlaceOrderRequest req;
+    req.client_order_id = std::string(EXAMPLE_ID);
+    req.symbol          = "BTC-USD";
+    req.side            = side;
+    req.configuration   = std::move(configuration);
+    return req;
+}
+
+// What build() of an order with `configuration` throws.
+std::string refusal(RevolutXOrderConfiguration configuration) {
+    const auto req = order(Side::Buy, std::move(configuration));
+    return invalid_argument_text([&req] { std::ignore = req.build(); });
+}
+
+} // namespace
+
+TEST(RevolutXPlaceOrderRequestTest, IsAPostToOrdersWhoseBodyIsItsJson) {
+    RevolutXLimitOrder limit;
+    limit.price     = "50000.50";
+    limit.base_size = "0.1";
+    const auto req = order(Side::Buy, limit);
+    const auto r   = req.build();
+    EXPECT_EQ(r.method, HttpRequest::Method::POST);
+    EXPECT_EQ(r.path, "/api/1.0/orders");
+    EXPECT_EQ(r.query, "");
+    EXPECT_TRUE(r.headers.empty());
+    EXPECT_EQ(r.body, req.to_json().dump());
+    EXPECT_EQ(r.body.find(' '), std::string::npos);  // minified: the venue signs the body as sent
+}
+
+TEST(RevolutXPlaceOrderRequestTest, LimitByBaseSizePostOnly) {
+    RevolutXLimitOrder limit;
+    limit.price                  = "50000.50";
+    limit.base_size              = "0.1";
+    limit.execution_instructions = {RevolutXExecutionInstruction::PostOnly};
+    EXPECT_EQ(order(Side::Sell, limit).to_json(), json::parse(revolutx_fixtures::PLACE_LIMIT_BASE_POST_ONLY_REQUEST_JSON));
+}
+
+TEST(RevolutXPlaceOrderRequestTest, LimitByQuoteSizeSendsNoUnsetOptional) {
+    RevolutXLimitOrder limit;
+    limit.price      = "50000.50";
+    limit.quote_size = "0.1";
+    const json j = order(Side::Buy, limit).to_json();
+    EXPECT_EQ(j, json::parse(revolutx_fixtures::PLACE_LIMIT_QUOTE_REQUEST_JSON));
+    const json& config = j.at("order_configuration").at("limit");
+    EXPECT_FALSE(config.contains("base_size"));
+    EXPECT_FALSE(config.contains("time_in_force"));
+    EXPECT_FALSE(config.contains("execution_instructions"));
+}
+
+TEST(RevolutXPlaceOrderRequestTest, LimitTimeInForceAndAnEmptyInstructionList) {
+    RevolutXLimitOrder limit;
+    limit.price                  = "1";
+    limit.base_size              = "2";
+    limit.time_in_force          = TimeInForce::IOC;
+    limit.execution_instructions = std::vector<RevolutXExecutionInstruction>{};
+    const json config = order(Side::Buy, limit).to_json().at("order_configuration").at("limit");
+    EXPECT_EQ(config.at("time_in_force"), "ioc");
+    EXPECT_EQ(config.at("execution_instructions"), json::array());  // [] is sent, and is not the same as no field
+
+    limit.time_in_force = TimeInForce::GTC;
+    EXPECT_EQ(order(Side::Buy, limit).to_json().at("order_configuration").at("limit").at("time_in_force"), "gtc");
+}
+
+TEST(RevolutXPlaceOrderRequestTest, MarketByQuoteSize) {
+    RevolutXMarketOrder market;
+    market.quote_size = "0.1";
+    EXPECT_EQ(order(Side::Sell, market).to_json(), json::parse(revolutx_fixtures::PLACE_MARKET_QUOTE_REQUEST_JSON));
+}
+
+TEST(RevolutXPlaceOrderRequestTest, ConditionalThatPlacesAMarketOrder) {
+    RevolutXConditionalOrder conditional;
+    conditional.base_size     = "0.1";
+    conditional.trigger_price = "100000";
+    const json j = order(Side::Sell, conditional).to_json();
+    EXPECT_EQ(j, json::parse(revolutx_fixtures::PLACE_CONDITIONAL_MARKET_REQUEST_JSON));
+    EXPECT_FALSE(j.at("order_configuration").at("conditional").contains("limit_price"));
+}
+
+TEST(RevolutXPlaceOrderRequestTest, ConditionalThatPlacesALimitOrder) {
+    RevolutXConditionalOrder conditional;
+    conditional.quote_size    = "500";
+    conditional.trigger_price = "90000";
+    conditional.limit_price   = "89900";
+    EXPECT_EQ(order(Side::Buy, conditional).to_json(), json::parse(revolutx_fixtures::PLACE_CONDITIONAL_LIMIT_REQUEST_JSON));
+}
+
+TEST(RevolutXPlaceOrderRequestTest, TpslWithBothLegs) {
+    RevolutXTpslOrder tpsl;
+    tpsl.base_size   = "0.1";
+    tpsl.take_profit = RevolutXTpslLeg{"110000", std::nullopt};
+    tpsl.stop_loss   = RevolutXTpslLeg{"90000", std::nullopt};
+    EXPECT_EQ(order(Side::Sell, tpsl).to_json(), json::parse(revolutx_fixtures::PLACE_TPSL_REQUEST_JSON));
+}
+
+TEST(RevolutXPlaceOrderRequestTest, TpslWithOneLegAndALimitPrice) {
+    RevolutXTpslOrder tpsl;
+    tpsl.base_size = "0.1";
+    tpsl.stop_loss = RevolutXTpslLeg{"90000", "89950"};
+    const json config = order(Side::Sell, tpsl).to_json().at("order_configuration").at("tpsl");
+    EXPECT_FALSE(config.contains("take_profit"));
+    EXPECT_EQ(config.at("stop_loss"), (json{{"trigger_price", "90000"}, {"limit_price", "89950"}}));
+}
+
+TEST(RevolutXPlaceOrderRequestTest, TheBodyHoldsExactlyOneConfiguration) {
+    RevolutXMarketOrder market;
+    market.base_size = "1";
+    const json j = order(Side::Buy, market).to_json();
+    EXPECT_EQ(j.size(), 4U);  // client_order_id, symbol, side, order_configuration
+    EXPECT_EQ(j.at("order_configuration").size(), 1U);
+}
+
+// ── Place order: what build() refuses ────────────────────────────────────────
+
+TEST(RevolutXPlaceOrderRefusals, AnEmptyClientOrderIdIsNotInvented) {
+    RevolutXMarketOrder market;
+    market.base_size = "1";
+    auto req = order(Side::Buy, market);
+    req.client_order_id.clear();
+    EXPECT_EQ(invalid_argument_text([&req] { std::ignore = req.build(); }),
+              "RevolutXPlaceOrderRequest: client_order_id is required and is empty");
+}
+
+TEST(RevolutXPlaceOrderRefusals, AnEmptySymbol) {
+    RevolutXMarketOrder market;
+    market.base_size = "1";
+    auto req = order(Side::Buy, market);
+    req.symbol.clear();
+    EXPECT_EQ(invalid_argument_text([&req] { std::ignore = req.build(); }),
+              "RevolutXPlaceOrderRequest: symbol is required and is empty");
+}
+
+TEST(RevolutXPlaceOrderRefusals, ABareRequestIsALimitOrderWithNothingSet) {
+    const RevolutXPlaceOrderRequest req;
+    EXPECT_EQ(invalid_argument_text([&req] { std::ignore = req.build(); }),
+              "RevolutXPlaceOrderRequest: client_order_id is required and is empty");
+}
+
+TEST(RevolutXPlaceOrderRefusals, NeitherSize) {
+    RevolutXLimitOrder limit;
+    limit.price = "1";
+    EXPECT_EQ(refusal(limit), "RevolutXPlaceOrderRequest: limit.base_size / limit.quote_size: neither is set, and the venue "
+                              "takes exactly one");
+    EXPECT_EQ(refusal(RevolutXMarketOrder{}), "RevolutXPlaceOrderRequest: market.base_size / market.quote_size: neither is "
+                                              "set, and the venue takes exactly one");
+    RevolutXConditionalOrder conditional;
+    conditional.trigger_price = "1";
+    EXPECT_EQ(refusal(conditional), "RevolutXPlaceOrderRequest: conditional.base_size / conditional.quote_size: neither is "
+                                    "set, and the venue takes exactly one");
+}
+
+TEST(RevolutXPlaceOrderRefusals, BothSizes) {
+    RevolutXLimitOrder limit;
+    limit.price      = "1";
+    limit.base_size  = "1";
+    limit.quote_size = "1";
+    EXPECT_EQ(refusal(limit), "RevolutXPlaceOrderRequest: limit.base_size / limit.quote_size: both are set, and the venue "
+                              "takes exactly one");
+    RevolutXMarketOrder market;
+    market.base_size  = "1";
+    market.quote_size = "1";
+    EXPECT_EQ(refusal(market), "RevolutXPlaceOrderRequest: market.base_size / market.quote_size: both are set, and the venue "
+                               "takes exactly one");
+    RevolutXConditionalOrder conditional;
+    conditional.trigger_price = "1";
+    conditional.base_size     = "1";
+    conditional.quote_size    = "1";
+    EXPECT_EQ(refusal(conditional), "RevolutXPlaceOrderRequest: conditional.base_size / conditional.quote_size: both are "
+                                    "set, and the venue takes exactly one");
+}
+
+TEST(RevolutXPlaceOrderRefusals, ASizeThatIsAnEmptyString) {
+    RevolutXMarketOrder market;
+    market.quote_size = "";
+    EXPECT_EQ(refusal(market), "RevolutXPlaceOrderRequest: market.quote_size is empty");
+}
+
+TEST(RevolutXPlaceOrderRefusals, ALimitOrderWithNoPrice) {
+    RevolutXLimitOrder limit;
+    limit.base_size = "1";
+    EXPECT_EQ(refusal(limit), "RevolutXPlaceOrderRequest: limit.price is required and is empty");
+}
+
+TEST(RevolutXPlaceOrderRefusals, ALimitTimeInForceTheVenueDoesNotTake) {
+    RevolutXLimitOrder limit;
+    limit.price     = "1";
+    limit.base_size = "1";
+    for (const TimeInForce tif : {TimeInForce::FOK, TimeInForce::GTD}) {
+        limit.time_in_force = tif;
+        EXPECT_EQ(refusal(limit), "RevolutXPlaceOrderRequest: limit.time_in_force must be GTC or IOC");
+    }
+}
+
+TEST(RevolutXPlaceOrderRefusals, AConditionalOrderWithNoTriggerPrice) {
+    RevolutXConditionalOrder conditional;
+    conditional.base_size = "1";
+    EXPECT_EQ(refusal(conditional), "RevolutXPlaceOrderRequest: conditional.trigger_price is required and is empty");
+}
+
+TEST(RevolutXPlaceOrderRefusals, ATpslOrderWithNeitherLeg) {
+    RevolutXTpslOrder tpsl;
+    tpsl.base_size = "1";
+    EXPECT_EQ(refusal(tpsl), "RevolutXPlaceOrderRequest: tpsl.take_profit / tpsl.stop_loss: neither is set, and the venue "
+                             "takes at least one");
+}
+
+TEST(RevolutXPlaceOrderRefusals, ATpslOrderWithNoBaseSizeOrALegWithNoTriggerPrice) {
+    RevolutXTpslOrder tpsl;
+    tpsl.take_profit = RevolutXTpslLeg{"1", std::nullopt};
+    EXPECT_EQ(refusal(tpsl), "RevolutXPlaceOrderRequest: tpsl.base_size is required and is empty");
+
+    tpsl.base_size   = "1";
+    tpsl.take_profit = RevolutXTpslLeg{};
+    EXPECT_EQ(refusal(tpsl), "RevolutXPlaceOrderRequest: tpsl.take_profit.trigger_price is required and is empty");
+
+    tpsl.take_profit = RevolutXTpslLeg{"1", std::nullopt};
+    tpsl.stop_loss   = RevolutXTpslLeg{};
+    EXPECT_EQ(refusal(tpsl), "RevolutXPlaceOrderRequest: tpsl.stop_loss.trigger_price is required and is empty");
+}
+
+// ── Order reads ──────────────────────────────────────────────────────────────
+
+TEST(RevolutXGetOrderRequestTest, PathAndRefusal) {
+    RevolutXGetOrderRequest req;
+    EXPECT_EQ(invalid_argument_text([&req] { std::ignore = req.build(); }),
+              "RevolutXGetOrderRequest: venue_order_id is required and is empty");
+    req.venue_order_id = "7a52e92e-8639-4fe1-abaa-68d3a2d5234b";
+    const auto r = req.build();
+    expect_plain_get(r);
+    EXPECT_EQ(r.path, "/api/1.0/orders/7a52e92e-8639-4fe1-abaa-68d3a2d5234b");
+    EXPECT_EQ(r.query, "");
+}
+
+TEST(RevolutXActiveOrdersRequestTest, NoFilterIsNoQuery) {
+    const auto r = RevolutXActiveOrdersRequest{}.build();
+    expect_plain_get(r);
+    EXPECT_EQ(r.path, "/api/1.0/orders/active");
+    EXPECT_EQ(r.query, "");
+}
+
+TEST(RevolutXActiveOrdersRequestTest, ListFiltersAreJoinedWithCommas) {
+    RevolutXActiveOrdersRequest req;
+    req.symbols      = {"BTC-USD", "ETH-USD"};
+    req.order_states = {RevolutXOrderStatus::New, RevolutXOrderStatus::PartiallyFilled};
+    req.order_types  = {RevolutXOrderType::Limit, RevolutXOrderType::Conditional, RevolutXOrderType::Tpsl};
+    req.side         = Side::Sell;
+    req.cursor       = "c==";
+    req.limit        = 10;
+    EXPECT_EQ(req.build().query,
+              "symbols=BTC-USD%2CETH-USD&order_states=new%2Cpartially_filled&order_types=limit%2Cconditional%2Ctpsl"
+              "&side=sell&cursor=c%3D%3D&limit=10");
+}
+
+TEST(RevolutXHistoricalOrdersRequestTest, PathAndEveryParameter) {
+    RevolutXHistoricalOrdersRequest req;
+    auto r = req.build();
+    expect_plain_get(r);
+    EXPECT_EQ(r.path, "/api/1.0/orders/historical");
+    EXPECT_EQ(r.query, "");
+
+    req.symbols      = {"BTC-USD"};
+    req.order_states = {RevolutXOrderStatus::Filled, RevolutXOrderStatus::Cancelled, RevolutXOrderStatus::Rejected,
+                        RevolutXOrderStatus::Replaced};
+    req.order_types  = {RevolutXOrderType::Market, RevolutXOrderType::Limit};
+    req.start_date   = 3318215482991;
+    req.end_date     = 3318561082991;
+    req.cursor       = "abc";
+    req.limit        = 1900;
+    EXPECT_EQ(req.build().query,
+              "symbols=BTC-USD&order_states=filled%2Ccancelled%2Crejected%2Creplaced&order_types=market%2Climit"
+              "&start_date=3318215482991&end_date=3318561082991&cursor=abc&limit=1900");
+}
+
+TEST(RevolutXOrderFillsRequestTest, PathAndRefusal) {
+    RevolutXOrderFillsRequest req;
+    EXPECT_EQ(invalid_argument_text([&req] { std::ignore = req.build(); }),
+              "RevolutXOrderFillsRequest: venue_order_id is required and is empty");
+    req.venue_order_id = "abc-123";
+    const auto r = req.build();
+    expect_plain_get(r);
+    EXPECT_EQ(r.path, "/api/1.0/orders/fills/abc-123");
+}
+
+// ── Cancel ───────────────────────────────────────────────────────────────────
+
+TEST(RevolutXCancelOrderRequestTest, IsADeleteOfTheOrder) {
+    RevolutXCancelOrderRequest req;
+    EXPECT_EQ(invalid_argument_text([&req] { std::ignore = req.build(); }),
+              "RevolutXCancelOrderRequest: venue_order_id is required and is empty");
+    req.venue_order_id = "abc-123";
+    const auto r = req.build();
+    EXPECT_EQ(r.method, HttpRequest::Method::DELETE);
+    EXPECT_EQ(r.path, "/api/1.0/orders/abc-123");
+    EXPECT_EQ(r.query, "");
+    EXPECT_TRUE(r.body.empty());
+    EXPECT_TRUE(r.headers.empty());
+}
+
+TEST(RevolutXCancelAllOrdersRequestTest, IsADeleteOfOrders) {
+    const auto r = RevolutXCancelAllOrdersRequest{}.build();
+    EXPECT_EQ(r.method, HttpRequest::Method::DELETE);
+    EXPECT_EQ(r.path, "/api/1.0/orders");
+    EXPECT_EQ(r.query, "");
+    EXPECT_TRUE(r.body.empty());
 }
 
 // ── Percent-encoding ─────────────────────────────────────────────────────────

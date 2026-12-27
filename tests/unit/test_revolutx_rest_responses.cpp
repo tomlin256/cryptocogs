@@ -23,11 +23,17 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 using namespace exchange::revolutx::rest;
 using exchange::revolutx::json;
 using exchange::revolutx::parse_revolutx_response;
 using exchange::Side;
+using exchange::TimeInForce;
+using exchange::revolutx::RevolutXExecutionInstruction;
+using exchange::revolutx::RevolutXOrderStatus;
+using exchange::revolutx::RevolutXOrderType;
+using exchange::revolutx::RevolutXTriggerDirection;
 
 namespace {
 
@@ -483,4 +489,229 @@ TEST(RevolutXTradesTest, AnswerWithNoMetadataHasNeitherTimestampNorCursor) {
     EXPECT_TRUE(r.trades.empty());
     EXPECT_FALSE(r.timestamp.has_value());
     EXPECT_FALSE(r.next_cursor.has_value());
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Orders (the venue's documented examples)
+// ═════════════════════════════════════════════════════════════════════════════
+
+namespace {
+
+std::vector<RevolutXExecutionInstruction> allow_taker() { return {RevolutXExecutionInstruction::AllowTaker}; }
+std::vector<RevolutXExecutionInstruction> post_only() { return {RevolutXExecutionInstruction::PostOnly}; }
+
+} // namespace
+
+TEST(RevolutXOrderPlacementTest, ParsesTheDataObject) {
+    const auto p = parsed<RevolutXOrderPlacement>(revolutx_fixtures::PLACE_ORDER_JSON);
+    EXPECT_EQ(p.venue_order_id, "7a52e92e-8639-4fe1-abaa-68d3a2d5234b");
+    EXPECT_EQ(p.client_order_id, "984a4d8a-2a9b-4950-822f-2a40037f02bd");
+    EXPECT_EQ(p.state, RevolutXOrderStatus::New);
+}
+
+TEST(RevolutXOrdersTest, AnActiveLimitOrder) {
+    const auto r = parsed<RevolutXOrders>(revolutx_fixtures::ACTIVE_ORDERS_JSON);
+    EXPECT_EQ(r.timestamp, 3318215482991);
+    ASSERT_HAS_VALUE(r.next_cursor);
+    EXPECT_EQ(*r.next_cursor, "GF0ZT0xNzY0OTMx...");
+    ASSERT_EQ(r.orders.size(), 1U);
+
+    const auto& o = r.orders[0];
+    EXPECT_EQ(o.id, "7a52e92e-8639-4fe1-abaa-68d3a2d5234b");
+    EXPECT_FALSE(o.previous_order_id.has_value());
+    EXPECT_EQ(o.client_order_id, "984a4d8a-2a9b-4950-822f-2a40037f02bd");
+    EXPECT_EQ(o.symbol, "BTC/USD");
+    EXPECT_EQ(o.side, Side::Buy);
+    EXPECT_EQ(o.type, RevolutXOrderType::Limit);
+    ASSERT_HAS_VALUE(o.quantity);
+    EXPECT_DOUBLE_EQ(*o.quantity, 0.002);
+    EXPECT_DOUBLE_EQ(o.filled_quantity, 0.0);
+    ASSERT_HAS_VALUE(o.leaves_quantity);
+    EXPECT_DOUBLE_EQ(*o.leaves_quantity, 0.002);
+    EXPECT_FALSE(o.amount.has_value());
+    EXPECT_FALSE(o.filled_amount.has_value());
+    ASSERT_HAS_VALUE(o.price);
+    EXPECT_DOUBLE_EQ(*o.price, 98745.0);
+    EXPECT_FALSE(o.average_fill_price.has_value());
+    EXPECT_EQ(o.status, RevolutXOrderStatus::New);
+    EXPECT_FALSE(o.reject_reason.has_value());
+    EXPECT_EQ(o.time_in_force, TimeInForce::GTC);
+    EXPECT_EQ(o.execution_instructions, allow_taker());
+    EXPECT_FALSE(o.conditional.has_value());
+    EXPECT_FALSE(o.take_profit.has_value());
+    EXPECT_FALSE(o.stop_loss.has_value());
+    EXPECT_FALSE(o.total_fee.has_value());
+    EXPECT_FALSE(o.fee_currency.has_value());
+    EXPECT_FALSE(o.triggered_by.has_value());
+    EXPECT_FALSE(o.on_fill.has_value());
+    EXPECT_EQ(o.created_date, 3318215482991);
+    EXPECT_EQ(o.updated_date, 3318215482991);
+}
+
+TEST(RevolutXOrdersTest, AFilledMarketOrderHasItsAmountsAndIsIoc) {
+    const auto r = parsed<RevolutXOrders>(revolutx_fixtures::HISTORICAL_MARKET_ORDER_JSON);
+    ASSERT_EQ(r.orders.size(), 1U);
+    const auto& o = r.orders[0];
+    EXPECT_EQ(o.type, RevolutXOrderType::Market);
+    EXPECT_EQ(o.status, RevolutXOrderStatus::Filled);
+    EXPECT_EQ(o.time_in_force, TimeInForce::IOC);
+    EXPECT_DOUBLE_EQ(o.filled_quantity, 0.002);
+    ASSERT_HAS_VALUE(o.leaves_quantity);
+    EXPECT_DOUBLE_EQ(*o.leaves_quantity, 0.0);
+    ASSERT_HAS_VALUE(o.amount);
+    EXPECT_DOUBLE_EQ(*o.amount, 200.0);
+    ASSERT_HAS_VALUE(o.filled_amount);
+    EXPECT_DOUBLE_EQ(*o.filled_amount, 197.49);
+    ASSERT_HAS_VALUE(o.price);
+    EXPECT_DOUBLE_EQ(*o.price, 98745.0);
+    ASSERT_HAS_VALUE(o.average_fill_price);
+    EXPECT_DOUBLE_EQ(*o.average_fill_price, 98745.0);
+}
+
+TEST(RevolutXOrdersTest, TheLastPageHasNoCursor) {
+    const auto r = parsed<RevolutXOrders>(R"({"data":[],"metadata":{"timestamp":9}})");
+    EXPECT_TRUE(r.orders.empty());
+    EXPECT_EQ(r.timestamp, 9);
+    EXPECT_FALSE(r.next_cursor.has_value());
+}
+
+TEST(RevolutXOrderDetailsTest, ALimitOrder) {
+    const auto o = parsed<RevolutXOrderDetails>(revolutx_fixtures::ORDER_LIMIT_JSON).order;
+    EXPECT_EQ(o.id, "7a52e92e-8639-4fe1-abaa-68d3a2d5234b");
+    EXPECT_EQ(o.type, RevolutXOrderType::Limit);
+    ASSERT_HAS_VALUE(o.price);
+    EXPECT_DOUBLE_EQ(*o.price, 98745.0);
+    ASSERT_HAS_VALUE(o.average_fill_price);
+    EXPECT_DOUBLE_EQ(*o.average_fill_price, 89794.51);
+    EXPECT_EQ(o.status, RevolutXOrderStatus::New);
+}
+
+TEST(RevolutXOrderDetailsTest, ATpslOrderHasBothTriggersAndNoPrice) {
+    const auto o = parsed<RevolutXOrderDetails>(revolutx_fixtures::ORDER_TPSL_JSON).order;
+    EXPECT_EQ(o.type, RevolutXOrderType::Tpsl);
+    EXPECT_EQ(o.side, Side::Sell);
+    EXPECT_FALSE(o.price.has_value());
+    EXPECT_TRUE(o.execution_instructions.empty());  // [] on the wire
+    EXPECT_EQ(o.created_date, 1770197897742);
+
+    ASSERT_HAS_VALUE(o.take_profit);
+    EXPECT_DOUBLE_EQ(o.take_profit->trigger_price, 0.003);
+    EXPECT_EQ(o.take_profit->type, RevolutXOrderType::Limit);
+    EXPECT_EQ(o.take_profit->trigger_direction, RevolutXTriggerDirection::Ge);
+    ASSERT_HAS_VALUE(o.take_profit->limit_price);
+    EXPECT_DOUBLE_EQ(*o.take_profit->limit_price, 0.004);
+    EXPECT_EQ(o.take_profit->time_in_force, TimeInForce::GTC);
+    EXPECT_EQ(o.take_profit->execution_instructions, allow_taker());
+
+    ASSERT_HAS_VALUE(o.stop_loss);
+    EXPECT_DOUBLE_EQ(o.stop_loss->trigger_price, 0.001);
+    EXPECT_EQ(o.stop_loss->type, RevolutXOrderType::Market);
+    EXPECT_EQ(o.stop_loss->trigger_direction, RevolutXTriggerDirection::Le);
+    EXPECT_FALSE(o.stop_loss->limit_price.has_value());
+    EXPECT_EQ(o.stop_loss->time_in_force, TimeInForce::IOC);
+
+    EXPECT_FALSE(o.conditional.has_value());
+}
+
+TEST(RevolutXOrderDetailsTest, AConditionalOrderHasItsTriggerAndAnAmount) {
+    const auto o = parsed<RevolutXOrderDetails>(revolutx_fixtures::ORDER_CONDITIONAL_JSON).order;
+    EXPECT_EQ(o.type, RevolutXOrderType::Conditional);
+    ASSERT_HAS_VALUE(o.amount);
+    EXPECT_DOUBLE_EQ(*o.amount, 1.0);
+    EXPECT_FALSE(o.price.has_value());
+    ASSERT_HAS_VALUE(o.conditional);
+    EXPECT_DOUBLE_EQ(o.conditional->trigger_price, 0.002);
+    EXPECT_EQ(o.conditional->type, RevolutXOrderType::Limit);
+    EXPECT_EQ(o.conditional->trigger_direction, RevolutXTriggerDirection::Le);
+    ASSERT_HAS_VALUE(o.conditional->limit_price);
+    EXPECT_DOUBLE_EQ(*o.conditional->limit_price, 0.003);
+    EXPECT_FALSE(o.take_profit.has_value());
+    EXPECT_FALSE(o.stop_loss.has_value());
+}
+
+TEST(RevolutXOrderDetailsTest, TriggeredBy) {
+    const auto o = parsed<RevolutXOrderDetails>(revolutx_fixtures::ORDER_TRIGGERED_BY_JSON).order;
+    EXPECT_EQ(o.status, RevolutXOrderStatus::Cancelled);
+    EXPECT_EQ(o.execution_instructions, post_only());
+    EXPECT_FALSE(o.on_fill.has_value());
+    ASSERT_HAS_VALUE(o.triggered_by);
+    EXPECT_EQ(o.triggered_by->reason, "conditional");
+    ASSERT_HAS_VALUE(o.triggered_by->conditional);
+    EXPECT_DOUBLE_EQ(o.triggered_by->conditional->trigger_price, 1000.0);
+    ASSERT_HAS_VALUE(o.triggered_by->conditional->limit_price);
+    EXPECT_DOUBLE_EQ(*o.triggered_by->conditional->limit_price, 1001.0);
+    EXPECT_EQ(o.triggered_by->conditional->trigger_direction, RevolutXTriggerDirection::Le);
+    EXPECT_FALSE(o.triggered_by->take_profit.has_value());
+    EXPECT_FALSE(o.triggered_by->stop_loss.has_value());
+}
+
+TEST(RevolutXOrderDetailsTest, OnFill) {
+    const auto o = parsed<RevolutXOrderDetails>(revolutx_fixtures::ORDER_ON_FILL_JSON).order;
+    EXPECT_EQ(o.status, RevolutXOrderStatus::Filled);
+    EXPECT_FALSE(o.triggered_by.has_value());
+    ASSERT_HAS_VALUE(o.on_fill);
+    ASSERT_HAS_VALUE(o.on_fill->id);
+    EXPECT_EQ(*o.on_fill->id, "794b48be-9f32-46b4-a9cc-38ca8ea227ac");
+    ASSERT_HAS_VALUE(o.on_fill->take_profit);
+    EXPECT_DOUBLE_EQ(o.on_fill->take_profit->trigger_price, 100000.0);
+    EXPECT_EQ(o.on_fill->take_profit->type, RevolutXOrderType::Market);
+    EXPECT_EQ(o.on_fill->take_profit->trigger_direction, RevolutXTriggerDirection::Ge);
+    ASSERT_HAS_VALUE(o.on_fill->stop_loss);
+    EXPECT_DOUBLE_EQ(o.on_fill->stop_loss->trigger_price, 1000.0);
+    EXPECT_EQ(o.on_fill->stop_loss->trigger_direction, RevolutXTriggerDirection::Le);
+}
+
+TEST(RevolutXOrderDetailsTest, ATwapOrderIsParsedAsItsTypeWithoutItsQuantities) {
+    const auto o = parsed<RevolutXOrderDetails>(revolutx_fixtures::ORDER_TWAP_SYNTHETIC_JSON).order;
+    EXPECT_EQ(o.type, RevolutXOrderType::Twap);
+    EXPECT_EQ(o.status, RevolutXOrderStatus::PartiallyFilled);
+    EXPECT_FALSE(o.quantity.has_value());
+    EXPECT_FALSE(o.leaves_quantity.has_value());
+    EXPECT_FALSE(o.price.has_value());
+    EXPECT_DOUBLE_EQ(o.filled_quantity, 0.01);
+    ASSERT_HAS_VALUE(o.amount);
+    EXPECT_DOUBLE_EQ(*o.amount, 1000.0);
+    EXPECT_EQ(o.updated_date, 3318215782991);
+}
+
+TEST(RevolutXOrderDetailsTest, TheFieldsTheReferenceNamesAndDoesNotPrint) {
+    const auto o = parsed<RevolutXOrderDetails>(revolutx_fixtures::ORDER_REJECTED_SYNTHETIC_JSON).order;
+    EXPECT_EQ(o.status, RevolutXOrderStatus::Rejected);
+    ASSERT_HAS_VALUE(o.reject_reason);
+    EXPECT_EQ(*o.reject_reason, "insufficient_balance");
+    ASSERT_HAS_VALUE(o.previous_order_id);
+    EXPECT_EQ(*o.previous_order_id, "11111111-2222-4333-8444-555555555555");
+    EXPECT_EQ(o.time_in_force, TimeInForce::FOK);
+    ASSERT_HAS_VALUE(o.total_fee);
+    EXPECT_DOUBLE_EQ(*o.total_fee, 0.18);
+    ASSERT_HAS_VALUE(o.fee_currency);
+    EXPECT_EQ(*o.fee_currency, "USD");
+}
+
+TEST(RevolutXOrderDetailsTest, AStatusTheReferenceDoesNotListFailsTheParse) {
+    EXPECT_THROW(parse_revolutx_response<RevolutXOrderDetails>(
+                     200, R"({"data":{"id":"a","client_order_id":"b","symbol":"BTC/USD","side":"buy","type":"limit",)"
+                          R"("filled_quantity":"0","status":"expired","time_in_force":"gtc","execution_instructions":[],)"
+                          R"("created_date":1,"updated_date":1}})"),
+                 std::invalid_argument);
+}
+
+TEST(RevolutXOrderFillsTest, ParsesTheFillsWhichHaveNoMetadata) {
+    const auto r = parsed<RevolutXTrades>(revolutx_fixtures::ORDER_FILLS_JSON);
+    ASSERT_EQ(r.trades.size(), 1U);
+    EXPECT_DOUBLE_EQ(r.trades[0].price, 91686.16);
+    EXPECT_DOUBLE_EQ(r.trades[0].quantity, 24.9);
+    EXPECT_EQ(r.trades[0].id, "ad3e8787ab623ba5a1dfea53819be6f9");
+    EXPECT_FALSE(r.timestamp.has_value());
+    EXPECT_FALSE(r.next_cursor.has_value());
+}
+
+TEST(RevolutXCancelResultTest, A204IsOkAndABodyIsIgnored) {
+    const auto no_body = parse_revolutx_response<RevolutXCancelResult>(204, "");
+    EXPECT_TRUE(no_body.ok);
+    EXPECT_TRUE(no_body.result.has_value());
+
+    const auto with_body = parse_revolutx_response<RevolutXCancelResult>(200, "{}");
+    EXPECT_TRUE(with_body.ok);
+    EXPECT_TRUE(with_body.result.has_value());
 }

@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace exchange::revolutx::rest {
@@ -149,6 +150,120 @@ std::vector<T> list_of(const json& j, const std::string_view key) {
     out.reserve(rows.size());
     for (const auto& row : rows) out.push_back(T::from_json(row));
     return out;
+}
+
+// j[key] through T::from_json when it is present and not null.
+template<typename T>
+std::optional<T> opt_object(const json& j, const std::string_view key) {
+    const auto it = j.find(key);
+    if (it == j.end() || it->is_null()) return std::nullopt;
+    return T::from_json(*it);
+}
+
+std::vector<RevolutXExecutionInstruction> instructions_of(const json& j) {
+    const json& rows = j.at("execution_instructions");
+    std::vector<RevolutXExecutionInstruction> out;
+    out.reserve(rows.size());
+    for (const auto& row : rows)
+        out.push_back(revolutx_execution_instruction_from_string(row.get_ref<const std::string&>()));
+    return out;
+}
+
+// The wire strings of `values`, for a comma-separated filter.
+template<typename T, typename ToString>
+std::vector<std::string> wire_strings(const std::vector<T>& values, ToString to_string) {
+    std::vector<std::string> out;
+    out.reserve(values.size());
+    for (const T v : values) out.emplace_back(to_string(v));
+    return out;
+}
+
+[[noreturn]] void refuse(const std::string_view field, const std::string_view why) {
+    std::string msg = "RevolutXPlaceOrderRequest: ";
+    msg.append(field).append(" ").append(why);
+    throw std::invalid_argument(msg);
+}
+
+// base_size or quote_size into `config`: exactly one must be set, and not to "".
+void put_size(json& config, const std::string_view configuration,
+              const std::optional<std::string>& base_size, const std::optional<std::string>& quote_size) {
+    if (base_size.has_value() == quote_size.has_value()) {
+        std::string field(configuration);
+        field.append(".base_size / ").append(configuration).append(".quote_size:");
+        refuse(field, base_size.has_value() ? "both are set, and the venue takes exactly one"
+                                            : "neither is set, and the venue takes exactly one");
+    }
+    const bool         base  = base_size.has_value();
+    const std::string& value = base ? *base_size : *quote_size;
+    if (value.empty()) {
+        std::string field(configuration);
+        field.append(base ? ".base_size" : ".quote_size");
+        refuse(field, "is empty");
+    }
+    config[base ? "base_size" : "quote_size"] = value;
+}
+
+// A required decimal string of the order: not "".
+const std::string& order_text(const std::string& value, const std::string_view field) {
+    if (value.empty()) refuse(field, "is required and is empty");
+    return value;
+}
+
+json leg_json(const RevolutXTpslLeg& leg, const std::string_view field) {
+    json j;
+    std::string trigger(field);
+    trigger.append(".trigger_price");
+    j["trigger_price"] = order_text(leg.trigger_price, trigger);
+    if (leg.limit_price.has_value()) j["limit_price"] = *leg.limit_price;
+    return j;
+}
+
+// {"limit": {...}} and its three siblings: one function per alternative of the variant.
+struct ConfigurationJson {
+    json operator()(const RevolutXLimitOrder& o) const {
+        json c;
+        c["price"] = order_text(o.price, "limit.price");
+        put_size(c, "limit", o.base_size, o.quote_size);
+        if (o.time_in_force.has_value()) {
+            if (*o.time_in_force != TimeInForce::GTC && *o.time_in_force != TimeInForce::IOC)
+                refuse("limit.time_in_force", "must be GTC or IOC");
+            c["time_in_force"] = revolutx_tif_to_string(*o.time_in_force);
+        }
+        if (o.execution_instructions.has_value()) {
+            json list = json::array();
+            for (const auto i : *o.execution_instructions) list.push_back(revolutx_execution_instruction_to_string(i));
+            c["execution_instructions"] = std::move(list);
+        }
+        return json{{"limit", std::move(c)}};
+    }
+    json operator()(const RevolutXMarketOrder& o) const {
+        json c;
+        put_size(c, "market", o.base_size, o.quote_size);
+        return json{{"market", std::move(c)}};
+    }
+    json operator()(const RevolutXConditionalOrder& o) const {
+        json c;
+        put_size(c, "conditional", o.base_size, o.quote_size);
+        c["trigger_price"] = order_text(o.trigger_price, "conditional.trigger_price");
+        if (o.limit_price.has_value()) c["limit_price"] = *o.limit_price;
+        return json{{"conditional", std::move(c)}};
+    }
+    json operator()(const RevolutXTpslOrder& o) const {
+        if (!o.take_profit.has_value() && !o.stop_loss.has_value())
+            refuse("tpsl.take_profit / tpsl.stop_loss:", "neither is set, and the venue takes at least one");
+        json c;
+        c["base_size"] = order_text(o.base_size, "tpsl.base_size");
+        if (o.take_profit.has_value()) c["take_profit"] = leg_json(*o.take_profit, "tpsl.take_profit");
+        if (o.stop_loss.has_value()) c["stop_loss"] = leg_json(*o.stop_loss, "tpsl.stop_loss");
+        return json{{"tpsl", std::move(c)}};
+    }
+};
+
+HttpRequest del(std::string path) {
+    HttpRequest r;
+    r.method = HttpRequest::Method::DELETE;
+    r.path   = std::move(path);
+    return r;
 }
 
 } // namespace
@@ -502,6 +617,170 @@ HttpRequest RevolutXAllTradesRequest::build() const {
     q.add("cursor", cursor);
     q.add("limit", limit);
     return get(make_path(API_1, "/trades/all", required(symbol, "RevolutXAllTradesRequest", "symbol")), q.take());
+}
+
+// ── GET /api/1.0/trades/private/{symbol} ─────────────────────────────────────
+
+HttpRequest RevolutXOwnTradesRequest::build() const {
+    Query q;
+    q.add("start_date", start_date);
+    q.add("end_date", end_date);
+    q.add("cursor", cursor);
+    q.add("limit", limit);
+    return get(make_path(API_1, "/trades/private", required(symbol, "RevolutXOwnTradesRequest", "symbol")), q.take());
+}
+
+// ── POST /api/1.0/orders ─────────────────────────────────────────────────────
+
+RevolutXOrderPlacement RevolutXOrderPlacement::from_json(const json& j) {
+    const json& data = j.at("data");
+    RevolutXOrderPlacement p;
+    p.venue_order_id  = data.at("venue_order_id").get<std::string>();
+    p.client_order_id = data.at("client_order_id").get<std::string>();
+    p.state           = revolutx_order_status_from_string(data.at("state").get_ref<const std::string&>());
+    return p;
+}
+
+json RevolutXPlaceOrderRequest::to_json() const {
+    json j;
+    j["client_order_id"]     = order_text(client_order_id, "client_order_id");
+    j["symbol"]              = order_text(symbol, "symbol");
+    j["side"]                = revolutx_side_to_string(side);
+    j["order_configuration"] = std::visit(ConfigurationJson{}, configuration);
+    return j;
+}
+
+HttpRequest RevolutXPlaceOrderRequest::build() const {
+    HttpRequest r;
+    r.method = HttpRequest::Method::POST;
+    r.path   = make_path(API_1, "/orders");
+    r.body   = to_json().dump();
+    return r;
+}
+
+// ── An order ─────────────────────────────────────────────────────────────────
+
+RevolutXOrderTrigger RevolutXOrderTrigger::from_json(const json& j) {
+    RevolutXOrderTrigger t;
+    t.trigger_price          = num(j, "trigger_price");
+    t.type                   = revolutx_order_type_from_string(j.at("type").get_ref<const std::string&>());
+    t.trigger_direction      = revolutx_trigger_direction_from_string(j.at("trigger_direction").get_ref<const std::string&>());
+    t.limit_price            = opt_num(j, "limit_price");
+    t.time_in_force          = revolutx_tif_from_string(j.at("time_in_force").get_ref<const std::string&>());
+    t.execution_instructions = instructions_of(j);
+    return t;
+}
+
+RevolutXTriggeredBy RevolutXTriggeredBy::from_json(const json& j) {
+    RevolutXTriggeredBy t;
+    t.reason      = j.at("reason").get<std::string>();
+    t.conditional = opt_object<RevolutXOrderTrigger>(j, "conditional");
+    t.take_profit = opt_object<RevolutXOrderTrigger>(j, "take_profit");
+    t.stop_loss   = opt_object<RevolutXOrderTrigger>(j, "stop_loss");
+    return t;
+}
+
+RevolutXOnFill RevolutXOnFill::from_json(const json& j) {
+    RevolutXOnFill f;
+    f.id          = opt_text(j, "id");
+    f.take_profit = opt_object<RevolutXOrderTrigger>(j, "take_profit");
+    f.stop_loss   = opt_object<RevolutXOrderTrigger>(j, "stop_loss");
+    return f;
+}
+
+RevolutXOrder RevolutXOrder::from_json(const json& j) {
+    RevolutXOrder o;
+    o.id                     = j.at("id").get<std::string>();
+    o.previous_order_id      = opt_text(j, "previous_order_id");
+    o.client_order_id        = j.at("client_order_id").get<std::string>();
+    o.symbol                 = j.at("symbol").get<std::string>();
+    o.side                   = revolutx_side_from_string(j.at("side").get_ref<const std::string&>());
+    o.type                   = revolutx_order_type_from_string(j.at("type").get_ref<const std::string&>());
+    o.quantity               = opt_num(j, "quantity");
+    o.filled_quantity        = num(j, "filled_quantity");
+    o.leaves_quantity        = opt_num(j, "leaves_quantity");
+    o.amount                 = opt_num(j, "amount");
+    o.filled_amount          = opt_num(j, "filled_amount");
+    o.price                  = opt_num(j, "price");
+    o.average_fill_price     = opt_num(j, "average_fill_price");
+    o.status                 = revolutx_order_status_from_string(j.at("status").get_ref<const std::string&>());
+    o.reject_reason          = opt_text(j, "reject_reason");
+    o.time_in_force          = revolutx_tif_from_string(j.at("time_in_force").get_ref<const std::string&>());
+    o.execution_instructions = instructions_of(j);
+    o.conditional            = opt_object<RevolutXOrderTrigger>(j, "conditional");
+    o.take_profit            = opt_object<RevolutXOrderTrigger>(j, "take_profit");
+    o.stop_loss              = opt_object<RevolutXOrderTrigger>(j, "stop_loss");
+    o.total_fee              = opt_num(j, "total_fee");
+    o.fee_currency           = opt_text(j, "fee_currency");
+    o.triggered_by           = opt_object<RevolutXTriggeredBy>(j, "triggered_by");
+    o.on_fill                = opt_object<RevolutXOnFill>(j, "on_fill");
+    o.created_date           = j.at("created_date").get<std::int64_t>();
+    o.updated_date           = j.at("updated_date").get<std::int64_t>();
+    return o;
+}
+
+// ── GET /api/1.0/orders/{venue_order_id} ─────────────────────────────────────
+
+RevolutXOrderDetails RevolutXOrderDetails::from_json(const json& j) {
+    return RevolutXOrderDetails{RevolutXOrder::from_json(j.at("data"))};
+}
+
+HttpRequest RevolutXGetOrderRequest::build() const {
+    return get(make_path(API_1, "/orders", required(venue_order_id, "RevolutXGetOrderRequest", "venue_order_id")));
+}
+
+// ── GET /api/1.0/orders/active and /orders/historical ────────────────────────
+
+RevolutXOrders RevolutXOrders::from_json(const json& j) {
+    const json& meta = j.at("metadata");
+    RevolutXOrders r;
+    r.orders      = list_of<RevolutXOrder>(j, "data");
+    r.timestamp   = meta.at("timestamp").get<std::int64_t>();
+    r.next_cursor = opt_text(meta, "next_cursor");
+    return r;
+}
+
+HttpRequest RevolutXActiveOrdersRequest::build() const {
+    Query q;
+    q.add_list("symbols", symbols);
+    q.add_list("order_states", wire_strings(order_states, revolutx_order_status_to_string));
+    q.add_list("order_types", wire_strings(order_types, revolutx_order_type_to_string));
+    if (side.has_value()) q.add("side", revolutx_side_to_string(*side));
+    q.add("cursor", cursor);
+    q.add("limit", limit);
+    return get(make_path(API_1, "/orders/active"), q.take());
+}
+
+HttpRequest RevolutXHistoricalOrdersRequest::build() const {
+    Query q;
+    q.add_list("symbols", symbols);
+    q.add_list("order_states", wire_strings(order_states, revolutx_order_status_to_string));
+    q.add_list("order_types", wire_strings(order_types, revolutx_order_type_to_string));
+    q.add("start_date", start_date);
+    q.add("end_date", end_date);
+    q.add("cursor", cursor);
+    q.add("limit", limit);
+    return get(make_path(API_1, "/orders/historical"), q.take());
+}
+
+// ── GET /api/1.0/orders/fills/{venue_order_id} ───────────────────────────────
+
+HttpRequest RevolutXOrderFillsRequest::build() const {
+    return get(make_path(API_1, "/orders/fills", required(venue_order_id, "RevolutXOrderFillsRequest", "venue_order_id")));
+}
+
+// ── DELETE /api/1.0/orders/{venue_order_id} and DELETE /api/1.0/orders ───────
+
+RevolutXCancelResult RevolutXCancelResult::from_json(const json& /*j*/) {
+    return {};
+}
+
+HttpRequest RevolutXCancelOrderRequest::build() const {
+    return del(make_path(API_1, "/orders", required(venue_order_id, "RevolutXCancelOrderRequest", "venue_order_id")));
+}
+
+HttpRequest RevolutXCancelAllOrdersRequest::build() const {
+    return del(make_path(API_1, "/orders"));
 }
 
 } // namespace exchange::revolutx::rest

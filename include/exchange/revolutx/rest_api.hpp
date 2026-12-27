@@ -51,6 +51,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace exchange::revolutx::rest {
@@ -422,6 +423,242 @@ struct RevolutXAllTradesRequest : TypedPrivateRequest<RevolutXTrades> {
     std::optional<std::int64_t> end_date;    // ms; at most a week after start_date
     std::optional<std::string>  cursor;
     std::optional<int>          limit;       // 1 to 100 (the default)
+    HttpRequest build() const override;
+};
+
+// ── GET /api/1.0/trades/private/{symbol} ─────────────────────────────────────
+//
+// The account's own trades of a pair.
+
+struct RevolutXOwnTradesRequest : TypedPrivateRequest<RevolutXTrades> {
+    std::string                 symbol;      // required
+    std::optional<std::int64_t> start_date;  // ms; the venue's default is end_date less a week
+    std::optional<std::int64_t> end_date;    // ms; at most a week after start_date
+    std::optional<std::string>  cursor;
+    std::optional<int>          limit;       // 1 to 100 (the default)
+    HttpRequest build() const override;
+};
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Orders (signed)
+// ═════════════════════════════════════════════════════════════════════════════
+
+// ── POST /api/1.0/orders ─────────────────────────────────────────────────────
+//
+// An order has exactly one configuration, so the request holds a std::variant of
+// the four. A price or a size is an exact decimal string, as the venue reads it:
+// make one with TickPrice::str() (exchange/common/tick_price.hpp).
+//
+// client_order_id is the venue's idempotency key, a UUID of the caller's making:
+// the library does not invent one, so that a caller who sends an order again
+// after a failure sends the same key.
+//
+// build() throws std::invalid_argument, naming the field, for a request the
+// venue would refuse on its face: an empty client_order_id, symbol, price or
+// trigger_price; a size given as neither or as both of base_size and
+// quote_size; a tpsl order with neither leg; a limit order's time_in_force that
+// is not GTC or IOC.
+
+// Rests at `price`. The venue's defaults: good till cancelled, and allowed to take.
+struct RevolutXLimitOrder {
+    std::string                price;       // required
+    std::optional<std::string> base_size;   // exactly one of the two sizes
+    std::optional<std::string> quote_size;
+    std::optional<TimeInForce> time_in_force;  // GTC or IOC
+    // Unset sends no field (the venue then applies ["allow_taker"]); an empty list sends [].
+    std::optional<std::vector<RevolutXExecutionInstruction>> execution_instructions;
+};
+
+// Trades at once against the book; always immediate-or-cancel.
+struct RevolutXMarketOrder {
+    std::optional<std::string> base_size;   // exactly one of the two sizes
+    std::optional<std::string> quote_size;
+};
+
+// Rests until the market reaches trigger_price, then places a limit order at
+// limit_price, or a market order when limit_price is unset.
+struct RevolutXConditionalOrder {
+    std::optional<std::string> base_size;   // exactly one of the two sizes
+    std::optional<std::string> quote_size;
+    std::string                trigger_price;  // required
+    std::optional<std::string> limit_price;
+};
+
+struct RevolutXTpslLeg {
+    std::string                trigger_price;  // required
+    std::optional<std::string> limit_price;    // unset: a market order on trigger
+};
+
+// Take profit and / or stop loss; at least one leg. The venue takes the trigger
+// directions from the side: a sell takes profit at or above and stops at or
+// below, a buy the reverse.
+struct RevolutXTpslOrder {
+    std::string                    base_size;  // required; the venue takes no quote size here
+    std::optional<RevolutXTpslLeg> take_profit;
+    std::optional<RevolutXTpslLeg> stop_loss;
+};
+
+using RevolutXOrderConfiguration =
+    std::variant<RevolutXLimitOrder, RevolutXMarketOrder, RevolutXConditionalOrder, RevolutXTpslOrder>;
+
+struct RevolutXOrderPlacement {
+    std::string         venue_order_id;   // the id the other order endpoints take
+    std::string         client_order_id;
+    RevolutXOrderStatus state{};
+    // {"data": {...}}
+    static RevolutXOrderPlacement from_json(const json& j);
+};
+
+struct RevolutXPlaceOrderRequest : TypedPrivateRequest<RevolutXOrderPlacement> {
+    std::string                client_order_id;  // required: a UUID
+    std::string                symbol;           // required: "BTC-USD"
+    Side                       side{};
+    RevolutXOrderConfiguration configuration;    // a limit order when nothing is assigned
+
+    // The JSON body; throws as described above.
+    json to_json() const;
+
+    HttpRequest build() const override;
+};
+
+// ── An order, as the venue reports it ────────────────────────────────────────
+//
+// quantity, leaves_quantity and price are optional because the venue's two
+// descriptions of an order disagree on them (its reference requires the two
+// quantities; its client's types do not, and a price is "present on market and
+// limit orders only"). A twap order (the venue places none through this API, but
+// reports one) is parsed as its type, without its slice details.
+
+struct RevolutXOrderTrigger {
+    double                                    trigger_price{0.0};
+    RevolutXOrderType                         type{};               // Market or Limit: the order placed on trigger
+    RevolutXTriggerDirection                  trigger_direction{};
+    std::optional<double>                     limit_price;          // when type is Limit
+    TimeInForce                               time_in_force{};
+    std::vector<RevolutXExecutionInstruction> execution_instructions;
+    static RevolutXOrderTrigger from_json(const json& j);
+};
+
+// Why this order exists: the trigger that placed it.
+struct RevolutXTriggeredBy {
+    std::string                         reason;  // "conditional", "take_profit", "stop_loss", "twap"
+    std::optional<RevolutXOrderTrigger> conditional;
+    std::optional<RevolutXOrderTrigger> take_profit;
+    std::optional<RevolutXOrderTrigger> stop_loss;
+    static RevolutXTriggeredBy from_json(const json& j);
+};
+
+// The exit that is attached to this order.
+struct RevolutXOnFill {
+    std::optional<std::string>          id;  // the linked order, once this one has filled
+    std::optional<RevolutXOrderTrigger> take_profit;
+    std::optional<RevolutXOrderTrigger> stop_loss;
+    static RevolutXOnFill from_json(const json& j);
+};
+
+struct RevolutXOrder {
+    std::string                id;
+    std::optional<std::string> previous_order_id;  // the order this one replaced
+    std::string                client_order_id;
+    std::string                symbol;             // "BTC/USD"
+    Side                       side{};
+    RevolutXOrderType          type{};
+    std::optional<double>      quantity;           // base currency
+    double                     filled_quantity{0.0};
+    std::optional<double>      leaves_quantity;    // not yet executed, or cancelled
+    std::optional<double>      amount;             // quote currency
+    std::optional<double>      filled_amount;
+    // For a market order that has traded this may be the average execution
+    // price and not the submitted one; average_fill_price is the realised average.
+    std::optional<double>      price;
+    std::optional<double>      average_fill_price;
+    RevolutXOrderStatus        status{};
+    std::optional<std::string> reject_reason;      // when status is Rejected
+    TimeInForce                time_in_force{};
+    std::vector<RevolutXExecutionInstruction> execution_instructions;
+    std::optional<RevolutXOrderTrigger> conditional;  // when type is Conditional
+    std::optional<RevolutXOrderTrigger> take_profit;  // when type is Tpsl
+    std::optional<RevolutXOrderTrigger> stop_loss;    // when type is Tpsl
+    // The next four are sent by GET /orders/{id} only.
+    std::optional<double>              total_fee;
+    std::optional<std::string>         fee_currency;
+    std::optional<RevolutXTriggeredBy> triggered_by;  // never together with on_fill
+    std::optional<RevolutXOnFill>      on_fill;
+    std::int64_t               created_date{0};
+    std::int64_t               updated_date{0};
+    static RevolutXOrder from_json(const json& j);
+};
+
+// ── GET /api/1.0/orders/{venue_order_id} ─────────────────────────────────────
+
+struct RevolutXOrderDetails {
+    RevolutXOrder order;
+    // {"data": {...}}
+    static RevolutXOrderDetails from_json(const json& j);
+};
+
+struct RevolutXGetOrderRequest : TypedPrivateRequest<RevolutXOrderDetails> {
+    std::string venue_order_id;  // required
+    HttpRequest build() const override;
+};
+
+// ── GET /api/1.0/orders/active and /orders/historical ────────────────────────
+//
+// An empty filter list asks for everything. The venue takes pending_new, new and
+// partially_filled for active orders and the other states for historical ones;
+// a state it does not take for the endpoint is its to refuse.
+
+struct RevolutXOrders {
+    std::vector<RevolutXOrder> orders;
+    std::int64_t               timestamp{0};
+    std::optional<std::string> next_cursor;  // pass as `cursor` for the next page
+    static RevolutXOrders from_json(const json& j);
+};
+
+struct RevolutXActiveOrdersRequest : TypedPrivateRequest<RevolutXOrders> {
+    std::vector<std::string>         symbols;       // "BTC-USD", ...
+    std::vector<RevolutXOrderStatus> order_states;
+    std::vector<RevolutXOrderType>   order_types;
+    std::optional<Side>              side;
+    std::optional<std::string>       cursor;
+    std::optional<int>               limit;
+    HttpRequest build() const override;
+};
+
+struct RevolutXHistoricalOrdersRequest : TypedPrivateRequest<RevolutXOrders> {
+    std::vector<std::string>         symbols;
+    std::vector<RevolutXOrderStatus> order_states;
+    std::vector<RevolutXOrderType>   order_types;
+    std::optional<std::int64_t>      start_date;  // ms; the venue's default is end_date less a week
+    std::optional<std::int64_t>      end_date;    // ms; at most a week after start_date
+    std::optional<std::string>       cursor;
+    std::optional<int>               limit;
+    HttpRequest build() const override;
+};
+
+// ── GET /api/1.0/orders/fills/{venue_order_id} ───────────────────────────────
+
+struct RevolutXOrderFillsRequest : TypedPrivateRequest<RevolutXTrades> {
+    std::string venue_order_id;  // required
+    HttpRequest build() const override;
+};
+
+// ── DELETE /api/1.0/orders/{venue_order_id} and DELETE /api/1.0/orders ───────
+//
+// The venue answers 204 with no body, so the result has nothing in it: ok on the
+// response is the whole answer. Cancel-all cancels every active order of the
+// account, of every type.
+
+struct RevolutXCancelResult {
+    static RevolutXCancelResult from_json(const json& j);
+};
+
+struct RevolutXCancelOrderRequest : TypedPrivateRequest<RevolutXCancelResult> {
+    std::string venue_order_id;  // required
+    HttpRequest build() const override;
+};
+
+struct RevolutXCancelAllOrdersRequest : TypedPrivateRequest<RevolutXCancelResult> {
     HttpRequest build() const override;
 };
 
