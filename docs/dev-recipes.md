@@ -1,6 +1,6 @@
 # Development recipes
 
-Procedures that `CLAUDE.md` points to. Not loaded automatically: read one when you need it.
+Procedures, and how each gate works, that `CLAUDE.md` points to. Not loaded automatically: read one when you need it. The rules themselves are in `CLAUDE.md`.
 
 The Linux half of the work runs in the `ubuntu-dev` container. `~/src` is bind-mounted at `/work`, so the checkout is `/work/cryptocogs`, and the container user is the Mac user, so nothing it writes is owned by root. To run a script in the container, pipe it to the shell there: `docker exec -i ubuntu-dev bash -s < script.sh`. Do not `docker cp` into it: the file lands owned by root in the sticky `/tmp`, and only `docker exec -u root` removes it.
 
@@ -80,3 +80,29 @@ The section above says what a release is; this is what to check before the notes
 2. Measure `sizeof` of the public classes at `vPREV` (`git archive vPREV include` into a scratch directory) and at `HEAD` with a ten-line program. A layout change is what makes a major release, and a class that grew in a minor release is said in the notes (`CurlHttpClient` went from 40 to 56 bytes in 2.1.0).
 3. Tag the bump commit with `git tag -a vX.Y.Z <bump sha> -F file`. No line of the file starts with `#`, because git strips those. `gh api repos/<owner>/cryptocogs/git/ref/tags/vX.Y.Z` shows the tag points at the bump commit.
 4. A later docs commit marks the plans the release carries as released.
+
+## Build notes
+
+- `CMakePresets.json` stays at `cmakeMinimumRequired` 3.21: it names which CMake can read the file, and 4.0 would turn CMake 3's "CMake 4.0 or higher is required" into "major version 4 must be less than 3". The project's own floor is a plain `cmake_minimum_required`; `test_cmake_floor` holds one minimum in the checkout and "CMake 4.0 or later" in the README.
+- Ubuntu's libcurl package only suggests zlib, which ixwebsocket needs, so `zlib1g-dev` is installed by name. `test_curl_floor` holds the libcurl version in the root's `find_package`, the package config and the README to one.
+- `find_package(cryptocogs 5)` accepts any 5.y.z: `SameMajorVersion`, from `project(CRYPTOCOGS VERSION …)`. `JSON_Install` OFF keeps nlohmann_json's own install rules out of the prefix.
+- A configure that the tree guard refuses may rewrite the tree's `CMakeCache.txt` as it stood; the next valid configure restores it and rebuilds nothing. A hand-made `<kind>-<os>-<arch>` tree is checked for its platform only.
+- `test_presets` is the copy's `check_presets`.
+
+## Sanitizer trees
+
+The copy's `build_tools_sanitizers.cmake` makes the options; the root gives them to the targets once the last one is made.
+
+A sanitizer tree adds `sanitizer_canary_*` and `test_sanitizer_coverage` (every compile unit and link line carries the options): the copy's `check_sanitizer_canary` and `check_sanitizer_coverage`. `test_sanitize_option` runs in every tree. A red canary means the options no longer reach the compiler or the optimiser deleted the violation (`canary_ubsan.cpp` says how GCC does it). A target made below the root's `build_tools_add_target_options` calls is uninstrumented: the canaries stay green, the compile half of `test_sanitizer_coverage` goes red.
+
+## The clang-tidy gate
+
+- Tests: `clang_tidy_<path>` (one per unit: a `.cpp` that a target of this project compiles, so a new adapter needs nothing), `clang_tidy_version`, `clang_tidy_checks`, `clang_tidy_units` and three `clang_tidy_canary_*`, which prove the gate bites (the copy's `build_tools_clang_tidy.cmake` says how). The registration is the last thing in the root `CMakeLists.txt`. `test_clang_tidy_{wiring,config}` need no clang-tidy and run in every tree.
+- `.clang-tidy` has no `WarningsAsErrors` because clangd would show every hint as an error: the tests pass `--warnings-as-errors=*` and `-Wno-error=deprecated-declarations`. `-Werror` is in the compile commands, so the gate also reports a compiler warning in our code as `clang-diagnostic-*`. The gate reports more than clangd; clangd's three hints in `ix_ws_connection.hpp` are not findings (no ixwebsocket on its include path).
+- LLVM 23 is Homebrew's keg-only `llvm` on the Mac (link `clang-tidy` and `clangd` into `/opt/homebrew/bin`; the SDK comes from `xcrun --show-sdk-path`) and `clang-tidy-23` from apt.llvm.org in the container. Moving the major is one commit: `CRYPTOCOGS_CLANG_TIDY_MAJOR`, `LLVM_MAJOR` in `clang-tidy.yml`, and whatever the new major reports.
+
+## Compiler warnings
+
+- `CRYPTOCOGS_WARNINGS_AS_ERRORS` is declared at the top level only, so a project that fetches cryptocogs keeps its own flags. `-DCRYPTOCOGS_WARNINGS_AS_ERRORS=OFF` is the way out when a newer compiler's new warning cannot wait (the deprecation error stays); a tree keeps the value it was configured with, so `cmake --preset <tree> -UCRYPTOCOGS_WARNINGS_AS_ERRORS` adopts the default.
+- `test_warning_flags` and `test_warning_option` fail for a directory of ours that misses the flags, and `test_non_target_directives` refuses the seven directives that CMake 4.5 reports (`add_compile_options` and six like it).
+- Only the root includes FetchContent: its demotion of googletest's, IXWebSocket's and google benchmark's directives to warnings holds for the later fetches only while no other file includes it (`test_strict_configure`, CMake 4.5+).
