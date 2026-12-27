@@ -26,14 +26,16 @@
 //       [&]{ conn.disconnect(); }
 //   );
 //   session.start();
-//   conn.set_on_close([&](std::string reason) {
-//       session.scheduleReconnect(reason);
+//   conn.set_on_close([&](WsClose close) {
+//       // A close that a prompt reconnect would only repeat waits longer.
+//       session.scheduleReconnect(to_string(close), close.code == 1008 ? 60s : 0s);
 //   });
 //   // On shutdown:
 //   session.stop();
 //
 // Backoff: initial = minBackoff (default 1 s), doubles per consecutive failure,
-// caps at 60 s.  Resets to minBackoff after a successful connect.
+// caps at 60 s.  Resets to minBackoff after a successful connect. A caller that
+// wants a longer wait after one close gives it to scheduleReconnect.
 //
 // Two modes, chosen at construction:
 //
@@ -62,6 +64,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -87,7 +90,18 @@ struct ReconnectCore {
     // threw, which doubles it up to the cap. One caller at a time.
     bool attemptOnce();
 
-    // The threaded mode's loop: wait for a request, wait out the backoff, attempt,
+    // Takes the pending reconnect and runs one attempt of it. False, having done
+    // nothing, when none is pending or stop is requested. The request is taken
+    // before the attempt, so every scheduleReconnect made up to then is one
+    // reconnect, and one that ConnectFn itself makes is still pending after it.
+    // A failed attempt leaves the reconnect pending. One caller at a time.
+    bool attemptPending();
+
+    // The wait before the next attempt: the backoff, or atLeast when that is
+    // longer. Call with mu held.
+    std::chrono::milliseconds nextWait() const;
+
+    // The threaded mode's loop: wait for a request, wait out nextWait(), attempt,
     // until one connects; return when stop is requested.
     void workerLoop();
 
@@ -95,11 +109,17 @@ struct ReconnectCore {
     const Fn                        disconnect;
     const std::chrono::milliseconds minBackoff;
 
-    std::mutex                mu;                      // guards the four below
+    std::mutex                mu;                      // guards the six below
     std::condition_variable   cv;
     bool                      stopRequested{false};
     bool                      reconnectRequested{false};
-    std::chrono::milliseconds backoff;                 // the wait before the next attempt
+    std::chrono::milliseconds backoff;                 // doubles per failed attempt, minBackoff after a connect
+    // The longest delay that a scheduleReconnect has asked for since the last
+    // connect, and how many calls have asked for one: an attempt that connects
+    // clears atLeast unless a call came while it ran (schedules has moved), as
+    // one from ConnectFn does, which is for the reconnect after it.
+    std::chrono::milliseconds atLeast{0};
+    std::uint64_t             schedules{0};
 
     // Held across a manual attempt; stop() takes it, so stop() returns only when
     // no attempt is running and none can start.
@@ -123,7 +143,8 @@ public:
 
     // What a threaded session would wait before the next attempt: minBackoff for
     // the first attempt of a reconnect, doubled after each failed one, capped at
-    // WsReconnectSession::kMaxBackoff. Zero with no session.
+    // WsReconnectSession::kMaxBackoff; or the delay that scheduleReconnect was
+    // given for this reconnect, when that is longer. Zero with no session.
     std::chrono::milliseconds nextBackoff() const;
 
     // One attempt, here and now: DisconnectFn, then ConnectFn. True when it
@@ -174,7 +195,17 @@ public:
 
     // Schedule a reconnect attempt.  Safe to call from any thread. Does nothing
     // once stop() has been called.
-    void scheduleReconnect(const std::string& reason = "");
+    //
+    // atLeast is the least that the session waits before each attempt of this
+    // reconnect, for a close that a prompt reconnect would only repeat (a venue
+    // that closes with a policy code while a limit is exceeded): the wait is the
+    // backoff or atLeast, whichever is longer, until an attempt connects. The
+    // caller chooses it, from the WsClose its close callback was given, and it is
+    // not capped at kMaxBackoff. Calls made before that connect are one
+    // reconnect, with the longest atLeast among them; one made while the worker
+    // thread is already waiting takes effect on that wait. Throws
+    // std::invalid_argument if atLeast is negative.
+    void scheduleReconnect(const std::string& reason = "", std::chrono::milliseconds atLeast = {});
 
 private:
     std::shared_ptr<detail::ReconnectCore> core_;

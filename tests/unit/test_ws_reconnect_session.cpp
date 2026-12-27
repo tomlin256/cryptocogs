@@ -465,3 +465,112 @@ TEST(ManualReconnect, ADriverTakesOneLiveSessionAtATime) {
     EXPECT_TRUE(manual->attempt());
     EXPECT_EQ(connects, 2);
 }
+
+// ── scheduleReconnect's atLeast ──────────────────────────────────────────────
+//
+// The delay that a caller asks for is read through the driver's nextBackoff(), which is what a threaded session would wait:
+// no clock runs here.
+
+TEST(ManualReconnectAtLeast, ALongerDelayThanTheBackoffIsTheWait) {
+    ManualSession s(1s);
+    s.session.start();
+
+    s.session.scheduleReconnect("policy close", 30s);
+    EXPECT_EQ(s.manual->nextBackoff(), 30s);
+}
+
+TEST(ManualReconnectAtLeast, AShorterDelayThanTheBackoffLeavesTheBackoff) {
+    ManualSession s(2s);
+    s.session.start();
+
+    s.session.scheduleReconnect("dropped", 500ms);
+    EXPECT_EQ(s.manual->nextBackoff(), 2s);
+}
+
+TEST(ManualReconnectAtLeast, NoDelayIsTheBackoffAlone) {
+    ManualSession s(1s);
+    s.session.start();
+
+    s.session.scheduleReconnect("dropped");
+    EXPECT_EQ(s.manual->nextBackoff(), 1s);
+}
+
+// The delay holds for every attempt of the reconnect, beside the doubling backoff, and is gone once one connects.
+TEST(ManualReconnectAtLeast, ItHoldsAcrossFailedAttemptsAndEndsWithAConnect) {
+    ManualSession s(1s);
+    s.session.start();
+    s.session.scheduleReconnect("policy close", 3s);
+    s.failNext = 2;
+
+    EXPECT_FALSE(s.manual->attempt());
+    EXPECT_EQ(s.manual->nextBackoff(), 3s);  // the backoff is 2 s, below the delay
+    EXPECT_FALSE(s.manual->attempt());
+    EXPECT_EQ(s.manual->nextBackoff(), 4s);  // the backoff has passed it
+
+    EXPECT_TRUE(s.manual->attempt());
+    EXPECT_EQ(s.manual->nextBackoff(), 1s);
+    s.session.scheduleReconnect("dropped");
+    EXPECT_EQ(s.manual->nextBackoff(), 1s) << "the next reconnect does not inherit the delay";
+}
+
+TEST(ManualReconnectAtLeast, TwoSchedulesKeepTheLongerDelay) {
+    ManualSession s(1s);
+    s.session.start();
+
+    s.session.scheduleReconnect("first", 30s);
+    s.session.scheduleReconnect("second", 5s);
+    EXPECT_EQ(s.manual->nextBackoff(), 30s);
+    s.session.scheduleReconnect("third", 45s);
+    EXPECT_EQ(s.manual->nextBackoff(), 45s);
+
+    EXPECT_TRUE(s.manual->attempt());
+    EXPECT_FALSE(s.manual->pending()) << "three schedules were one reconnect";
+}
+
+TEST(ManualReconnectAtLeast, ADelayAboveTheBackoffCapIsKept) {
+    ManualSession s(1s);
+    s.session.start();
+
+    s.session.scheduleReconnect("policy close", WsReconnectSession::kMaxBackoff + 240s);
+    EXPECT_EQ(s.manual->nextBackoff(), 300s);
+}
+
+TEST(ManualReconnectAtLeast, ANegativeDelayIsRefusedAndSchedulesNothing) {
+    ManualSession s(1s);
+    s.session.start();
+
+    EXPECT_THROW(s.session.scheduleReconnect("dropped", -1ms), std::invalid_argument);
+    EXPECT_FALSE(s.manual->pending());
+    EXPECT_EQ(s.manual->nextBackoff(), 1s);
+}
+
+// A reconnect that ConnectFn schedules, as a close during the connect does, is for the reconnect after this one: the attempt
+// that connects does not clear its delay.
+TEST(ManualReconnectAtLeast, ADelayScheduledWhileConnectingOutlivesThatConnect) {
+    const auto manual = std::make_shared<ManualReconnect>();
+    int connects = 0;
+    std::unique_ptr<WsReconnectSession> session;
+    session = std::make_unique<WsReconnectSession>(
+        [&]{ if (++connects == 2) session->scheduleReconnect("closed while connecting", 20s); },
+        []{}, 1s, manual);
+    session->start();
+    session->scheduleReconnect("dropped", 5s);
+
+    EXPECT_TRUE(manual->attempt());
+    EXPECT_TRUE(manual->pending());
+    EXPECT_EQ(manual->nextBackoff(), 20s);
+
+    EXPECT_TRUE(manual->attempt());
+    EXPECT_FALSE(manual->pending());
+    EXPECT_EQ(manual->nextBackoff(), 1s);
+}
+
+TEST(ManualReconnectAtLeast, AfterStopADelayChangesNothing) {
+    ManualSession s(1s);
+    s.session.start();
+    s.session.stop();
+
+    s.session.scheduleReconnect("too late", 30s);
+    EXPECT_FALSE(s.manual->pending());
+    EXPECT_EQ(s.manual->nextBackoff(), 1s);
+}

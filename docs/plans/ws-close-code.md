@@ -100,6 +100,10 @@ there (`ix_ws_connection.hpp` is a header change).
    connect; two schedules keep the larger; a value above `kMaxBackoff` is kept; a negative one throws; a mock
    connection closes with 1008, the close callback schedules with a delay chosen from the code, and the driver reads
    that delay (the issue's "the session's caller reads 1008").
+   Added while doing it, on the code this step rewrites: the worker thread took the pending request before the wait,
+   so a `scheduleReconnect` made during the wait started a second, needless reconnect after the first had connected,
+   while the manual mode made one of them (`TwoSchedulesAreOneReconnect`). Both modes now run one function,
+   `ReconnectCore::attemptPending`, which takes the request at the attempt; the manual tests hold it.
 4. **Revolut X constant and docs.** `revolutx/ws.hpp`; the comments at the declarations changed above; README where it
    shows a close or error callback; `docs/agent-add-exchange.md` if it shows `CloseCb`. `test_revolutx_ws_client.cpp`:
    `static_assert(WS_CLOSE_CONNECTION_LIMIT == 1008)`. Then the clang-tidy gate (`ctest -R '^clang_tidy_'`), the

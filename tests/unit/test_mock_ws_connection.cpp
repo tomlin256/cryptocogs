@@ -18,11 +18,15 @@
 
 #include "mock_ws_connection.hpp"
 
+#include "exchange/common/reconnect_session.hpp"
+
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <future>
+#include <memory>
 #include <optional>
 #include <string>
 #include <thread>
@@ -165,6 +169,34 @@ TEST(MockWsConnection, FireCloseDeliversTheCloseItWasGiven) {
     EXPECT_FALSE(closes[1].from_peer);
     EXPECT_FALSE(closes[2].code.has_value());
     EXPECT_EQ(closes[2].reason, "");
+}
+
+// The close code reaches the caller of a WsReconnectSession as a number, and the delay it chooses from it is the wait before
+// the reconnect: a policy close (1008) waits a minute, a drop waits the session's own backoff.
+TEST(MockWsConnection, ACloseCodeChoosesTheReconnectDelay) {
+    using namespace std::chrono_literals;
+    auto                                conn   = std::make_shared<MockWsConnection>();
+    const auto                          manual = std::make_shared<exchange::ws::ManualReconnect>();
+    exchange::ws::WsReconnectSession    session([conn] { conn->connect(); }, [conn] { conn->disconnect(); }, 1s, manual);
+    std::vector<std::optional<std::uint16_t>> codes;
+    conn->set_on_close([&session, &codes](const exchange::ws::WsClose& close) {
+        codes.push_back(close.code);
+        session.scheduleReconnect(exchange::ws::to_string(close), close.code == 1008 ? 60s : 0s);
+    });
+    session.start();
+
+    conn->fire_open();
+    conn->fire_close(exchange::ws::WsClose{.code = 1008, .reason = "connection limit", .from_peer = true});
+    EXPECT_EQ(codes, (std::vector<std::optional<std::uint16_t>>{1008}));
+    EXPECT_TRUE(manual->pending());
+    EXPECT_EQ(manual->nextBackoff(), 60s);
+    EXPECT_TRUE(manual->attempt());
+
+    conn->fire_open();
+    conn->fire_close("dropped");
+    EXPECT_EQ(codes, (std::vector<std::optional<std::uint16_t>>{1008, std::nullopt}));
+    EXPECT_EQ(manual->nextBackoff(), 1s);
+    session.stop();
 }
 
 // Connections are numbered as IWsConnection says: 0 before the first opens, then 1, 2, and so on, the last open one's after a

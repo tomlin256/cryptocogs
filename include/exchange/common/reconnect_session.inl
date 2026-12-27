@@ -35,6 +35,11 @@ inline bool ReconnectCore::attemptOnce() {
     // reconnect goes on.
     try { disconnect(); } catch (...) {}  // NOLINT(bugprone-empty-catch)
 
+    std::uint64_t schedulesBefore = 0;
+    {
+        const std::lock_guard<std::mutex> lk(mu);
+        schedulesBefore = schedules;
+    }
     try {
         connect();
     } catch (...) {
@@ -44,7 +49,26 @@ inline bool ReconnectCore::attemptOnce() {
     }
     const std::lock_guard<std::mutex> lk(mu);
     backoff = minBackoff;
+    if (schedules == schedulesBefore)
+        atLeast = std::chrono::milliseconds{0};
     return true;
+}
+
+inline bool ReconnectCore::attemptPending() {
+    {
+        const std::lock_guard<std::mutex> lk(mu);
+        if (stopRequested || !reconnectRequested) return false;
+        reconnectRequested = false;
+    }
+    if (attemptOnce()) return true;
+
+    const std::lock_guard<std::mutex> lk(mu);
+    reconnectRequested = true;
+    return false;
+}
+
+inline std::chrono::milliseconds ReconnectCore::nextWait() const {
+    return std::max(backoff, atLeast);
 }
 
 inline void ReconnectCore::workerLoop() {
@@ -53,16 +77,24 @@ inline void ReconnectCore::workerLoop() {
             std::unique_lock<std::mutex> lk(mu);
             cv.wait(lk, [this] { return stopRequested || reconnectRequested; });
             if (stopRequested) return;
-            reconnectRequested = false;
         }
 
         while (true) {
             {
+                // The wait is measured from here. A scheduleReconnect that comes
+                // meanwhile with a longer atLeast wakes this, and the rest of the
+                // longer wait is waited out.
                 std::unique_lock<std::mutex> lk(mu);
-                cv.wait_for(lk, backoff, [this] { return stopRequested; });
-                if (stopRequested) return;
+                const auto began = std::chrono::steady_clock::now();
+                while (true) {
+                    const std::chrono::milliseconds wait = nextWait();
+                    const bool woken = cv.wait_until(lk, began + wait,
+                                                     [this, wait] { return stopRequested || nextWait() != wait; });
+                    if (stopRequested) return;
+                    if (!woken) break;
+                }
             }
-            if (attemptOnce()) break;
+            if (attemptPending()) break;
         }
     }
 }
@@ -87,7 +119,7 @@ inline std::chrono::milliseconds ManualReconnect::nextBackoff() const {
     const auto c = core();
     if (!c) return std::chrono::milliseconds{0};
     const std::lock_guard<std::mutex> lk(c->mu);
-    return c->backoff;
+    return c->nextWait();
 }
 
 inline bool ManualReconnect::attempt() {
@@ -95,18 +127,7 @@ inline bool ManualReconnect::attempt() {
     if (!c) return false;
 
     const std::lock_guard<std::mutex> running(c->attemptMu);
-    {
-        const std::lock_guard<std::mutex> lk(c->mu);
-        if (c->stopRequested || !c->reconnectRequested) return false;
-        // Cleared before the attempt, as the worker thread does, so a reconnect
-        // that ConnectFn itself schedules is still pending when it returns.
-        c->reconnectRequested = false;
-    }
-    if (c->attemptOnce()) return true;
-
-    const std::lock_guard<std::mutex> lk(c->mu);
-    c->reconnectRequested = true;
-    return false;
+    return c->attemptPending();
 }
 
 // ── WsReconnectSession ───────────────────────────────────────────────────────
@@ -159,11 +180,16 @@ inline void WsReconnectSession::stop() {
     try { core_->disconnect(); } catch (...) {}  // NOLINT(bugprone-empty-catch)
 }
 
-inline void WsReconnectSession::scheduleReconnect(const std::string& /*reason*/) {
+inline void WsReconnectSession::scheduleReconnect(const std::string& /*reason*/,
+                                                  const std::chrono::milliseconds atLeast) {
+    if (atLeast < std::chrono::milliseconds{0})
+        throw std::invalid_argument("WsReconnectSession::scheduleReconnect: atLeast is negative");
     {
         const std::lock_guard<std::mutex> lk(core_->mu);
         if (core_->stopRequested) return;
         core_->reconnectRequested = true;
+        core_->atLeast            = std::max(core_->atLeast, atLeast);
+        ++core_->schedules;
     }
     core_->cv.notify_all();
 }
