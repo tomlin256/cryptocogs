@@ -249,4 +249,13 @@ if(CRYPTOCOGS_BUILD_REVOLUTX)
     add_executable(test_revolutx_types test_revolutx_types.cpp)
     target_link_libraries(test_revolutx_types revolutx GTest::gtest_main)
     gtest_discover_tests(test_revolutx_types)
+
+    # Revolut X REST request building + response parsing
+    add_executable(test_revolutx_rest_requests test_revolutx_rest_requests.cpp)
+    target_link_libraries(test_revolutx_rest_requests revolutx GTest::gtest_main)
+    gtest_discover_tests(test_revolutx_rest_requests)
+
+    add_executable(test_revolutx_rest_responses test_revolutx_rest_responses.cpp)
+    target_link_libraries(test_revolutx_rest_responses revolutx GTest::gtest_main)
+    gtest_discover_tests(test_revolutx_rest_responses)
 endif()

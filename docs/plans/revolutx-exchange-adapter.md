@@ -1,6 +1,6 @@
 # Revolut X adapter (REST and WebSocket market data)
 
-**Status:** approved (2026-12-27), in progress: steps 1, 2 and 2a are done.
+**Status:** approved (2026-12-27), in progress: steps 1 to 3 are done.
 
 Closes [#123](https://github.com/tomlin256/cryptocogs/issues/123).
 
@@ -76,7 +76,7 @@ Public (no headers):
 | Order book | `GET /api/2.0/public/order-book/{symbol}` |
 | Tickers | `GET /api/1.0/public/tickers` |
 | Candles | `GET /api/1.0/public/candles/{symbol}` |
-| Trades | `GET /api/1.0/public/trades/all` |
+| Trades | `GET /api/1.0/public/trades/all` (step 3: the deprecated `last-trades` and 1.0 order book are left out) |
 | Currencies, pairs | `GET /api/1.0/public/configuration/currencies`, `.../pairs` |
 
 The venue's client also names `GET /api/1.0/public/last-trades` and a 1.0 public order book, and the reference has a
@@ -224,7 +224,29 @@ the `release-linux-arm64` tree builds and passes under GCC in the `ubuntu-dev` c
 3. **Public REST.** Request and response types for the public endpoints; fixtures captured live from production and
    stored verbatim. The endpoints that answered, and the deprecated ones left out, are recorded here.
    Tests: `test_revolutx_rest_requests.cpp` (method, path, query of each, optional parameters absent when unset) and
-   `test_revolutx_rest_responses.cpp` (each fixture parsed field by field, the ISO-8601 timestamps kept as text).
+   `test_revolutx_rest_responses.cpp` (each fixture parsed field by field).
+
+   What the live calls and a second reading of the reference settled (2026-12-27, one call per path):
+   - All eight public paths answer 200. The six of the reference's "Public market data" section have request types.
+     `GET /api/1.0/public/last-trades` and `GET /api/1.0/public/order-book/{symbol}` are left out: the venue's
+     OpenAPI file marks both deprecated in favour of `trades/all` and the 2.0 order book (read through a summary,
+     not verbatim; the reference's own navigation lists only the six).
+   - The six carry Unix-millisecond timestamps, not ISO-8601 text: only the two deprecated paths answer in ISO-8601.
+     So no public response type keeps a timestamp as text, and section 1's "ISO-8601 strings on public ones" holds
+     for the deprecated pair only.
+   - Every public endpoint takes an optional `region` (`EEA`, `UK`), and the order book, candles, tickers and trades
+     say which region they are for; the same pair has a ticker per region. The request types take it and the
+     response types carry it.
+   - A public order-book level is `{price, quantity, count}`. A pair carries `max_order_size_quote` and `slippage`,
+     which the reference does not list: both are optional fields. A ticker's figures are `""` when the venue has
+     none (822 tickers, 8 of the 10 figures seen empty), so all ten are optional.
+   - **R3 is settled the other way:** the reference's limit configuration does take `time_in_force` (`gtc`, `ioc`),
+     so step 5's limit order has it as an optional field, unset by default.
+   - **R5:** `build()` percent-encodes every query value outside RFC 3986's unreserved set, as the venue's own client
+     does (`encodeURIComponent`): a list's comma is `%2C`, and a cursor, which is base64 and ends in `==`, is safe in
+     a query. The signature is over that encoded text.
+   - A required field that a response lacks is an exception (`nlohmann::json::out_of_range`), not a zero; a required
+     request field left empty (`symbol`) is `std::invalid_argument` from `build()`, naming it.
 4. **Private market data, balances and configuration.** The types for the private reads other than orders.
    Tests: the same two files; fixtures are the venue's documented examples; the `BUYI` side of a book level, a
    balance without `staked`, a top fee tier without `volume_to`, a ticker with `""` fields.
