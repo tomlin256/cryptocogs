@@ -1,6 +1,6 @@
 # Development recipes
 
-Procedures, and how each gate works, that `CLAUDE.md` points to. Not loaded automatically: read one when you need it. The rules themselves are in `CLAUDE.md`.
+Procedures, how each gate works and the fix for what it reports, that `CLAUDE.md` points to. Not loaded automatically: read one when you need it.
 
 The Linux half of the work runs in the `ubuntu-dev` container. `~/src` is bind-mounted at `/work`, so the checkout is `/work/cryptocogs`, and the container user is the Mac user, so nothing it writes is owned by root. To run a script in the container, pipe it to the shell there: `docker exec -i ubuntu-dev bash -s < script.sh`. Do not `docker cp` into it: the file lands owned by root in the sticky `/tmp`, and only `docker exec -u root` removes it.
 

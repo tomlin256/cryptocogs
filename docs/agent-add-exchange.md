@@ -339,8 +339,8 @@ pattern from (and a commit for the non-obvious ones). `<name>` is your slug.
 ## 4 — Conventions to enforce
 
 These apply to every adapter and are easy to miss:
-
-- **File banner** on every `.hpp`/`.inl`/`.cpp` — the exact MIT block from
+- **File banner** on every `.hpp`/`.inl`/`.cpp` — the exact MIT block that every existing file
+  begins with, before `#pragma once`. (Markdown docs are exempt.)
   `CLAUDE.md`, before `#pragma once`. (Markdown docs are exempt.)
 - **`CRYPTOCOGS_BUILD_<NAME>` defaults `ON`**, and is added wherever the root
   `CMakeLists.txt` lists every venue flag (item 8).
