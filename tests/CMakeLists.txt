@@ -736,14 +736,15 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
                      -P ${PROJECT_SOURCE_DIR}/cmake/shared/checks/check_non_target_directives.cmake)
 endif()
 
-# A strict configure of the real project. On CMake 4.5 or later, which reports a directory-wide include path as a
-# non-target-directive and makes that an error under -Werror=author, the check configures the root offline into scratch trees, in the
+# A strict configure of the real project. On every CMake the check configures the root offline with -Werror=deprecated, which must
+# exit 0: no fetched dependency's project is one that CMake reports as deprecated. On CMake 4.5 or later, which reports a
+# directory-wide include path as a non-target-directive and makes that an error under -Werror=author, it configures the root, in the
 # default, asan and tsan configurations, the tests on and the benchmarks where this tree has them: each must exit 0 with no CMake
 # Error, googletest's own calls must be the warnings that the root's demotion makes of them, and none may be for a file of this
 # project. With no flags the configure says nothing about the category. A copy of the root with a directive of its own at the end
 # must still get the error, and so must a parent project that adds cryptocogs and then fetches a dependency of its own that makes
-# the same call, since only the top level demotes. Before 4.5 it is skipped and says so. It is given this tree's compiler, generator
-# and dependency sources, as test_warning_option is (the benchmark's sources are named above), so it compiles nothing and needs no
+# the same call, since only the top level demotes. Before 4.5 those cases are skipped and it says so. It is given this tree's
+# compiler, generator and dependency sources, as test_warning_option is (the benchmark's sources are named above), so it compiles nothing and needs no
 # network. Top level only.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_test(NAME test_strict_configure

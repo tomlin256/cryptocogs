@@ -1,5 +1,6 @@
-# check_strict_configure.cmake — test_strict_configure: a strict configure of the real project succeeds on CMake 4.5 or later, with
-# the dependencies' own non-target directives as warnings, and with nothing demoted for this project's files or for a parent's.
+# check_strict_configure.cmake — test_strict_configure: a configure of the real project reports no deprecation, and on CMake 4.5 or
+# later a strict one succeeds, with the dependencies' own non-target directives as warnings, and with nothing demoted for this
+# project's files or for a parent's.
 #
 # Run by ctest as
 #
@@ -16,14 +17,18 @@
 # dependencies taken from the sources the running build already has, so it needs no network and compiles nothing. Every tree is
 # made in <scratch>/build/<name>, and the names claim no platform, so the build-tree guard does not examine them.
 #
-# What it holds:
+# What it holds, on every CMake:
 #
-#   - with the strict flags, in the default, asan and tsan configurations, the tests on and, where the running tree has google
-#     benchmark (GOOGLEBENCHMARK_SRC), the benchmarks too: the configure exits 0 and prints no CMake Error; it prints at least one
-#     CMake Warning (non-target-directive) for a file of googletest, and every report is for a file of a fetched dependency, none
-#     for a file of this project. These three add -Wno-error=deprecated: backward-cpp v1.6 and CLI11 v2.4.2, which the tests fetch,
-#     ask for a CMake older than 3.10, which CMake reports as a deprecation, and -Werror=author makes that an error too
-#     (cryptocogs#26);
+#   - with -Werror=deprecated alone, the tests on and, where the running tree has google benchmark (GOOGLEBENCHMARK_SRC), the
+#     benchmarks too: the configure exits 0. A fetched dependency whose project asks for a CMake older than 3.10 is reported as a
+#     deprecation and fails it: the cure is a release that asks for a newer one or, for a dependency with none, fetching its source
+#     without adding its project, as tests/CMakeLists.txt does for backward-cpp.
+#
+# And on CMake 4.5 or later:
+#
+#   - with the strict flags, in the default, asan and tsan configurations, the tests and the benchmarks as above: the configure
+#     exits 0 and prints no CMake Error; it prints at least one CMake Warning (non-target-directive) for a file of googletest, and
+#     every report is for a file of a fetched dependency, none for a file of this project;
 #   - with no flags the configure says nothing about the category: the demotion changes nothing where the category is off;
 #   - a copy of the root with a directive of its own at the end: with the flags its configure fails, with one CMake Error
 #     (non-target-directive) for that file and no other error, so the demotion stops at what the root fetches;
@@ -31,7 +36,9 @@
 #     of its own that makes a non-target directive: with the flags its configure fails, with one CMake Error (non-target-directive)
 #     for that dependency's file and no other error, and without them it configures. cryptocogs demotes nothing for its parent.
 #
-# Before CMake 4.5 the category does not exist and the check is skipped, with a status line that says so. The directives that it
+# Before CMake 4.5 the category does not exist: the check ends after the deprecation case, with a status line that says so.
+#
+# The directives that it
 # writes into projects are text here, so test_non_target_directives is told not to read this file. The name of the call that
 # declares a dependency is kept out of this file's text: test_ci_cache_key and test_readme_dependencies read a file that contains
 # the call as one that pins a dependency.
@@ -50,11 +57,6 @@ foreach(required IN ITEMS SOURCE_DIR SCRATCH_ROOT GENERATOR CXX NLOHMANN_JSON_SR
             "-P check_strict_configure.cmake")
     endif()
 endforeach()
-
-if(CMAKE_VERSION VERSION_LESS 4.5)
-    message(STATUS "test_strict_configure: skipped: CMake ${CMAKE_VERSION} has no non-target-directive category, which came with 4.5")
-    return()
-endif()
 
 set(strict_flags -Werror=author -Werror=deprecated)
 list(JOIN strict_flags " " flags_text)
@@ -181,10 +183,28 @@ function(expect_one_error label rc text source file meaning)
     set(failures "${failures}" PARENT_SCOPE)
 endfunction()
 
+# ── the real project, deprecations as errors, on every CMake ─────────────────
+configure_root(run deprecated -Werror=deprecated)
+math(EXPR cases "${cases} + 1")
+if(NOT run_rc EQUAL 0)
+    string(APPEND failures "\n  deprecated: -Werror=deprecated on the real project exited ${run_rc}, want 0: CMake reports a "
+                           "deprecation in this project's CMake code or in a fetched dependency's:\n    ${run_text}")
+endif()
+
+if(CMAKE_VERSION VERSION_LESS 4.5)
+    file(REMOVE_RECURSE "${scratch}")
+    if(NOT failures STREQUAL "")
+        message(FATAL_ERROR "test_strict_configure: the configure does not hold on CMake ${CMAKE_VERSION}:${failures}")
+    endif()
+    message(STATUS "test_strict_configure: ok (1 configure with -Werror=deprecated on CMake ${CMAKE_VERSION}); the strict cases are "
+                   "skipped: CMake ${CMAKE_VERSION} has no non-target-directive category, which came with 4.5")
+    return()
+endif()
+
 # ── the real project, strict, in each configuration ──────────────────────────
 foreach(mode IN ITEMS OFF asan tsan)
     set(name "strict-${mode}")
-    configure_root(run "${name}" -DCRYPTOCOGS_SANITIZE=${mode} ${strict_flags} -Wno-error=deprecated)
+    configure_root(run "${name}" -DCRYPTOCOGS_SANITIZE=${mode} ${strict_flags})
     math(EXPR cases "${cases} + 1")
     reports(found "${run_text}" "${SOURCE_DIR}")
     describe(shown ${found})
@@ -286,4 +306,5 @@ file(REMOVE_RECURSE "${scratch}")
 if(NOT failures STREQUAL "")
     message(FATAL_ERROR "test_strict_configure: the strict configure, ${flags_text}, does not hold on CMake ${CMAKE_VERSION}:${failures}")
 endif()
-message(STATUS "test_strict_configure: ok (${cases} configures with ${flags_text} on CMake ${CMAKE_VERSION})")
+message(STATUS "test_strict_configure: ok (${cases} configures, one with -Werror=deprecated and the others with ${flags_text}, on "
+               "CMake ${CMAKE_VERSION})")
