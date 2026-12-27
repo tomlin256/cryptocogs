@@ -48,7 +48,7 @@ set(PROJECT_LIBRARIES "libexchange_common.a|libkraken.a")
 
 # A project in SCRATCH/<case>/project. Each of FILES, EMPTY_DIRS and LINKS (paths under the prefix; a link is a symbolic link to
 # the project's own include/, a directory) is installed by install(DIRECTORY), and a project given none has no rule of its own.
-# DEPENDENCY adds a dependency whose own rules install the two files that backward-cpp v1.6 installs, declared EXCLUDE_FROM_ALL
+# DEPENDENCY adds a dependency whose own rules install two files (those that backward-cpp v1.6's do), declared EXCLUDE_FROM_ALL
 # when that is given too. RULES is more of the project's CMake code.
 function(write_project case)
     cmake_parse_arguments(PARSE_ARGV 1 arg "DEPENDENCY;EXCLUDE_FROM_ALL" "RULES" "FILES;EMPTY_DIRS;LINKS")
@@ -223,8 +223,8 @@ set(CHECKS_LIST "/usr/local/include/backward.hpp\n")
 write_project(only_the_project FILES ${PROJECT_FILES})
 expect_check(only_the_project ACCEPT MANIFEST "${PERSONS_LIST}")
 
-# A dependency whose own install() rules are unconditional, declared EXCLUDE_FROM_ALL: its rules do not run. The project relies
-# on this for backward-cpp, and this proves it on the CMake that runs the suite.
+# A dependency whose own install() rules are unconditional, declared EXCLUDE_FROM_ALL: its rules do not run. It is the way to
+# keep out a dependency that has no option for its rules, and this proves it on the CMake that runs the suite.
 write_project(dependency_excluded_from_all FILES ${PROJECT_FILES} DEPENDENCY EXCLUDE_FROM_ALL)
 expect_check(dependency_excluded_from_all ACCEPT)
 

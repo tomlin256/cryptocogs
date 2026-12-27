@@ -26,9 +26,9 @@ endif()
 
 project(CRYPTOCOGS VERSION 5.3.0 LANGUAGES CXX)
 
-# Allow fetched dependencies that ask for less than CMake 3.5: CMake 4 removed compatibility below it and
-# stops on them. backward-cpp v1.6 says 3.0 and ixwebsocket v13.0.0 says 3.4.1...3.17.2 (plan cmake4-cxx23). This stays
-# with the floor at 4.0: the floor is this project's, not theirs.
+# Allow a fetched dependency that asks for less than CMake 3.5: CMake 4 removed compatibility below it and
+# stops on one. ixwebsocket v13.0.0 says 3.4.1...3.17.2 (plan cmake4-cxx23). This stays with the floor at 4.0: the
+# floor is this project's, not theirs.
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
 # CMake 4.5 reports a directory-wide option, definition or include path as a non-target-directive, and -Werror=author (or its older

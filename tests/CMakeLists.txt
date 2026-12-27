@@ -1,20 +1,22 @@
 #-------------------------------------------------------------------------------
 # backward-cpp (stack traces on crash for example programs)
 #
-# EXCLUDE_FROM_ALL keeps backward-cpp out of this project's install: its own install() rules put backward.hpp and
-# BackwardConfig.cmake into the prefix, and no option turns them off, but a directory added EXCLUDE_FROM_ALL contributes no
-# install rules. Its two libraries are then built only for a target that links one, and none does: add_backward() below gives
-# example_backward backward-cpp's include directory, definitions and link libraries, not a library of its own. test_install_prefix
-# holds the prefix to this project's files.
+# The source is fetched and its project is not added: SOURCE_SUBDIR names a directory that backward-cpp does not have, and
+# FetchContent adds nothing where it finds no CMakeLists.txt. backward-cpp's own CMakeLists.txt asks for CMake 3.0, which CMake
+# reports as a deprecation, and its install() rules, which no option turns off, would put backward.hpp and BackwardConfig.cmake
+# into this project's prefix (test_install_prefix holds the prefix to this project's files). BackwardConfig.cmake, the file that
+# CMakeLists.txt itself includes, is included here instead: it looks for the optional libraries and defines add_backward(), which
+# below gives example_backward backward-cpp's include directory, definitions and link libraries.
 #-------------------------------------------------------------------------------
 
 FetchContent_Declare(
   backward
   GIT_REPOSITORY https://github.com/bombela/backward-cpp.git
   GIT_TAG        v1.6
-  EXCLUDE_FROM_ALL
+  SOURCE_SUBDIR  not-added-as-a-project
 )
 FetchContent_MakeAvailable(backward)
+include(${backward_SOURCE_DIR}/BackwardConfig.cmake)
 
 #-------------------------------------------------------------------------------
 # Find spdlog
