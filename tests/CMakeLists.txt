@@ -432,7 +432,7 @@ endif()
 #-------------------------------------------------------------------------------
 
 # Claude Code loads the root CLAUDE.md whole at the start of every session, and a CLAUDE.md in a subdirectory when it first reads a
-# file there, keeping only the start of one past 40000 characters. The copy's check holds the root to 15750 bytes and every CLAUDE.md
+# file there, keeping only the start of one past 40000 characters. The copy's check holds the root to 6000 bytes and every CLAUDE.md
 # in the checkout to 38000 characters, a margin below that cut, so that a docs step that appends to the file is stopped by a test. It
 # finds CLAUDE.md by glob and names no file, so test_ci_paths does not count it as read: the workflows ignore the root one, and a push that
 # changes only that file skips this test. A plain script, so it runs in every tree. Top level only, where the checkout it reads is
@@ -441,7 +441,7 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_test(NAME test_claude_md_budget
              COMMAND ${CMAKE_COMMAND}
                      -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
-                     -DROOT_BYTES=15750
+                     -DROOT_BYTES=6000
                      -DFILE_CHARS=38000
                      -P ${PROJECT_SOURCE_DIR}/cmake/shared/checks/check_claude_md_budget.cmake)
 endif()
