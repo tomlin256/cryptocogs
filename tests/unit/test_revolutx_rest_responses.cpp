@@ -286,8 +286,9 @@ TEST(RevolutXBalancesTest, StakedIsEmptyWhenTheVenueDoesNotSendIt) {
     const auto r = parsed<RevolutXBalances>(revolutx_fixtures::BALANCES_JSON);
     ASSERT_EQ(r.balances.size(), 3U);
     EXPECT_FALSE(r.balances[0].staked.has_value());  // BTC
-    ASSERT_HAS_VALUE(r.balances[1].staked);          // ETH
-    EXPECT_DOUBLE_EQ(*r.balances[1].staked, 32.0);
+    const auto& eth_staked = r.balances[1].staked;   // ETH
+    ASSERT_HAS_VALUE(eth_staked);
+    EXPECT_DOUBLE_EQ(*eth_staked, 32.0);
     EXPECT_FALSE(r.balances[2].staked.has_value());  // USD
 }
 
@@ -337,8 +338,9 @@ TEST(RevolutXFeeTiersTest, ParsesBothGroups) {
     ASSERT_EQ(spot.tiers.size(), 3U);
     EXPECT_EQ(spot.tiers[1].tier, 1);
     EXPECT_DOUBLE_EQ(spot.tiers[1].volume_from, 10000000.0);
-    ASSERT_HAS_VALUE(spot.tiers[1].volume_to);
-    EXPECT_DOUBLE_EQ(*spot.tiers[1].volume_to, 50000000.0);
+    const auto& volume_to = spot.tiers[1].volume_to;
+    ASSERT_HAS_VALUE(volume_to);
+    EXPECT_DOUBLE_EQ(*volume_to, 50000000.0);
     EXPECT_DOUBLE_EQ(spot.tiers[1].maker_fee, 0.0);
     EXPECT_DOUBLE_EQ(spot.tiers[1].taker_fee, 0.0004);
 }
@@ -424,12 +426,13 @@ TEST(RevolutXTickersTest, ParsesTheDocumentedPrivateExampleWhichHasNoRegion) {
     ASSERT_EQ(r.tickers.size(), 2U);
     EXPECT_EQ(r.tickers[0].symbol, "BTC/USD");
     EXPECT_FALSE(r.tickers[0].region.has_value());
-    ASSERT_HAS_VALUE(r.tickers[0].index_price);
-    EXPECT_DOUBLE_EQ(*r.tickers[0].index_price, 0.02);
-    ASSERT_HAS_VALUE(r.tickers[0].volume_24h);
-    EXPECT_DOUBLE_EQ(*r.tickers[0].volume_24h, 123456.78);
-    ASSERT_HAS_VALUE(r.tickers[0].quote_volume_24h);
-    EXPECT_DOUBLE_EQ(*r.tickers[0].quote_volume_24h, 2469.1356);
+    const auto& btc = r.tickers[0];
+    ASSERT_HAS_VALUE(btc.index_price);
+    EXPECT_DOUBLE_EQ(*btc.index_price, 0.02);
+    ASSERT_HAS_VALUE(btc.volume_24h);
+    EXPECT_DOUBLE_EQ(*btc.volume_24h, 123456.78);
+    ASSERT_HAS_VALUE(btc.quote_volume_24h);
+    EXPECT_DOUBLE_EQ(*btc.quote_volume_24h, 2469.1356);
 }
 
 TEST(RevolutXTickersTest, TheDocumentedEmptyStringFieldsAreEmptyOptionals) {

@@ -175,6 +175,9 @@ if(CRYPTOCOGS_BUILD_REVOLUTX)
         revolutx/types.cpp
         revolutx/rest_api.cpp
         revolutx/rest_client.cpp
+        # WebSocket market data on the generic ExchangeWsClient of exchange_common; no ixwebsocket link (a caller
+        # builds the IxWsConnection and passes it in).
+        revolutx/ws.cpp
     )
     add_library(cryptocogs::revolutx ALIAS revolutx)
     # exchange_http supplies the shared CurlHttpClient (and libcurl, PUBLIC).

@@ -23,6 +23,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -70,7 +71,10 @@ struct MapResult {
 };
 // A result with no fields, as a cancel's: from_json would throw on any body, so a 204 must not reach it.
 struct EmptyResult {
-    static EmptyResult from_json(const json& j) { return j.at("never").get<int>() == 0 ? EmptyResult{} : EmptyResult{}; }
+    static EmptyResult from_json(const json& j) {
+        std::ignore = j.at("never").get<int>();
+        return {};
+    }
 };
 
 constexpr std::string_view ERROR_BODY =

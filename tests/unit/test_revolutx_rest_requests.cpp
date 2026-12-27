@@ -342,7 +342,7 @@ TEST(RevolutXPlaceOrderRequestTest, LimitByBaseSizePostOnly) {
     RevolutXLimitOrder limit;
     limit.price                  = "50000.50";
     limit.base_size              = "0.1";
-    limit.execution_instructions = {RevolutXExecutionInstruction::PostOnly};
+    limit.execution_instructions.emplace(1, RevolutXExecutionInstruction::PostOnly);
     EXPECT_EQ(order(Side::Sell, limit).to_json(), json::parse(revolutx_fixtures::PLACE_LIMIT_BASE_POST_ONLY_REQUEST_JSON));
 }
 

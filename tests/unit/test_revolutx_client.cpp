@@ -157,7 +157,7 @@ TEST(RevolutXClient, TheSignatureCoversTheQueryThatIsSent) {
 
     RevolutXActiveOrdersRequest req;
     req.symbols      = {"BTC-USD", "ETH-USD"};
-    req.order_states = {RevolutXOrderStatus::New};
+    req.order_states.push_back(RevolutXOrderStatus::New);
     const auto resp  = client.execute(req, test_creds());
 
     EXPECT_EQ(sent.query, "symbols=BTC-USD%2CETH-USD&order_states=new");

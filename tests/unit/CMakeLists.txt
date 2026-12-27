@@ -263,4 +263,10 @@ if(CRYPTOCOGS_BUILD_REVOLUTX)
     add_executable(test_revolutx_client test_revolutx_client.cpp)
     target_link_libraries(test_revolutx_client revolutx GTest::gtest_main)
     gtest_discover_tests(test_revolutx_client)
+
+    # Revolut X WebSocket: requests, descriptor, events, the error tap and the subscribe lifecycle (MockWsConnection
+    # only, no network). Links only revolutx (reaches the IWsConnection interface via exchange_common).
+    add_executable(test_revolutx_ws_client test_revolutx_ws_client.cpp)
+    target_link_libraries(test_revolutx_ws_client revolutx GTest::gtest_main)
+    gtest_discover_tests(test_revolutx_ws_client)
 endif()

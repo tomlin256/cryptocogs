@@ -1,6 +1,6 @@
 # Revolut X adapter (REST and WebSocket market data)
 
-**Status:** approved (2026-12-27), in progress: steps 1 to 7 are done.
+**Status:** approved (2026-12-27), in progress: steps 1 to 8 are done.
 
 Closes [#123](https://github.com/tomlin256/cryptocogs/issues/123).
 
@@ -308,6 +308,33 @@ the `release-linux-arm64` tree builds and passes under GCC in the `ubuntu-dev` c
    does not print, is made from the contract's schema and marked synthetic.
    Also here: `asan-` and `tsan-linux-arm64` in the container with CI's options, and the clang-tidy gate
    (`ctest -R '^clang_tidy_'`) on the Mac.
+
+   As built:
+   - **The tap reports every error frame, not only one with no `subscription_id`** (D10a widened). Reading
+     `ExchangeWsClient::on_raw_message` showed a second way to lose one: an error that names a subscription is a
+     `MethodResponse`, and the client drops a `MethodResponse` that no request waits for, which is what the answer
+     to a refused unsubscribe (`subscription_not_found`) is, and an error that arrives after its subscribe timed
+     out. So an error that answers a subscribe still waiting both settles it `ok == false` and reaches the error
+     callback; `RevolutXWsError::subscription_id` tells the two apart. A test holds each case.
+   - An exception from the caller's error callback, on the transport's thread, is given to the `IWsErrorHandler`
+     with the frame, and the frame is still forwarded; the factory makes the default handler when given none, so the
+     tap and the client share one.
+   - `seq` and `limit` are `std::optional`: a resync has neither, and an absent value is not a zero.
+   - A subscribe request refuses, in `to_json()`, what the venue would refuse for a missing field: an empty symbol, a
+     `limit` outside 1 to 50 (the default, 0, is "not set"), no ticker symbols, a ticker symbol that is empty or has
+     a comma.
+   - A tickers frame called a `delta` is refused: the channel has none.
+   - Fixtures: the guide's examples (its pages were read as Markdown, `<page>.md`, 2026-12-27). Three are
+     synthetic and say so: the subscribe ack, a delta with no levels, and a ticker snapshot with `last_price` only.
+   - The clang-tidy gate, first run here, found ten findings, eight of them in steps 3 to 5 (so the pushed
+     `clang-tidy.yml` runs of those steps are red): two helpers of `rest_api.cpp` returned a `const&` parameter
+     (`bugprone-return-const-ref-from-parameter`; they return a copy), a ternary with equal arms in a test, and
+     optionals read through a vector index after `ASSERT_HAS_VALUE` (the check does not follow the index; a named
+     reference does). All fixed in this step; the gate is green, 127 of 127.
+   - `asan-linux-arm64` (1084 tests) and `tsan-linux-arm64` (1083) pass in the container with CI's options. The
+     first ASan build stopped on GCC 13's `-Werror=array-bounds` for a one-element initialiser list assigned to a
+     vector in two tests (the instrumented copy is read as past the end of the one-element array); the two lines add
+     the element instead.
 9. **Examples.** `revolutx_rest_client_example`: a subcommand for each public endpoint, and `balances` and
    `active-orders` with `--credentials <name>`. `revolutx_ws_client_example`: `book <symbol> --limit N` and
    `tickers <symbols>`, with `--credentials <name>` (the venue signs every connection), a 10 s ping and the header

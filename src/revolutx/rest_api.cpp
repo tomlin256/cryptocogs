@@ -81,8 +81,8 @@ private:
     std::string text_;
 };
 
-// `value`, or an exception naming the field of the request type that must be set.
-const std::string& required(const std::string& value, const std::string_view request, const std::string_view field) {
+// A copy of `value`, or an exception naming the field of the request type that must be set.
+std::string required(const std::string& value, const std::string_view request, const std::string_view field) {
     if (value.empty()) {
         std::string msg(request);
         msg.append(": ").append(field).append(" is required and is empty");
@@ -203,8 +203,8 @@ void put_size(json& config, const std::string_view configuration,
     config[base ? "base_size" : "quote_size"] = value;
 }
 
-// A required decimal string of the order: not "".
-const std::string& order_text(const std::string& value, const std::string_view field) {
+// A copy of a required decimal string of the order: not "".
+std::string order_text(const std::string& value, const std::string_view field) {
     if (value.empty()) refuse(field, "is required and is empty");
     return value;
 }
