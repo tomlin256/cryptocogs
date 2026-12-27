@@ -1,6 +1,6 @@
 # Revolut X adapter (REST and WebSocket market data)
 
-**Status:** proposed
+**Status:** approved (2026-12-27), not started. Rob: "your proposals are fine; don't start work yet".
 
 Closes [#123](https://github.com/tomlin256/cryptocogs/issues/123).
 
@@ -301,12 +301,12 @@ A release (5.3.0: a new library, no existing type changes) is not part of this p
 - **Assumption:** the label `revolutx` is added to the repo's area labels. No milestone fits a new venue, so the
   issue has none.
 
-## 5. Questions for Rob
+## 5. Decisions (Rob, 2026-12-27)
 
-1. The slug `revolutx` and the scope above (REST and the two WebSocket channels; replace, TWAP, RFQ, sub-accounts,
-   volume, transactions and `list_subscriptions` left out): as proposed?
-2. Credentials file: `private_key_file` as a path to the PEM (proposed), or the PEM text inline?
-3. Is there an API key (with `ws.md.read`) to run the two live checks of R1, and is a 5.3.0 release wanted at the
-   end?
-4. D13 changes `IxWsConnection` inside this plan (step 7). Agreed, or should it be an issue and plan of its own that
-   this one waits for?
+1. The slug is `revolutx`, and the scope is as written in section 1: REST and the two WebSocket channels; replace,
+   TWAP, RFQ, sub-accounts, volume, transactions and `list_subscriptions` are left out.
+2. The credentials file holds `private_key_file`, a path to the PEM (D2).
+3. The `IxWsConnection` change (D13) is step 7 of this plan.
+
+Still open, and neither holds up a step before 9: whether there is an API key (with `ws.md.read`) for the two live
+checks of R1, and whether a 5.3.0 release follows.
