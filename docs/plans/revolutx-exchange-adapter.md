@@ -1,6 +1,6 @@
 # Revolut X adapter (REST and WebSocket market data)
 
-**Status:** approved (2026-12-27), in progress: steps 1 and 2 are done.
+**Status:** approved (2026-12-27), in progress: steps 1, 2 and 2a are done.
 
 Closes [#123](https://github.com/tomlin256/cryptocogs/issues/123).
 
@@ -191,7 +191,8 @@ tests/examples/revolutx/    revolutx_rest_client_example.cpp  revolutx_ws_client
 tests/readme_snippets/      revolutx_rest.cpp  revolutx_rest_private.cpp  revolutx_ws.cpp
 ```
 
-Outside the adapter, only `include/exchange/common/ix_ws_connection.hpp` and its test change (D13).
+Outside the adapter, `include/exchange/common/ix_ws_connection.hpp` and its test change (D13), and base64 moves to
+`include/exchange/common/base64.hpp` (step 2a).
 
 ## 3. Steps
 
@@ -211,6 +212,15 @@ the `release-linux-arm64` tree builds and passes under GCC in the `ubuntu-dev` c
    Tests, `test_revolutx_types.cpp`: every enumerator to its wire string and back; an unknown string throws; the
    `static_assert`s; the parser on a `data` body, a bare array, a bare map, a 204, each documented error status, and
    a non-JSON error body.
+2a. **One base64 for every adapter** (Rob, 2026-12-27, during step 3: "base64_encode ... is clearly not revolut
+   specific ... move common base64 utils to common place"). Step 1 had written a third copy of `base64_encode`
+   beside Kraken's and Coinbase's (each of those also had the same `base64_decode`). `exchange::base64_encode` and
+   `exchange::base64_decode` (`exchange/common/base64.hpp`, in `exchange_common`, taking `std::string_view`) replace
+   all three; `detail::base64_encode` and `detail::base64_decode` leave Kraken's and Coinbase's `auth.hpp`.
+   Tests: the known-answer tests of the two venue files move to one `test_base64.cpp` (RFC 4648's vectors, the
+   high-bit bytes, the 88-character secret, the round trip), registered outside the venue guards, with three new
+   ones for what the decoder does with a character outside the alphabet, with text after padding and with leftover
+   bits; the venues' signature known-answer tests are unchanged and still pass through both functions.
 3. **Public REST.** Request and response types for the public endpoints; fixtures captured live from production and
    stored verbatim. The endpoints that answered, and the deprecated ones left out, are recorded here.
    Tests: `test_revolutx_rest_requests.cpp` (method, path, query of each, optional parameters absent when unset) and

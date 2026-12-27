@@ -9,6 +9,7 @@
 
 #include "exchange/revolutx/auth.hpp"
 
+#include "exchange/common/base64.hpp"
 #include "exchange/common/credentials_file.hpp"
 
 #include <array>
@@ -85,30 +86,6 @@ std::string_view method_str(const exchange::rest::HttpRequest::Method m) {
 
 namespace detail {
 
-std::string base64_encode(const std::string_view bytes) {
-    constexpr std::string_view chars =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    const std::size_t len = bytes.size();
-    std::string out;
-    out.reserve(((len + 2) / 3) * 4);
-    // Each byte goes through unsigned char to unsigned int before it is shifted: a
-    // plain char may be negative, and a shift of a signed value is what
-    // bugprone-signed-bitwise objects to.
-    const auto at = [bytes](const std::size_t i) {
-        return static_cast<unsigned int>(static_cast<unsigned char>(bytes[i]));
-    };
-    for (std::size_t i = 0; i < len; i += 3) {
-        unsigned int val = at(i) << 16;
-        if (i + 1 < len) val |= at(i + 1) << 8;
-        if (i + 2 < len) val |= at(i + 2);
-        out.push_back(chars[(val >> 18) & 63U]);
-        out.push_back(chars[(val >> 12) & 63U]);
-        out.push_back(i + 1 < len ? chars[(val >> 6) & 63U] : '=');
-        out.push_back(i + 2 < len ? chars[val & 63U] : '=');
-    }
-    return out;
-}
-
 std::string revolutx_prehash(const std::string_view timestamp,
                              const std::string_view method,
                              const std::string_view path,
@@ -145,7 +122,7 @@ std::string ed25519_sign(const std::string_view private_key_pem, const std::stri
 }
 
 std::string ed25519_sign_base64(const std::string_view private_key_pem, const std::string_view message) {
-    return base64_encode(ed25519_sign(private_key_pem, message));
+    return exchange::base64_encode(ed25519_sign(private_key_pem, message));
 }
 
 } // namespace detail

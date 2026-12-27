@@ -8,7 +8,7 @@
 // =============================================================================
 //
 // Verifies exchange::revolutx::rest::RevolutXAuth, RevolutXCredentials and the
-// Ed25519 / base64 / prehash primitives of auth.hpp.
+// Ed25519 / prehash primitives of auth.hpp.
 //
 // The venue publishes a signed message but not the key that signed it, so there
 // is no signature of the venue's to compare with. The proof is by construction:
@@ -18,6 +18,7 @@
 //     the key's public half, over a prehash assembled here from the request.
 
 #include "exchange/revolutx/auth.hpp"
+#include "exchange/common/base64.hpp"
 #include "exchange/common/rest.hpp"
 
 #include "revolutx_test_keys.hpp"
@@ -57,26 +58,6 @@ std::string test_pem() { return revolutx_test::ed25519_pem_from_seed(revolutx_te
 
 RevolutXAuth fixed_auth() {
     return RevolutXAuth{{std::string(TEST_API_KEY), test_pem()}, [] { return FIXED_MS; }};
-}
-
-// Undoes base64_encode, for the tests that check a signature header. Throws on a character outside the alphabet.
-std::string base64_decode(const std::string_view in) {
-    constexpr std::string_view chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string  out;
-    unsigned int val  = 0;
-    unsigned int bits = 0;
-    for (const char c : in) {
-        if (c == '=') break;
-        const auto pos = chars.find(c);
-        if (pos == std::string_view::npos) throw std::runtime_error("base64_decode: not base64");
-        val = ((val << 6U) | static_cast<unsigned int>(pos)) & 0xFFFFFFU;
-        bits += 6;
-        if (bits >= 8) {
-            bits -= 8;
-            out.push_back(static_cast<char>((val >> bits) & 0xFFU));
-        }
-    }
-    return out;
 }
 
 // What a callable throws, as text; "" when it throws nothing. E is the type it must throw: another type escapes.
@@ -119,23 +100,6 @@ private:
 };
 
 } // namespace
-
-// ── base64 ────────────────────────────────────────────────────────────────────
-
-TEST(RevolutXBase64, Rfc4648Vectors) {
-    EXPECT_EQ(detail::base64_encode(""), "");
-    EXPECT_EQ(detail::base64_encode("f"), "Zg==");
-    EXPECT_EQ(detail::base64_encode("fo"), "Zm8=");
-    EXPECT_EQ(detail::base64_encode("foo"), "Zm9v");
-    EXPECT_EQ(detail::base64_encode("foob"), "Zm9vYg==");
-    EXPECT_EQ(detail::base64_encode("fooba"), "Zm9vYmE=");
-    EXPECT_EQ(detail::base64_encode("foobar"), "Zm9vYmFy");
-}
-
-TEST(RevolutXBase64, BytesAbove127) {
-    // 0xFB 0xFF 0xFE: every byte has its top bit set, and the groups reach '+' and '/'.
-    EXPECT_EQ(detail::base64_encode(revolutx_test::string_from_hex("fbfffe")), "+//+");
-}
 
 // ── Ed25519 ───────────────────────────────────────────────────────────────────
 
@@ -208,7 +172,7 @@ TEST(RevolutXAuth, SetsTheThreeHeaders) {
     EXPECT_EQ(req.headers.at("X-Revx-Timestamp"), "1765360896219");
     EXPECT_EQ(req.headers.size(), 3U);  // a GET has no body, so no Content-Type
     EXPECT_TRUE(revolutx_test::ed25519_verifies(test_pem(), "1765360896219GET/api/1.0/balances",
-                                                base64_decode(req.headers.at("X-Revx-Signature"))));
+                                                exchange::base64_decode(req.headers.at("X-Revx-Signature"))));
 }
 
 TEST(RevolutXAuth, SignsTheQueryOfAGet) {
@@ -219,7 +183,7 @@ TEST(RevolutXAuth, SignsTheQueryOfAGet) {
     req.query = "symbols=BTC-USD,ETH-USD&limit=10";
     auth.sign(req);
 
-    const std::string signature = base64_decode(req.headers.at("X-Revx-Signature"));
+    const std::string signature = exchange::base64_decode(req.headers.at("X-Revx-Signature"));
     EXPECT_TRUE(revolutx_test::ed25519_verifies(
         test_pem(), "1765360896219GET/api/1.0/orders/activesymbols=BTC-USD,ETH-USD&limit=10", signature));
     // The same request without its query is another message.
@@ -238,7 +202,7 @@ TEST(RevolutXAuth, SignsTheBodyOfAPostAndSetsItsContentType) {
     EXPECT_EQ(req.headers.at("Content-Type"), "application/json");
     EXPECT_EQ(req.body, R"({"symbol":"BTC-USD"})");  // sign() leaves what it signed as it was
     EXPECT_TRUE(revolutx_test::ed25519_verifies(test_pem(), R"(1765360896219POST/api/1.0/orders{"symbol":"BTC-USD"})",
-                                                base64_decode(req.headers.at("X-Revx-Signature"))));
+                                                exchange::base64_decode(req.headers.at("X-Revx-Signature"))));
 }
 
 TEST(RevolutXAuth, KeepsAContentTypeTheCallerChose) {
@@ -264,7 +228,7 @@ TEST(RevolutXAuth, SignsADelete) {
 
     EXPECT_FALSE(req.headers.contains("Content-Type"));
     EXPECT_TRUE(revolutx_test::ed25519_verifies(test_pem(), "1765360896219DELETE/api/1.0/orders/abc-123",
-                                                base64_decode(req.headers.at("X-Revx-Signature"))));
+                                                exchange::base64_decode(req.headers.at("X-Revx-Signature"))));
 }
 
 TEST(RevolutXAuth, TheDefaultClockIsInMilliseconds) {

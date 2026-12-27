@@ -9,6 +9,8 @@
 
 #include "exchange/kraken/auth.hpp"
 
+#include "exchange/common/base64.hpp"
+
 #include "exchange/common/credentials_file.hpp"
 
 #include <nlohmann/json.hpp>
@@ -30,50 +32,6 @@ namespace exchange::kraken::rest {
 // ── Crypto utilities ─────────────────────────────────────────────────────────
 
 namespace detail {
-
-std::string base64_decode(const std::string& in) {
-    std::string out;
-    // val takes every 6-bit group and is never reduced, so after the fifth
-    // character it has shifted out of 31 bits. A signed int is undefined
-    // behaviour there (issue #23); unsigned wraps, and only the low 12 bits are
-    // ever read below (bits is 0, 2 or 4 when a byte is emitted).
-    unsigned int val = 0;
-    int bits = -8;
-    static const std::string chars =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    for (unsigned char c : in) {
-        if (c == '=') break;
-        auto pos = chars.find(c);
-        if (pos == std::string::npos) continue;
-        val = (val << 6) + static_cast<unsigned int>(pos);
-        bits += 6;
-        if (bits >= 0) {
-            // bits is signed only because it starts below zero; it is 0, 2 or 4 here.
-            out.push_back(static_cast<char>((val >> static_cast<unsigned int>(bits)) & 0xFF));
-            bits -= 8;
-        }
-    }
-    return out;
-}
-
-std::string base64_encode(const unsigned char* data, size_t len) {
-    constexpr std::string_view chars =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    out.reserve(((len + 2) / 3) * 4);
-    for (size_t i = 0; i < len; i += 3) {
-        // Each byte is widened to unsigned before it is shifted: a shift of the
-        // promoted (signed) int is what bugprone-signed-bitwise objects to.
-        unsigned int val = static_cast<unsigned int>(data[i]) << 16;
-        if (i + 1 < len) val |= static_cast<unsigned int>(data[i+1]) << 8;
-        if (i + 2 < len) val |= static_cast<unsigned int>(data[i+2]);
-        out.push_back(chars[(val >> 18) & 63]);
-        out.push_back(chars[(val >> 12) & 63]);
-        out.push_back(i + 1 < len ? chars[(val >> 6) & 63] : '=');
-        out.push_back(i + 2 < len ? chars[val & 63] : '=');
-    }
-    return out;
-}
 
 // SHA-256 of a byte string, returning raw bytes.
 std::string sha256(const std::string& data) {
@@ -141,12 +99,12 @@ std::string KrakenCredentials::sign(const std::string& uri_path,
                               const std::string& nonce,
                               const std::string& post_body) const {
     using namespace detail;
-    std::string decoded_secret = base64_decode(api_secret);
+    std::string decoded_secret = exchange::base64_decode(api_secret);
     std::string sha256_input   = nonce + post_body;
     std::string hashed         = sha256(sha256_input);
     std::string message        = uri_path + hashed;
     std::string mac            = hmac_sha512(decoded_secret, message);
-    return base64_encode(reinterpret_cast<const unsigned char*>(mac.data()), mac.size());
+    return exchange::base64_encode(mac);
 }
 
 // ── KrakenAuth ───────────────────────────────────────────────────────────────

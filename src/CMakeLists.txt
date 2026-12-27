@@ -1,7 +1,7 @@
 #-------------------------------------------------------------------------------
 # Common scaffold — the exchange-agnostic code that every adapter shares: the
 # generic ExchangeWsClient and its reconnect machinery, TickPrice, the canonical
-# enums and the credentials-file loader.
+# enums, base64 and the credentials-file loader.
 #
 # Every exchange adapter links it PUBLIC and no adapter links another, so a
 # build of one exchange references no other exchange's library. It needs
@@ -14,6 +14,7 @@ add_library(exchange_common STATIC
     exchange/common/ws.cpp
     exchange/common/tick_price.cpp
     exchange/common/types.cpp
+    exchange/common/base64.cpp
     exchange/common/credentials_file.cpp
 )
 add_library(cryptocogs::common ALIAS exchange_common)

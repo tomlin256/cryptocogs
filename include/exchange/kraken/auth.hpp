@@ -18,7 +18,6 @@
 
 #include "exchange/common/rest.hpp"
 
-#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -29,8 +28,6 @@ namespace exchange::kraken::rest {
 
 namespace detail {
 
-std::string base64_decode(const std::string& in);
-std::string base64_encode(const unsigned char* data, size_t len);
 std::string sha256(const std::string& data);                         // raw bytes
 std::string hmac_sha512(const std::string& key, const std::string& data);
 std::string url_encode(const std::string& s);

@@ -11,7 +11,8 @@
 
 // exchange/coinbase/auth.hpp
 // Coinbase Exchange REST authentication: CoinbaseCredentials, CoinbaseAuth
-// (IRestAuth implementor), and supporting base64 / HMAC-SHA256 primitives.
+// (IRestAuth implementor), and the HMAC-SHA256 primitive (base64 is
+// exchange/common/base64.hpp).
 // All bodies are defined in src/coinbase/auth.cpp.
 //
 // Coinbase signs every private request with four headers:
@@ -26,7 +27,6 @@
 
 #include "exchange/common/rest.hpp"
 
-#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -36,9 +36,6 @@ namespace exchange::coinbase::rest {
 // ── Crypto utilities (defined in src/coinbase/auth.cpp) ──────────────────────
 
 namespace detail {
-
-std::string base64_encode(const unsigned char* data, size_t len);
-std::string base64_decode(const std::string& in);
 
 // HMAC-SHA256 of `data` using `key`, returning raw bytes.
 std::string hmac_sha256(const std::string& key, const std::string& data);

@@ -9,6 +9,12 @@ add_executable(test_tick_price test_tick_price.cpp)
 target_link_libraries(test_tick_price exchange_common GTest::gtest_main)
 gtest_discover_tests(test_tick_price)
 
+# base64 (exchange::base64_encode / base64_decode, compiled into exchange_common), which the adapters sign and key with.
+# Exchange-agnostic: it builds in any flag configuration.
+add_executable(test_base64 test_base64.cpp)
+target_link_libraries(test_base64 exchange_common GTest::gtest_main)
+gtest_discover_tests(test_base64)
+
 # Shared TOML credentials-file loader (exchange::rest::read_toml_credentials,
 # compiled into exchange_common). Like TickPrice, it is exchange-agnostic and
 # builds in any flag config.

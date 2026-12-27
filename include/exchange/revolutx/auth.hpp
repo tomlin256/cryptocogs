@@ -11,7 +11,8 @@
 
 // exchange/revolutx/auth.hpp
 // Revolut X authentication: RevolutXCredentials, RevolutXAuth (IRestAuth
-// implementor) and the Ed25519 / base64 primitives under detail::.
+// implementor) and the Ed25519 primitives under detail:: (base64 is
+// exchange/common/base64.hpp).
 // All bodies are defined in src/revolutx/auth.cpp.
 //
 // Revolut X signs every private request with three headers:
@@ -45,9 +46,6 @@ namespace exchange::revolutx::rest {
 
 namespace detail {
 
-// Standard base64 (RFC 4648, with padding) of `bytes`.
-std::string base64_encode(std::string_view bytes);
-
 // timestamp + method + path + query + body, with no separators. `method` is the
 // upper-case verb ("GET"), `query` has no '?'.
 std::string revolutx_prehash(std::string_view timestamp,
@@ -62,7 +60,7 @@ std::string revolutx_prehash(std::string_view timestamp,
 // names the type found, e.g. "RSA").
 std::string ed25519_sign(std::string_view private_key_pem, std::string_view message);
 
-// base64_encode(ed25519_sign(private_key_pem, message)).
+// exchange::base64_encode(ed25519_sign(private_key_pem, message)).
 std::string ed25519_sign_base64(std::string_view private_key_pem, std::string_view message);
 
 } // namespace detail
