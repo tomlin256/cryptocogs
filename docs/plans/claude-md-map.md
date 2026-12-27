@@ -1,6 +1,6 @@
 # The root CLAUDE.md is a map: 14.7 KB to 5 KB, with notes beside each library
 
-**Status:** proposed (2026-12-27).
+**Status:** approved (2026-12-27), with D1 to D4 at their defaults.
 
 Closes [#128](https://github.com/tomlin256/cryptocogs/issues/128).
 
