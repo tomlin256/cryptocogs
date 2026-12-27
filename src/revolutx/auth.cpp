@@ -191,7 +191,7 @@ void RevolutXAuth::sign(exchange::rest::HttpRequest& req) const {
     req.headers["X-Revx-Timestamp"] = timestamp;
     req.headers["X-Revx-Signature"] = detail::ed25519_sign_base64(creds_.private_key_pem, prehash);
 
-    if (req.method == M::POST && !req.body.empty() && !req.headers.contains("Content-Type"))
+    if ((req.method == M::POST || req.method == M::PUT) && !req.body.empty() && !req.headers.contains("Content-Type"))
         req.headers["Content-Type"] = "application/json";
 }
 

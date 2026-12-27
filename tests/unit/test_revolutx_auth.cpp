@@ -218,6 +218,46 @@ TEST(RevolutXAuth, KeepsAContentTypeTheCallerChose) {
     EXPECT_EQ(req.headers.at("Content-Type"), "application/json; charset=utf-8");
 }
 
+TEST(RevolutXAuth, SignsTheBodyOfAPutAndSetsItsContentType) {
+    const RevolutXAuth auth = fixed_auth();
+
+    HttpRequest req;
+    req.method = HttpRequest::Method::PUT;
+    req.path   = "/api/1.0/orders/abc-123";
+    req.body   = R"({"price":"2"})";
+    auth.sign(req);
+
+    EXPECT_EQ(req.headers.at("Content-Type"), "application/json");
+    EXPECT_EQ(req.body, R"({"price":"2"})");
+    const std::string signature = exchange::base64_decode(req.headers.at("X-Revx-Signature"));
+    EXPECT_TRUE(revolutx_test::ed25519_verifies(test_pem(), R"(1765360896219PUT/api/1.0/orders/abc-123{"price":"2"})", signature));
+    EXPECT_FALSE(revolutx_test::ed25519_verifies(test_pem(), R"(1765360896219POST/api/1.0/orders/abc-123{"price":"2"})", signature));
+}
+
+TEST(RevolutXAuth, APutWithNoBodyGetsNoContentType) {
+    const RevolutXAuth auth = fixed_auth();
+
+    HttpRequest req;
+    req.method = HttpRequest::Method::PUT;
+    req.path   = "/api/1.0/orders/abc-123";
+    auth.sign(req);
+
+    EXPECT_FALSE(req.headers.contains("Content-Type"));
+}
+
+TEST(RevolutXAuth, KeepsAContentTypeTheCallerChoseForAPut) {
+    const RevolutXAuth auth = fixed_auth();
+
+    HttpRequest req;
+    req.method                  = HttpRequest::Method::PUT;
+    req.path                    = "/api/1.0/orders/abc-123";
+    req.body                    = "{}";
+    req.headers["Content-Type"] = "application/json; charset=utf-8";
+    auth.sign(req);
+
+    EXPECT_EQ(req.headers.at("Content-Type"), "application/json; charset=utf-8");
+}
+
 TEST(RevolutXAuth, SignsADelete) {
     const RevolutXAuth auth = fixed_auth();
 

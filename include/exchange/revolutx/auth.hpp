@@ -89,7 +89,7 @@ struct RevolutXCredentials {
 // ── IRestAuth implementor ─────────────────────────────────────────────────────
 //
 // sign() takes the request as it will be sent, signs its path, query and body,
-// and adds the three X-Revx-* headers. A POST with a body also gets
+// and adds the three X-Revx-* headers. A POST or a PUT with a body also gets
 // Content-Type: application/json when the caller has not chosen one. Nothing
 // that was signed may change between sign() and the send.
 //
