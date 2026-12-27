@@ -9,6 +9,8 @@
 
 #include "exchange/revolutx/types.hpp"
 
+#include <chrono>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -144,6 +146,10 @@ RevolutXTriggerDirection revolutx_trigger_direction_from_string(const std::strin
 }
 
 // ── REST errors ──────────────────────────────────────────────────────────────
+
+std::optional<std::chrono::milliseconds> revolutx_retry_after(const exchange::rest::HttpResponse& response) {
+    return exchange::rest::retry_after(response, std::chrono::milliseconds{1});
+}
 
 namespace detail {
 

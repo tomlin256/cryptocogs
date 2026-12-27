@@ -26,6 +26,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -317,6 +318,56 @@ TEST(RevolutXClient, A429IsReportedAndNotRetried) {
     EXPECT_EQ(resp.errors.at(1), "HTTP 429");
 }
 
+// The venue's 429 carries Retry-After in milliseconds. The caller reads the status and the delay as fields, and the errors
+// are the texts they were.
+TEST(RevolutXClient, A429GivesItsStatusAndTheDelayTheVenueAskedFor) {
+    auto client = make_revolutx_test_client([](const HttpRequest&) {
+        return HttpResponse{429, R"({"error_id":"e","message":"Too many requests","timestamp":1})", {{"retry-after", "1500"}}};
+    });
+
+    const auto resp = client.execute(RevolutXBalancesRequest{}, test_creds());
+
+    EXPECT_FALSE(resp.ok);
+    EXPECT_EQ(resp.http_status, 429);
+    EXPECT_EQ(resp.retry_after, std::optional<std::chrono::milliseconds>{std::chrono::milliseconds{1500}});
+    EXPECT_EQ(resp.errors, (std::vector<std::string>{"Too many requests", "HTTP 429", "error_id e"}));
+}
+
+TEST(RevolutXClient, A429WithoutTheHeaderGivesNoDelay) {
+    HttpRequest sent;
+    auto client = recording_client(sent, 429, R"({"error_id":"e","message":"Too many requests","timestamp":1})");
+
+    const auto resp = client.execute(RevolutXBalancesRequest{}, test_creds());
+
+    EXPECT_EQ(resp.http_status, 429);
+    EXPECT_EQ(resp.retry_after, std::nullopt);
+}
+
+TEST(RevolutXClient, ASuccessGivesItsStatusAndNoDelay) {
+    HttpRequest sent;
+    auto client = recording_client(sent, 200, fx::BALANCES_JSON);
+
+    const auto resp = client.execute(RevolutXBalancesRequest{}, test_creds());
+
+    EXPECT_TRUE(resp.ok);
+    EXPECT_EQ(resp.http_status, 200);
+    EXPECT_EQ(resp.retry_after, std::nullopt);
+}
+
+// A proxy's page is not the venue's JSON: the status and the delay are still the caller's to read.
+TEST(RevolutXClient, AProxysPageGivesItsStatusAndItsDelay) {
+    auto client = make_revolutx_test_client([](const HttpRequest&) {
+        return HttpResponse{502, "<html>Bad Gateway</html>", {{"retry-after", "250"}}};
+    });
+
+    const auto resp = client.execute(RevolutXBalancesRequest{}, test_creds());
+
+    EXPECT_FALSE(resp.ok);
+    EXPECT_EQ(resp.http_status, 502);
+    EXPECT_EQ(resp.retry_after, std::optional<std::chrono::milliseconds>{std::chrono::milliseconds{250}});
+    EXPECT_EQ(resp.errors, (std::vector<std::string>{"HTTP 502: <html>Bad Gateway</html>"}));
+}
+
 TEST(RevolutXClient, A500ThatIsNotJsonIsReportedAsItsText) {
     HttpRequest sent;
     auto client = recording_client(sent, 500, "Something went wrong!");
@@ -337,6 +388,7 @@ TEST(RevolutXClient, A200ThatIsNotTheExpectedJsonIsARequestFailure) {
     EXPECT_FALSE(resp.result.has_value());
     ASSERT_EQ(resp.errors.size(), 1U);
     EXPECT_EQ(resp.errors[0].rfind("request failed: ", 0), 0U) << resp.errors[0];
+    EXPECT_EQ(resp.http_status, 200) << "the transport did answer";
 }
 
 TEST(RevolutXClient, AFailureOfTheTransportIsARequestFailure) {
@@ -348,6 +400,8 @@ TEST(RevolutXClient, AFailureOfTheTransportIsARequestFailure) {
 
     EXPECT_FALSE(resp.ok);
     EXPECT_EQ(resp.errors, (std::vector<std::string>{"request failed: curl_easy_perform failed: Couldn't connect to server"}));
+    EXPECT_EQ(resp.http_status, 0) << "no HTTP response came";
+    EXPECT_EQ(resp.retry_after, std::nullopt);
 }
 
 // ── Private: what is refused before anything is sent ──────────────────────────

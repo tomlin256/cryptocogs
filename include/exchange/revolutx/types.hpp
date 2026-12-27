@@ -40,7 +40,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -122,8 +124,20 @@ RevolutXTriggerDirection revolutx_trigger_direction_from_string(std::string_view
 // Throws what json::parse and T::from_json throw for a 2xx body that is not the
 // JSON T expects; RevolutXRestClient turns that into a response that is not ok.
 
+// It sets http_status and leaves retry_after empty: it is not given the headers.
 template<typename T>
 exchange::rest::RestResponse<T> parse_revolutx_response(int http_status, std::string_view body);
+
+// The venue's Retry-After, which is a number of milliseconds (it comes with a 429). Empty when the response has no such
+// header, or one that is not a number.
+std::optional<std::chrono::milliseconds> revolutx_retry_after(const exchange::rest::HttpResponse& response);
+
+// The whole of one HTTP response as a RestResponse<T>, which is what RevolutXRestClient answers with: the response above
+// for the status and the body, with retry_after from the headers. It does not throw for a body that cannot be parsed:
+// that is a response that is not ok, whose one error is "request failed: " and what the parse threw, with http_status
+// and retry_after still set.
+template<typename T>
+exchange::rest::RestResponse<T> parse_revolutx_response(const exchange::rest::HttpResponse& response);
 
 namespace detail {
 

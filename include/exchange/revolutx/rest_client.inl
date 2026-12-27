@@ -23,7 +23,7 @@ RevolutXRestClient::execute(const Req& req) {
     using Resp = typename Req::response_type;
     try {
         const HttpResponse r = perform_(req.build());
-        return parse_revolutx_response<Resp>(r.status, r.body);
+        return parse_revolutx_response<Resp>(r);
     } catch (const std::exception& e) {
         exchange::rest::RestResponse<Resp> err;
         err.errors.push_back(std::string("request failed: ") + e.what());
@@ -39,7 +39,7 @@ RevolutXRestClient::execute(const Req& req, const RevolutXCredentials& creds) {
         HttpRequest http = req.build();
         RevolutXAuth(creds).sign(http);
         const HttpResponse r = perform_(http);
-        return parse_revolutx_response<Resp>(r.status, r.body);
+        return parse_revolutx_response<Resp>(r);
     } catch (const std::exception& e) {
         exchange::rest::RestResponse<Resp> err;
         err.errors.push_back(std::string("request failed: ") + e.what());

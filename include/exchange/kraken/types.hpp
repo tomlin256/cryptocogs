@@ -29,6 +29,7 @@
 #include "exchange/common/tick_price.hpp"
 
 #include <nlohmann/json.hpp>
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -350,6 +351,13 @@ struct RestResponse {
     std::vector<std::string> errors;
     bool                     ok{false};
     std::optional<T>         result;
+    // The status of the HTTP response that this was parsed from, a failure's
+    // included. 0 when there was none: the transport threw.
+    int http_status{0};
+    // How long the venue asked the caller to wait before the next request:
+    // the response's Retry-After header, read as seconds. Empty when the
+    // response had no such header, or one that is not a number.
+    std::optional<std::chrono::milliseconds> retry_after;
 
     bool               has_error() const;    // defined in kraken/types.inl
     const std::string& first_error() const;  // defined in kraken/types.inl

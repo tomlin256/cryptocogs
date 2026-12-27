@@ -19,6 +19,9 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <initializer_list>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -731,4 +734,73 @@ TEST(RevolutXCancelResultTest, A204IsOkAndABodyIsIgnored) {
     const auto with_body = parse_revolutx_response<RevolutXCancelResult>(200, "{}");
     EXPECT_TRUE(with_body.ok);
     EXPECT_TRUE(with_body.result.has_value());
+}
+
+// ── The HTTP status and Retry-After ───────────────────────────────────────────
+//
+// parse_revolutx_response(const HttpResponse&) is what the client answers with: the status and, from the venue's
+// Retry-After header, which is in milliseconds, the delay.
+
+namespace {
+
+constexpr std::string_view TOO_MANY = R"({"error_id":"e","message":"Too many requests","timestamp":1})";
+
+exchange::rest::HttpResponse too_many(const std::string_view retry_after) {
+    return exchange::rest::HttpResponse{429, std::string(TOO_MANY), {{"retry-after", std::string(retry_after)}}};
+}
+
+} // namespace
+
+TEST(RevolutXRetryAfter, A429WithTheHeaderGivesTheStatusAndTheMilliseconds) {
+    const auto resp = parse_revolutx_response<RevolutXBalances>(too_many("1500"));
+    EXPECT_FALSE(resp.ok);
+    EXPECT_EQ(resp.http_status, 429);
+    EXPECT_EQ(resp.retry_after, std::optional<std::chrono::milliseconds>{std::chrono::milliseconds{1500}});
+    EXPECT_EQ(resp.first_error(), "Too many requests");
+}
+
+TEST(RevolutXRetryAfter, A429WithoutTheHeaderGivesNoDelay) {
+    const auto resp = parse_revolutx_response<RevolutXBalances>(exchange::rest::HttpResponse{429, std::string(TOO_MANY)});
+    EXPECT_EQ(resp.http_status, 429);
+    EXPECT_EQ(resp.retry_after, std::nullopt);
+}
+
+TEST(RevolutXRetryAfter, A200GivesItsStatusAndNoDelay) {
+    const auto resp = parse_revolutx_response<RevolutXBalances>(
+        exchange::rest::HttpResponse{200, std::string(revolutx_fixtures::BALANCES_JSON)});
+    EXPECT_TRUE(resp.ok);
+    EXPECT_EQ(resp.http_status, 200);
+    EXPECT_EQ(resp.retry_after, std::nullopt);
+}
+
+TEST(RevolutXRetryAfter, AValueThatIsNotANumberGivesNoDelay) {
+    for (const std::string_view value : {"abc", "-1", "+5", "1.5", " 5", "5 ", "", "Sun, 27 Dec 2026 12:00:00 GMT",
+                                         "123456789012345678901234567890"}) {
+        EXPECT_EQ(parse_revolutx_response<RevolutXBalances>(too_many(value)).retry_after, std::nullopt) << "'" << value << "'";
+    }
+}
+
+TEST(RevolutXRetryAfter, ZeroIsADelayOfNothing) {
+    EXPECT_EQ(parse_revolutx_response<RevolutXBalances>(too_many("0")).retry_after,
+              std::optional<std::chrono::milliseconds>{std::chrono::milliseconds{0}});
+}
+
+// The parser that takes a status and a body sets the status and has no headers to read.
+TEST(RevolutXRetryAfter, TheStatusAndBodyParserSetsTheStatus) {
+    const auto failed = parse_revolutx_response<RevolutXBalances>(429, TOO_MANY);
+    EXPECT_EQ(failed.http_status, 429);
+    EXPECT_EQ(failed.retry_after, std::nullopt);
+    EXPECT_EQ(parse_revolutx_response<RevolutXBalances>(200, revolutx_fixtures::BALANCES_JSON).http_status, 200);
+}
+
+// A 2xx body that is not the JSON the type expects does not throw from this parser: it is a response that is not ok, with
+// the status and the delay that the transport did deliver.
+TEST(RevolutXRetryAfter, ABodyThatCannotBeParsedIsARequestFailureWithItsStatus) {
+    const auto resp = parse_revolutx_response<RevolutXBalances>(exchange::rest::HttpResponse{200, "<html>", {{"retry-after", "7"}}});
+    EXPECT_FALSE(resp.ok);
+    EXPECT_FALSE(resp.result.has_value());
+    EXPECT_EQ(resp.http_status, 200);
+    EXPECT_EQ(resp.retry_after, std::optional<std::chrono::milliseconds>{std::chrono::milliseconds{7}});
+    ASSERT_EQ(resp.errors.size(), 1U);
+    EXPECT_EQ(resp.errors[0].rfind("request failed: ", 0), 0U) << resp.errors[0];
 }

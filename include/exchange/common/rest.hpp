@@ -12,8 +12,9 @@
 // exchange/common/rest.hpp
 // Exchange-agnostic REST layer types.
 //
-// RestResponse<T> — the response envelope (ok, result, errors) of the Binance,
-//                   Coinbase and Crypto.com clients; Kraken's is
+// RestResponse<T> — the response envelope (ok, result, errors, http_status,
+//                   retry_after) of the Binance, Coinbase, Crypto.com and
+//                   Revolut X clients; Kraken's is
 //                   exchange::kraken::RestResponse<T>, with the same members.
 // HttpRequest     — prepared HTTP request passed to the transport layer.
 // HttpResponse    — what the transport gives back: the status, the body and
@@ -30,7 +31,9 @@
 
 #include "exchange/common/cxx_standard.hpp"
 
+#include <chrono>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -77,6 +80,14 @@ struct HttpResponse {
     std::optional<std::string_view> header(std::string_view lower_case_name) const;
 };
 
+// The delay that the response's Retry-After header asks for, read as a whole
+// number of `unit`s: the header's unit is the venue's (RFC 9110 says seconds;
+// Revolut X sends milliseconds), so each adapter names its own. Empty when
+// the response has no such header, and when its value is anything but the
+// digits of a number that fits: an HTTP-date, a sign, a fraction, text. A
+// delay is never guessed. Defined in exchange_http.
+std::optional<std::chrono::milliseconds> retry_after(const HttpResponse& response, std::chrono::milliseconds unit);
+
 // ── Authentication strategy ──────────────────────────────────────────────────
 
 struct IRestAuth {
@@ -106,6 +117,15 @@ struct RestResponse {
     bool                     ok{false};
     std::optional<T>         result;
     std::vector<std::string> errors;
+    // The status of the HTTP response that this was parsed from, a failure's
+    // included. 0 when there was none: the transport threw, or the request
+    // was refused before it was sent.
+    int http_status{0};
+    // How long the venue asked the caller to wait before the next request:
+    // its Retry-After header, as it comes with a 429 (and a 418 or a 503),
+    // converted from the venue's unit by its adapter. Empty when the response
+    // had no such header, or one that is not a number.
+    std::optional<std::chrono::milliseconds> retry_after;
 
     bool               has_error() const;    // defined in rest.inl
     const std::string& first_error() const;  // defined in rest.inl

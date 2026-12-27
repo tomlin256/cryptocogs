@@ -59,6 +59,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -957,4 +958,43 @@ TEST(GuardedCallback, ReturnsZeroWhenTheTakerThrows) {
     const auto fails_odd = [](void*, std::string_view) { throw 7; };  // NOLINT(hicpp-exception-baseclass)
     EXPECT_EQ(exchange::rest::detail::guarded(fails, nullptr, "abc"), 0U);
     EXPECT_EQ(exchange::rest::detail::guarded(fails_odd, nullptr, "abc"), 0U);
+}
+
+// ── Retry-After ──────────────────────────────────────────────────────────────
+
+namespace {
+
+HttpResponse with_retry_after(const std::string_view value) {
+    return HttpResponse{429, "", {{"retry-after", std::string(value)}}};
+}
+
+} // namespace
+
+TEST(RetryAfter, IsAWholeNumberOfTheUnitItIsGiven) {
+    EXPECT_EQ(exchange::rest::retry_after(with_retry_after("2"), 1s), std::optional<std::chrono::milliseconds>{2000ms});
+    EXPECT_EQ(exchange::rest::retry_after(with_retry_after("2"), 1ms), std::optional<std::chrono::milliseconds>{2ms});
+    EXPECT_EQ(exchange::rest::retry_after(with_retry_after("0"), 1s), std::optional<std::chrono::milliseconds>{0ms});
+}
+
+TEST(RetryAfter, IsEmptyWithoutTheHeader) {
+    EXPECT_EQ(exchange::rest::retry_after(HttpResponse{429, ""}, 1s), std::nullopt);
+}
+
+TEST(RetryAfter, IsEmptyForAValueThatIsNotTheDigitsOfANumber) {
+    for (const std::string_view value : {"", "abc", "-1", "+5", "1.5", " 5", "5 ", "0x10", "Sun, 27 Dec 2026 12:00:00 GMT"})
+        EXPECT_EQ(exchange::rest::retry_after(with_retry_after(value), 1s), std::nullopt) << "'" << value << "'";
+}
+
+// A number that does not fit, in itself or once it is in milliseconds, is no delay and not a wrapped one.
+TEST(RetryAfter, IsEmptyForANumberThatDoesNotFit) {
+    EXPECT_EQ(exchange::rest::retry_after(with_retry_after("123456789012345678901234567890"), 1ms), std::nullopt);
+    EXPECT_EQ(exchange::rest::retry_after(with_retry_after("9223372036854775807"), 1s), std::nullopt);
+    EXPECT_EQ(exchange::rest::retry_after(with_retry_after("9223372036854775807"), 1ms),
+              std::optional<std::chrono::milliseconds>{std::chrono::milliseconds{9223372036854775807LL}});
+    EXPECT_EQ(exchange::rest::retry_after(with_retry_after("9223372036854775808"), 1ms), std::nullopt);
+}
+
+TEST(RetryAfter, IsEmptyForAUnitThatIsNotPositive) {
+    EXPECT_EQ(exchange::rest::retry_after(with_retry_after("2"), 0ms), std::nullopt);
+    EXPECT_EQ(exchange::rest::retry_after(with_retry_after("2"), -1s), std::nullopt);
 }
