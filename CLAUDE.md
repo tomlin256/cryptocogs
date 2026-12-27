@@ -116,4 +116,10 @@ A release is a version-bump commit, an annotated tag `vX.Y.Z` and a GitHub Relea
 
 ## Keeping this file short
 
-Rules, commands and traps only. Test counts, timings, run ids, finding counts and plan outcomes rot: they belong in `docs/plans/<name>.md` and the issue. What a header, a CMake comment or a check script already says is a pointer here, not a copy. A plan's docs step updates the comment at the declaration it changes, and this file only for a new rule, command or trap. `test_claude_md_budget` fails above 21000 bytes for this file and 38000 characters for any CLAUDE.md.
+Rules, commands and traps only, in the place that loads when they are needed:
+
+- here: what binds every session, and every rule that needs Rob's OK;
+- `tests/CLAUDE.md`, `.github/CLAUDE.md`: what binds work in that directory (loaded when a file below it is read); a rule that also binds `include/` or `src/` stays here;
+- `docs/dev-recipes.md`: procedures, and how a gate works (read on demand, so never the only home of a rule).
+
+Test counts, timings, run ids, finding counts and plan outcomes rot: they belong in `docs/plans/<name>.md` and the issue. What a header, a CMake comment or a check script already says is a pointer, not a copy. A plan's docs step updates the comment at the declaration it changes, and one of these files only for a new rule, command or trap. `test_claude_md_budget` fails above 15750 bytes for this file and 38000 characters for any CLAUDE.md.
