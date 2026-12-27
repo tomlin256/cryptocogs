@@ -1,6 +1,6 @@
 # WebSocket close code: typed, beside the reason text
 
-**Status:** proposed (2026-12-27).
+**Status:** approved (2026-12-27), D1 to D4 at their defaults.
 
 Closes [#126](https://github.com/tomlin256/cryptocogs/issues/126).
 
@@ -127,6 +127,8 @@ there (`ix_ws_connection.hpp` is a header change).
   on the venue's documentation.
 
 ## 5. Decisions for Rob
+
+Rob's answer (2026-12-27): approved, each at its recommended default.
 
 - **D1.** Change `CloseCb` / `ErrorCb` in place (recommended, a major), or add second callbacks beside them (a minor;
   two ways to hear one event, kept for good).

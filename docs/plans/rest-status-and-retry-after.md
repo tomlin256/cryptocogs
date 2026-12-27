@@ -1,6 +1,6 @@
 # REST: the HTTP status and Retry-After, typed, on every response
 
-**Status:** proposed (2026-12-27).
+**Status:** approved (2026-12-27), D1 to D4 at their defaults; Binance gets no `Retry-After` conversion (section 5).
 
 Closes [#127](https://github.com/tomlin256/cryptocogs/issues/127).
 
@@ -62,7 +62,7 @@ signatures (67 uses in the tests) and set `http_status` from the status they are
 | Venue | `Retry-After` unit | Source |
 |---|---|---|
 | Revolut X | milliseconds | #127, the venue's 429 |
-| Binance | seconds (429 and 418) | the venue's documentation (to be read again in step 3 and cited) |
+| Binance | not converted | Rob's answer (section 5): the adapter is to be removed (#129) |
 | Kraken, Coinbase, Crypto.com | seconds | none documented: RFC 9110's delay-seconds, which is what a proxy in front of the venue sends (D3) |
 
 A value that is not a non-negative integer (an HTTP-date, text, a negative number, an overflow) gives no delay: it is
@@ -91,9 +91,10 @@ there.
    a 429 without it gives no delay; a 200 gives 200 and no delay; `abc`, `-1`, an HTTP-date and a 30-digit number give
    no delay. `test_revolutx_client.cpp`: through the client, a 429 performer answer gives both fields and the error
    text of today; an HTML body with a 502 gives `http_status == 502`; a performer that throws gives 0.
-3. **Binance, Coinbase, Crypto.com, Kraken.** Their `types.hpp` / `.inl` and `rest_client.inl`.
+3. **Coinbase, Crypto.com, Kraken.** Their `types.hpp` / `.inl` and `rest_client.inl`. Binance gets `http_status`
+   from its parser, with one test, and nothing else.
    Tests, in each venue's `*_rest_responses` / `*_client` test: the same table as step 2 with the venue's unit
-   (`retry-after: 2` is 2000 ms), Binance for both 429 and 418; Kraken's status is filled although its parser ignores
+   (`retry-after: 2` is 2000 ms); Kraken's status is filled although its parser ignores
    it; `make_kraken_test_client`'s performer still answers 200.
 4. **Docs.** The comments at the declarations changed above (`rest.hpp`'s header, each `rest_client.hpp`); README's
    REST sections (one example that reads `retry_after`, as a `tests/readme_snippets/` file); `docs/agent-add-exchange.md`
@@ -109,8 +110,6 @@ there.
 - **Cost.** One map node and two strings per response header, on every call. Measured in step 1; if it shows in the
   benchmark beside the request itself, D1's alternative (keep `Retry-After` alone, one optional string) replaces it
   before step 2, and the Outcome says so.
-- **Assumption: Binance's unit is seconds.** Written from memory of the venue's documentation; step 3 reads the page
-  and cites it here before the code is written. If it differs, the table and the tests follow the page.
 - **Assumption (D3): seconds for the three venues that document no header.** If one of them is later seen to send
   another unit, its `_retry_after` changes alone.
 - **Not run against a venue.** No 429 was provoked on purpose. The header parsing is tested over a real libcurl and a
@@ -122,6 +121,9 @@ there.
   `headers` says that a repeated header is joined.
 
 ## 5. Decisions for Rob
+
+Rob's answer (2026-12-27): approved, each at its recommended default. Binance is not worth the work: its adapter is to
+be deleted (#129), so it gets no `binance_retry_after` and its `retry_after` stays empty.
 
 - **D1.** Keep every response header (recommended, cost measured in step 1), or `Retry-After` alone.
 - **D2.** Two fields on `RestResponse<T>` (recommended), or a typed error object beside `errors`.
