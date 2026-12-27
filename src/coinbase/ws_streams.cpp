@@ -180,9 +180,9 @@ void CoinbaseStreamClient::init() {
     conn_->set_on_close([self](const exchange::ws::WsClose&) {
         if (auto c = self.lock()) c->connected_.store(false);
     });
-    conn_->set_on_error([self](const std::string& reason) {
+    conn_->set_on_error([self](const exchange::ws::WsError& error) {
         if (auto c = self.lock())
-            if (c->error_handler_) c->error_handler_->on_connection_error(reason);
+            if (c->error_handler_) exchange::ws::report_connection_error(*c->error_handler_, error);
     });
 }
 

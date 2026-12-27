@@ -731,6 +731,16 @@ public:
     }
 };
 
+// A handler that also takes a refused upgrade apart from the other errors.
+class RefusalRecordingErrorHandler : public RecordingErrorHandler {
+public:
+    std::vector<std::pair<int, std::string>> refusals;
+
+    void on_handshake_refused(const int http_status, const std::string& reason) override {
+        refusals.emplace_back(http_status, reason);
+    }
+};
+
 // Helper: create a client with a RecordingErrorHandler already open.
 static std::pair<std::shared_ptr<exchange::kraken::ws::KrakenWsClient>,
                  std::shared_ptr<MockWsConnection>>
@@ -831,6 +841,31 @@ TEST(ConnectionError, RoutedToErrorHandler) {
 
     ASSERT_EQ(handler->connection_errors.size(), 1u);
     EXPECT_EQ(handler->connection_errors[0], "TLS handshake failed");
+}
+
+// An error with an HTTP status is a refused upgrade: it goes to on_handshake_refused with the status as a number, and not to
+// on_connection_error. One without a status goes to on_connection_error.
+TEST(ConnectionError, ARefusedUpgradeIsRoutedWithItsStatus) {
+    auto handler = std::make_shared<RefusalRecordingErrorHandler>();
+    auto [client, conn] = make_client_with_handler(handler);
+
+    conn->fire_error(exchange::ws::WsError{.reason = "Expecting status 101, got 429", .http_status = 429});
+    conn->fire_error("Connection reset");
+
+    ASSERT_EQ(handler->refusals.size(), 1u);
+    EXPECT_EQ(handler->refusals[0].first, 429);
+    EXPECT_EQ(handler->refusals[0].second, "Expecting status 101, got 429");
+    EXPECT_EQ(handler->connection_errors, std::vector<std::string>{"Connection reset"});
+}
+
+// A handler that does not override on_handshake_refused hears of a refused upgrade through on_connection_error, as text.
+TEST(ConnectionError, AHandlerWithoutTheRefusalMethodStillGetsTheText) {
+    auto handler = std::make_shared<RecordingErrorHandler>();
+    auto [client, conn] = make_client_with_handler(handler);
+
+    conn->fire_error(exchange::ws::WsError{.reason = "Expecting status 101, got 403", .http_status = 403});
+
+    EXPECT_EQ(handler->connection_errors, std::vector<std::string>{"Expecting status 101, got 403"});
 }
 
 TEST(ConnectionError, MultipleErrorsAllRouted) {

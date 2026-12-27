@@ -47,6 +47,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -56,6 +57,7 @@
 using exchange::ws::IWsConnection;
 using exchange::ws::IxWsConnection;
 using exchange::ws::WsClose;
+using exchange::ws::WsError;
 
 namespace {
 
@@ -113,7 +115,7 @@ IWsConnection::CloseCb close_cb() {
 }
 
 IWsConnection::ErrorCb error_cb() {
-    return [token = CallbackProbe::token()](const std::string&) {
+    return [token = CallbackProbe::token()](const WsError&) {
         CallbackProbe::record_call();
     };
 }
@@ -295,7 +297,7 @@ public:
                 after_close();
         });
         conn.set_on_message([](const std::string&) {});
-        conn.set_on_error([](const std::string&) {});
+        conn.set_on_error([](const WsError&) {});
     }
 
     int closes() const {
@@ -643,13 +645,17 @@ std::string header_value(const std::string& head, const std::string& name) {
     return head.substr(first, last == std::string::npos ? std::string::npos : last - first);
 }
 
-// The error callback's messages, in order. Declared before the connection that reports to it.
+// What the error callback was given, in order. Declared before the connection that reports to it.
 class Errors {
 public:
     void install(IxWsConnection& conn) {
-        conn.set_on_error([this](const std::string& reason) {
-            const std::lock_guard<std::mutex> lock(mu_);
-            reasons_.push_back(reason);
+        conn.set_on_error([this](const WsError& error) {
+            {
+                const std::lock_guard<std::mutex> lock(mu_);
+                reasons_.push_back(error.reason);
+                statuses_.push_back(error.http_status);
+            }
+            changed_.notify_all();
         });
     }
 
@@ -658,9 +664,24 @@ public:
         return reasons_;
     }
 
+    // The HTTP status of each error, in the order of reasons(): empty for an error that is not a refused upgrade.
+    std::vector<std::optional<int>> statuses() const {
+        const std::lock_guard<std::mutex> lock(mu_);
+        return statuses_;
+    }
+
+    // Blocks until `count` errors have been reported, and returns the status of each.
+    std::vector<std::optional<int>> wait_for_statuses(const std::size_t count) {
+        std::unique_lock<std::mutex> lock(mu_);
+        changed_.wait(lock, [&] { return statuses_.size() >= count; });
+        return statuses_;
+    }
+
 private:
-    mutable std::mutex       mu_;
-    std::vector<std::string> reasons_;
+    mutable std::mutex              mu_;
+    std::condition_variable         changed_;
+    std::vector<std::string>        reasons_;
+    std::vector<std::optional<int>> statuses_;
 };
 
 // A provider whose n-th call returns {"X-Attempt": "<n>"}, counting from 1.
@@ -717,6 +738,25 @@ TEST(IxWsConnectionHeaders, AfterARefusedHandshakeTheNextAttemptCarriesTheProvid
     ASSERT_EQ(reasons.size(), 2u);
     EXPECT_NE(reasons[0].find("409"), std::string::npos) << reasons[0];
     EXPECT_NE(reasons[1].find("409"), std::string::npos) << reasons[1];
+    // Each refusal carries the status of the server's answer as a number.
+    EXPECT_EQ(errors.statuses(), (std::vector<std::optional<int>>{409, 409}));
+    conn.disconnect();
+}
+
+// A connection that cannot be made at all (nothing listens on the port) is an error with no HTTP status: no server answered.
+TEST(IxWsConnectionErrors, AConnectThatReachesNoServerHasNoHttpStatus) {
+    std::string url;
+    {
+        const RawWsServer gone;  // its port is free again, and nothing listens on it, once it is destroyed
+        ASSERT_TRUE(gone.listening());
+        url = gone.url();
+    }
+    Errors         errors;
+    IxWsConnection conn(url);
+    errors.install(conn);
+    conn.connect();
+
+    EXPECT_EQ(errors.wait_for_statuses(1).front(), std::nullopt);
     conn.disconnect();
 }
 
@@ -777,6 +817,7 @@ TEST(IxWsConnectionHeaders, AProviderThatThrowsBeforeARetryIsReportedAndTheRetry
     ASSERT_EQ(reasons.size(), 2u);  // the refusal, then the provider
     EXPECT_NE(reasons[0].find("409"), std::string::npos) << reasons[0];
     EXPECT_EQ(reasons[1], "could not make the handshake headers: the clock is not set");
+    EXPECT_EQ(errors.statuses(), (std::vector<std::optional<int>>{409, std::nullopt}));  // only the refusal has a status
     conn.disconnect();
 }
 

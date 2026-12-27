@@ -260,8 +260,24 @@ private:
             const auto headers = handshake_headers(provider);
             attempt->setExtraHeaders(ix::WebSocketHttpHeaders(headers.begin(), headers.end()));
         } catch (const std::exception& e) {
-            if (error_cb_) error_cb_(std::string("could not make the handshake headers: ").append(e.what()));
+            report_error(std::string("could not make the handshake headers: ").append(e.what()));
         }
+    }
+
+    // Tells the error callback of an error that is not a refused upgrade.
+    void report_error(std::string reason) {
+        if (error_cb_) error_cb_(WsError{.reason = std::move(reason), .http_status = std::nullopt});
+    }
+
+    // ixwebsocket's account of a failed attempt to connect as a WsError. Its
+    // http_status is the status of the server's answer to the upgrade, and 0
+    // when the attempt got no answer.
+    static WsError error_of(const ix::WebSocketErrorInfo& info) {
+        WsError error;
+        error.reason = info.reason;
+        if (info.http_status != 0)
+            error.http_status = info.http_status;
+        return error;
     }
 
     // Makes, configures and starts the ix::WebSocket of the next connection.
@@ -307,7 +323,7 @@ private:
                 if (msg_cb_)   msg_cb_(msg->str);
                 break;
             case ix::WebSocketMessageType::Error:
-                if (error_cb_) error_cb_(msg->errorInfo.reason);
+                if (error_cb_) error_cb_(error_of(msg->errorInfo));
                 refresh_headers(ws);
                 break;
             default:
@@ -363,7 +379,7 @@ private:
             if (!stopping_ && !connecting_ && !current_)
                 connecting_ = start_locked();
         } catch (const std::exception& e) {
-            if (error_cb_) error_cb_(std::string("could not start the next connection: ").append(e.what()));
+            report_error(std::string("could not start the next connection: ").append(e.what()));
         }
     }
 

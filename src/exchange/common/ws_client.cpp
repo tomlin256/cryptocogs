@@ -58,9 +58,9 @@ void ExchangeWsClient::init() {
     conn_->set_on_close([weak_self](WsClose close) {
         if (auto self = weak_self.lock()) self->on_close_handler(std::move(close));
     });
-    conn_->set_on_error([weak_self](const std::string& reason) {
+    conn_->set_on_error([weak_self](const WsError& error) {
         if (auto self = weak_self.lock())
-            self->error_handler_->on_connection_error(reason);
+            report_connection_error(*self->error_handler_, error);
     });
 }
 

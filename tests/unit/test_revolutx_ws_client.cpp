@@ -694,7 +694,7 @@ TEST(RevolutXWsErrorTap, ForwardsEveryMemberOfTheConnection) {
     std::vector<std::string>           errors;
     tap.set_on_open([&opens] { ++opens; });
     tap.set_on_close([&closes](exchange::ws::WsClose close) { closes.push_back(std::move(close)); });
-    tap.set_on_error([&errors](const std::string& reason) { errors.push_back(reason); });
+    tap.set_on_error([&errors](const exchange::ws::WsError& error) { errors.push_back(error.reason); });
 
     EXPECT_FALSE(tap.is_connected());
     tap.connect();

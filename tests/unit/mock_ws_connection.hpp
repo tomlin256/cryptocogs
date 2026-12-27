@@ -115,7 +115,11 @@ public:
     // Test helpers
     void inject_message(const std::string& raw)  { if (msg_cb_)   msg_cb_(raw);    }
     void fire_open()                              { open_next(); run_open_callback(); }
-    void fire_error(const std::string& reason)    { if (error_cb_) error_cb_(reason); }
+    void fire_error(const exchange::ws::WsError& error) { if (error_cb_) error_cb_(error); }
+    // An error with no HTTP status: any but a refused upgrade.
+    void fire_error(const std::string& reason) {
+        fire_error(exchange::ws::WsError{.reason = reason, .http_status = std::nullopt});
+    }
 
     // Opens the next connection, numbered one more than the last, without running the open callback.
     void open_next() {

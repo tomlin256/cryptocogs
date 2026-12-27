@@ -30,6 +30,19 @@ std::string to_string(const WsClose& close) {
     return text;
 }
 
+// ── IWsErrorHandler ──────────────────────────────────────────────────────────
+
+void IWsErrorHandler::on_handshake_refused(const int /*http_status*/, const std::string& reason) {
+    on_connection_error(reason);
+}
+
+void report_connection_error(IWsErrorHandler& handler, const WsError& error) {
+    if (error.http_status)
+        handler.on_handshake_refused(*error.http_status, error.reason);
+    else
+        handler.on_connection_error(error.reason);
+}
+
 // ── RateLimitedWsErrorHandler ────────────────────────────────────────────────
 
 RateLimitedWsErrorHandler::RateLimitedWsErrorHandler(

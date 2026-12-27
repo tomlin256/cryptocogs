@@ -76,6 +76,15 @@ struct WsClose {
 // reason alone when there is no code: one line for a log.
 std::string to_string(const WsClose& close);
 
+// What a transport's error callback is given.
+struct WsError {
+    std::string reason;
+    // The HTTP status with which the server answered the WebSocket upgrade
+    // when it refused it. Empty for every other error, a connection that
+    // could not be made included.
+    std::optional<int> http_status;
+};
+
 // ── Transport interface ──────────────────────────────────────────────────────
 //
 // A transport has one connection open at a time, and may open another after
@@ -92,7 +101,7 @@ public:
     using MessageCb = std::function<void(const std::string&)>;
     using OpenCb    = std::function<void()>;
     using CloseCb   = std::function<void(WsClose close)>;
-    using ErrorCb   = std::function<void(const std::string& reason)>;
+    using ErrorCb   = std::function<void(const WsError& error)>;
 
     virtual ~IWsConnection() = default;
 
@@ -139,7 +148,17 @@ public:
     virtual void on_malformed_frame(const std::string& raw,
                                     const std::exception& e) = 0;
     virtual void on_connection_error(const std::string& reason) = 0;
+    // The server refused the WebSocket upgrade with this HTTP status
+    // (WsError::http_status). A client reports such an error here and not to
+    // on_connection_error; a handler that does not override this hears of it
+    // there, as text.
+    virtual void on_handshake_refused(int http_status, const std::string& reason);
 };
+
+// Tells `handler` of a transport's error: on_handshake_refused when the error
+// has an HTTP status, on_connection_error otherwise. What a client's error
+// callback does with what the transport gives it.
+void report_connection_error(IWsErrorHandler& handler, const WsError& error);
 
 class RateLimitedWsErrorHandler : public IWsErrorHandler {
 public:

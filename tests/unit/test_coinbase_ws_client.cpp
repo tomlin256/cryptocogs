@@ -230,6 +230,37 @@ TEST(CoinbaseWsClient, ErrorFrameRoutedToCallbackAndErrorHandler) {
     EXPECT_EQ(handler->last_conn_msg, "Failed to subscribe");
 }
 
+// A transport error with an HTTP status is a refused upgrade and goes to on_handshake_refused with the status; one without
+// goes to on_connection_error. A handler that overrides only on_connection_error gets the refusal's text there.
+TEST(CoinbaseWsClient, ARefusedUpgradeIsRoutedWithItsStatus) {
+    struct RefusalHandler : RecordingErrorHandler {
+        std::vector<int> refused;
+        void on_handshake_refused(const int http_status, const std::string&) override { refused.push_back(http_status); }
+    };
+    auto conn    = std::make_shared<MockWsConnection>();
+    auto handler = std::make_shared<RefusalHandler>();
+    auto client  = make_coinbase_stream_client(conn, handler);
+
+    conn->fire_error(exchange::ws::WsError{.reason = "Expecting status 101, got 429", .http_status = 429});
+    EXPECT_EQ(handler->refused, std::vector<int>{429});
+    EXPECT_EQ(handler->conn_errors, 0);
+
+    conn->fire_error("Connection reset");
+    EXPECT_EQ(handler->refused, std::vector<int>{429});
+    EXPECT_EQ(handler->conn_errors, 1);
+    EXPECT_EQ(handler->last_conn_msg, "Connection reset");
+}
+
+TEST(CoinbaseWsClient, AHandlerWithoutTheRefusalMethodStillGetsTheText) {
+    auto conn    = std::make_shared<MockWsConnection>();
+    auto handler = std::make_shared<RecordingErrorHandler>();
+    auto client  = make_coinbase_stream_client(conn, handler);
+
+    conn->fire_error(exchange::ws::WsError{.reason = "Expecting status 101, got 403", .http_status = 403});
+    EXPECT_EQ(handler->conn_errors, 1);
+    EXPECT_EQ(handler->last_conn_msg, "Expecting status 101, got 403");
+}
+
 TEST(CoinbaseWsClient, MalformedFrameGoesToErrorHandler) {
     auto conn    = std::make_shared<MockWsConnection>();
     auto handler = std::make_shared<RecordingErrorHandler>();
