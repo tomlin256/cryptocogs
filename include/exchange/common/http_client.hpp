@@ -12,7 +12,7 @@
 // exchange/common/http_client.hpp
 // CurlHttpClient — a generic libcurl-backed HTTP transport shared by every REST
 // adapter. Owns one curl easy handle and maps an exchange::rest::HttpRequest to
-// an {status, body} HttpResponse (GET / POST / DELETE). Exchange-agnostic: it
+// an {status, body} HttpResponse (GET / POST / PUT / DELETE). Exchange-agnostic: it
 // knows nothing about envelopes, auth, or endpoints — adapters layer their
 // typed execute()/parse on top.
 //
@@ -69,8 +69,8 @@ public:
     // body or method) reaches the next, one that threw included, while
     // connections stay open between calls (#51).
     //
-    // A POST or a DELETE is written at most once, whichever connection it is
-    // on and whatever the protocol. It reuses an open connection, as a GET
+    // A POST, a PUT or a DELETE is written at most once, whichever connection
+    // it is on and whatever the protocol. It reuses an open connection, as a GET
     // does. libcurl writes a request again, on another connection, when the
     // first attempt gets no reply (a reused connection that closes under it,
     // an HTTP/2 stream that the server refuses), and for a POST that would
@@ -80,7 +80,11 @@ public:
     // to be looked for at the exchange before it is sent again. A GET is safe
     // to repeat, so libcurl may write one again. If the libcurl in use at run
     // time refuses the option that this rests on, perform throws before a
-    // POST or a DELETE is sent.
+    // POST, a PUT or a DELETE is sent.
+    //
+    // A POST and a PUT always carry a body, with its Content-Length, an empty
+    // one included; a DELETE carries one only when HttpRequest::body is not
+    // empty.
     HttpResponse perform(const HttpRequest& http);
 
     // Move-only (owns a curl handle); copy is implicitly deleted by the

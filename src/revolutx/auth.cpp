@@ -75,6 +75,7 @@ std::string_view method_str(const exchange::rest::HttpRequest::Method m) {
     switch (m) {
         case M::GET:    return "GET";
         case M::POST:   return "POST";
+        case M::PUT:    return "PUT";
         case M::DELETE: return "DELETE";
     }
     throw std::logic_error("Revolut X: HttpRequest::Method has a value with no name");

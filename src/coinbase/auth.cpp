@@ -58,6 +58,7 @@ std::string_view method_str(exchange::rest::HttpRequest::Method m) {
     switch (m) {
         case M::GET:    return "GET";
         case M::POST:   return "POST";
+        case M::PUT:    return "PUT";
         case M::DELETE: return "DELETE";
     }
     return "GET";  // unreachable; keeps the compiler quiet
@@ -104,8 +105,8 @@ void CoinbaseAuth::sign(exchange::rest::HttpRequest& req) const {
     req.headers["CB-ACCESS-TIMESTAMP"]  = timestamp;
     req.headers["CB-ACCESS-PASSPHRASE"] = creds_.passphrase;
 
-    // Coinbase POST/DELETE bodies are JSON; set the type when the caller hasn't.
-    if (req.method == M::POST && !req.body.empty() &&
+    // Coinbase POST and PUT bodies are JSON; set the type when the caller hasn't.
+    if ((req.method == M::POST || req.method == M::PUT) && !req.body.empty() &&
         req.headers.find("Content-Type") == req.headers.end())
         req.headers["Content-Type"] = "application/json";
 }

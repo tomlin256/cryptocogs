@@ -164,6 +164,7 @@ std::string method_name(const HttpRequest::Method method) {
     switch (method) {
         case HttpRequest::Method::GET:    return "GET";
         case HttpRequest::Method::POST:   return "POST";
+        case HttpRequest::Method::PUT:    return "PUT";
         case HttpRequest::Method::DELETE: return "DELETE";
     }
     return "<unknown>";
@@ -205,6 +206,7 @@ std::vector<Kind> request_kinds() {
         Kind{"GET with a header", make_request(M::GET, "/get-with-header", "", {{"X-Get", "g"}}), false},
         Kind{"bare GET", make_request(M::GET, "/get", "", {}), false},
         Kind{"POST with a body", make_request(M::POST, "/post", "a=1&b=2", {{"X-Post", "p"}}), false},
+        Kind{"PUT with a body", make_request(M::PUT, "/put", "f=6&g=7", {{"X-Put", "u"}}), false},
         Kind{"DELETE with a body", make_request(M::DELETE, "/delete-with-body", "c=3", {{"X-Delete", "d"}}), false},
         Kind{"bare DELETE", make_request(M::DELETE, "/delete", "", {}), false},
         Kind{"refused POST with a body", make_request(M::POST, refused_path(), "e=5&secret=1", {{"X-Refused-Post", "rp"}}), true},
@@ -308,6 +310,55 @@ TEST_F(CurlHttpClientPerform, SendsTheBodyAndTheHeadersOfAPost) {
     EXPECT_EQ(seen.body, "symbol=X&secret=1");
     EXPECT_EQ(header_of(seen, "Content-Type"), "application/x-www-form-urlencoded");
     EXPECT_EQ(header_of(seen, "X-Key"), "k");
+}
+
+TEST_F(CurlHttpClientPerform, SendsTheBodyAndTheHeadersOfAPut) {
+    LoopbackHttpServer server;
+    ASSERT_TRUE(server.running());
+    CurlHttpClient client(server.base_url());
+
+    HttpRequest request;
+    request.method  = HttpRequest::Method::PUT;
+    request.path    = "/order/1";
+    request.body    = R"({"price":"2"})";
+    request.headers = {{"Content-Type", "application/json"}, {"X-Key", "k"}};
+
+    const HttpResponse response = client.perform(request);
+    EXPECT_EQ(response.status, 200);
+    EXPECT_EQ(response.body, "ok");
+
+    const SeenRequest seen = server.last();
+    EXPECT_EQ(seen.method, "PUT");
+    EXPECT_EQ(seen.uri, "/order/1");
+    EXPECT_EQ(seen.body, R"({"price":"2"})");
+    EXPECT_EQ(header_of(seen, "Content-Type"), "application/json");
+    EXPECT_EQ(header_of(seen, "Content-Length"), "13");
+    EXPECT_EQ(header_of(seen, "X-Key"), "k");
+    EXPECT_EQ(header_of(seen, "Expect"), "<missing>");
+}
+
+// A PUT with an empty body, after a POST that had one: it is still a PUT with a body, of no bytes, and says so in its Content-Length.
+// Nothing of the POST (its body, its length, its header) goes with it.
+TEST_F(CurlHttpClientPerform, APutWithAnEmptyBodyAfterAPostSendsAnEmptyBody) {
+    LoopbackHttpServer server;
+    ASSERT_TRUE(server.running());
+    CurlHttpClient client(server.base_url());
+
+    const HttpRequest post = make_request(HttpRequest::Method::POST, "/order", "symbol=X&secret=1", {{"X-First", "1"}});
+    const HttpRequest put  = make_request(HttpRequest::Method::PUT, "/order/1", "", {{"X-Second", "2"}});
+
+    EXPECT_EQ(client.perform(post).status, 200);
+    EXPECT_EQ(client.perform(put).status, 200);
+
+    const std::vector<SeenRequest> seen = server.requests();
+    ASSERT_EQ(seen.size(), 2U);
+    EXPECT_EQ(seen[0].body, "symbol=X&secret=1");
+    EXPECT_EQ(seen[1].method, "PUT");
+    EXPECT_EQ(seen[1].uri, "/order/1");
+    EXPECT_EQ(seen[1].body, "");
+    EXPECT_EQ(header_of(seen[1], "Content-Length"), "0");
+    EXPECT_EQ(header_of(seen[1], "X-Second"), "2");
+    EXPECT_EQ(header_of(seen[1], "X-First"), "<missing>");
 }
 
 // No header list at all: the request is made, and the answer comes back.
@@ -524,6 +575,7 @@ TEST(CurlHttpClientOptions, ARefusedOptionIsAnErrorThatNamesItAndBothLibcurls) {
     EXPECT_TRUE(has(text, std::string("The libcurl in use is ").append(curl_version_info(CURLVERSION_NOW)->version))) << text;
     EXPECT_TRUE(has(text, std::string("built with ").append(LIBCURL_VERSION))) << text;
     EXPECT_TRUE(has(text, "the request was not sent")) << text;
+    EXPECT_TRUE(has(text, "a POST, a PUT or a DELETE cannot be held to one write")) << text;
 }
 
 TEST(CurlHttpClientOptions, AnOptionThatLibcurlTookIsNoError) {
@@ -638,7 +690,7 @@ std::size_t times_read(const std::vector<ReadRequest>& reads, const std::string_
         std::count_if(reads.begin(), reads.end(), [&](const ReadRequest& one) { return one.target == target; }));
 }
 
-// What perform() throws when the first attempt of a POST or a DELETE got no reply: that it did not send the request again, and that the
+// What perform() throws when the first attempt of a POST, a PUT or a DELETE got no reply: that it did not send the request again, and that the
 // request may have been acted on all the same.
 void expect_it_says_the_request_was_not_sent_again(const std::string& text) {
     EXPECT_TRUE(has(text, "was not sent a second time")) << text;
@@ -702,19 +754,36 @@ TEST_F(CurlHttpClientPerform, ADeleteThatTheServerClosesWithoutAReplyIsSentOnce)
     EXPECT_EQ(times_read(server.requests(), "/order/1"), 1U);
 }
 
+// The same for a PUT, a replacement: a second write would ask for the order to be replaced twice.
+TEST_F(CurlHttpClientPerform, APutThatTheServerClosesWithoutAReplyIsSentOnce) {
+    KeepAliveServer server(drops_every_order);
+    ASSERT_TRUE(server.listening());
+    CurlHttpClient client(server.base_url());
+
+    const HttpRequest first   = make_request(HttpRequest::Method::POST, "/first", "a=1", {});
+    const HttpRequest replace = make_request(HttpRequest::Method::PUT, "/order/1", "price=2", {});
+
+    EXPECT_EQ(client.perform(first).status, 200);
+    expect_it_says_the_request_was_not_sent_again(thrown_message<std::runtime_error>([&] { client.perform(replace); }));
+    EXPECT_EQ(times_read(server.requests(), "/order/1"), 1U);
+}
+
 // The same as a table, with a server that would answer a second write: it closes an order with no reply only on a connection that has
 // carried a request before, so an order that libcurl wrote again on a new connection would be read twice and answered 200. The rows are
-// both methods, each after a POST and after a GET.
-TEST_F(CurlHttpClientPerform, APostOrADeleteOnAUsedConnectionThatClosesIsSentOnce) {
+// three methods, each after a POST and after a GET.
+TEST_F(CurlHttpClientPerform, APostAPutOrADeleteOnAUsedConnectionThatClosesIsSentOnce) {
     using M = HttpRequest::Method;
     const HttpRequest post_first   = make_request(M::POST, "/first", "a=1", {});
     const HttpRequest get_first    = make_request(M::GET, "/first", "", {});
     const HttpRequest post_order   = make_request(M::POST, "/order", "symbol=X&qty=1", {});
+    const HttpRequest put_order    = make_request(M::PUT, "/order/1", "price=2", {});
     const HttpRequest delete_order = make_request(M::DELETE, "/order/1", "", {});
 
     expect_an_order_on_a_used_connection_is_sent_once("a POST after a POST", post_first, post_order);
+    expect_an_order_on_a_used_connection_is_sent_once("a PUT after a POST", post_first, put_order);
     expect_an_order_on_a_used_connection_is_sent_once("a DELETE after a POST", post_first, delete_order);
     expect_an_order_on_a_used_connection_is_sent_once("a POST after a GET", get_first, post_order);
+    expect_an_order_on_a_used_connection_is_sent_once("a PUT after a GET", get_first, put_order);
     expect_an_order_on_a_used_connection_is_sent_once("a DELETE after a GET", get_first, delete_order);
 }
 
@@ -732,8 +801,8 @@ TEST_F(CurlHttpClientPerform, GetsKeepSharingOneConnection) {
     EXPECT_EQ(server.connections(), 1);
 }
 
-// Every method in one sequence: all five requests share one connection, each on the one that has carried every request before it. The
-// POST and the DELETE are each written once and answered, so what perform counts is the writes of one call and not of the client.
+// Every method in one sequence: all seven requests share one connection, each on the one that has carried every request before it. The
+// POST, the PUT and the DELETE are each written once and answered, so what perform counts is the writes of one call and not of the client.
 TEST_F(CurlHttpClientPerform, AMixOfMethodsSharesOneConnection) {
     using M = HttpRequest::Method;
     KeepAliveServer server(never_drop);
@@ -742,7 +811,8 @@ TEST_F(CurlHttpClientPerform, AMixOfMethodsSharesOneConnection) {
 
     const std::vector<HttpRequest> sequence = {
         make_request(M::GET, "/a", "", {}),      make_request(M::POST, "/b", "x=1", {}), make_request(M::GET, "/c", "", {}),
-        make_request(M::DELETE, "/d", "", {}),   make_request(M::GET, "/e", "", {}),
+        make_request(M::DELETE, "/d", "", {}),   make_request(M::GET, "/e", "", {}),     make_request(M::PUT, "/f", "y=2", {}),
+        make_request(M::GET, "/g", "", {}),
     };
     for (const HttpRequest& request : sequence) {
         EXPECT_EQ(client.perform(request).status, 200) << request.path;

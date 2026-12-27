@@ -36,6 +36,7 @@ std::string method_str(HttpRequest::Method m) {
     switch (m) {
         case HttpRequest::Method::GET:    return "GET";
         case HttpRequest::Method::POST:   return "POST";
+        case HttpRequest::Method::PUT:    return "PUT";
         case HttpRequest::Method::DELETE: return "DELETE";
     }
     return "GET";

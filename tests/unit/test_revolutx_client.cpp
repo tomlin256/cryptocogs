@@ -49,6 +49,7 @@ std::string_view method_str(const HttpRequest::Method m) {
     switch (m) {
         case HttpRequest::Method::GET:    return "GET";
         case HttpRequest::Method::POST:   return "POST";
+        case HttpRequest::Method::PUT:    return "PUT";
         case HttpRequest::Method::DELETE: return "DELETE";
     }
     throw std::logic_error("a method with no name");

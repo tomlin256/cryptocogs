@@ -202,6 +202,23 @@ TEST(CoinbaseAuth, DeleteRequest_SignsWithDeleteMethod) {
                                     "DELETE", "/orders/abc-123", ""));
 }
 
+// A PUT signs with the PUT method token, and its JSON body gets the Content-Type a POST's does.
+TEST(CoinbaseAuth, PutRequest_SignsWithPutMethodAndSetsContentType) {
+    CoinbaseAuth auth{{std::string(TEST_KEY), std::string(TEST_SECRET), std::string(TEST_PASSPHRASE)}, [] { return FIXED_TS; }};
+
+    HttpRequest req;
+    req.method = HttpRequest::Method::PUT;
+    req.path   = "/things/abc-123";
+    req.body   = R"({"name":"x"})";
+
+    auth.sign(req);
+
+    EXPECT_EQ(req.headers.at("CB-ACCESS-SIGN"),
+              detail::coinbase_sign(std::string(TEST_SECRET), std::to_string(FIXED_TS),
+                                    "PUT", "/things/abc-123", R"({"name":"x"})"));
+    EXPECT_EQ(req.headers.at("Content-Type"), "application/json");
+}
+
 // ── IRestAuth conformance ─────────────────────────────────────────────────────
 
 TEST(CoinbaseAuth, ImplementsIRestAuth) {

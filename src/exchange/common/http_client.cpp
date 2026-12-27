@@ -90,7 +90,7 @@ void require_option(const CURLcode result, const std::string_view option) {
     std::string text("CurlHttpClient: libcurl refused ");
     text.append(option).append(" (").append(curl_easy_strerror(result)).append("). The libcurl in use is ");
     text.append(curl_version_info(CURLVERSION_NOW)->version).append(", and this library was built with ").append(LIBCURL_VERSION);
-    text.append(". Without that option a POST or a DELETE cannot be held to one write, so the request was not sent.");
+    text.append(". Without that option a POST, a PUT or a DELETE cannot be held to one write, so the request was not sent.");
     throw std::runtime_error(text);
 }
 
@@ -131,23 +131,36 @@ HttpResponse CurlHttpClient::perform(const HttpRequest& http) {
     if (header_list)
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, header_list.get());
 
-    // Method-specific options. The reset above left no CUSTOMREQUEST, body or POST from an earlier call to undo.
+    // Method-specific options. The reset above left no CUSTOMREQUEST, body or POST from an earlier call to undo. The switch has no
+    // default, so a Method with no case here does not compile (-Werror=switch) and none is sent as another method.
     using M = HttpRequest::Method;
-    if (http.method == M::GET) {
-        curl_easy_setopt(curl, CURLOPT_HTTPGET, 1L);
-    } else if (http.method == M::DELETE) {
-        curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "DELETE");
-        if (!http.body.empty()) {
-            curl_easy_setopt(curl, CURLOPT_POSTFIELDS, http.body.c_str());
-            curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(http.body.size()));
-        }
-    } else {
-        curl_easy_setopt(curl, CURLOPT_POST, 1L);
+    const auto send_body = [&] {
         curl_easy_setopt(curl, CURLOPT_POSTFIELDS, http.body.c_str());
         curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(http.body.size()));
+    };
+    switch (http.method) {
+        case M::GET:
+            curl_easy_setopt(curl, CURLOPT_HTTPGET, 1L);
+            break;
+        case M::POST:
+            curl_easy_setopt(curl, CURLOPT_POST, 1L);
+            send_body();
+            break;
+        case M::PUT:
+            // A PUT is a POST under another name: the body goes out from memory with its Content-Length, an empty one included.
+            // CURLOPT_UPLOAD would want a read callback and add "Expect: 100-continue".
+            curl_easy_setopt(curl, CURLOPT_POST, 1L);
+            curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "PUT");
+            send_body();
+            break;
+        case M::DELETE:
+            curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "DELETE");
+            if (!http.body.empty())
+                send_body();
+            break;
     }
 
-    // A POST or a DELETE is written at most once. libcurl writes a request again, on another connection, when the first attempt gets no
+    // A POST, a PUT or a DELETE is written at most once. libcurl writes a request again, on another connection, when the first attempt gets no
     // reply: a reused connection that closes or is reset under it, an HTTP/2 stream that the server refuses. It cannot tell a request that
     // the server never read from one that it read and acted on, so an order would reach the exchange twice, and no option turns that off.
     // libcurl does call a pre-request callback each time it is about to write the request, on a new connection or a reused one:

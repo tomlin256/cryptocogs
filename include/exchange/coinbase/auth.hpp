@@ -82,7 +82,7 @@ struct CoinbaseCredentials {
 //
 // sign() reconstructs requestPath = path + ("?" + query when non-empty),
 // assembles the prehash, computes CB-ACCESS-SIGN, and injects all four
-// CB-ACCESS-* headers. POST bodies are JSON, so Content-Type: application/json
+// CB-ACCESS-* headers. POST and PUT bodies are JSON, so Content-Type: application/json
 // is set when the caller has not already chosen one.
 //
 // The ClockFn parameter makes the timestamp (Unix epoch SECONDS) injectable for

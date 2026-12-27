@@ -39,11 +39,11 @@ namespace exchange::rest {
 // ── Prepared HTTP request ────────────────────────────────────────────────────
 
 struct HttpRequest {
-    enum class Method : std::uint8_t { GET, POST, DELETE };
+    enum class Method : std::uint8_t { GET, POST, PUT, DELETE };
     Method      method{Method::GET};
     std::string path;
     std::string query;   // URL-encoded query string, without the '?' (GET and DELETE requests)
-    std::string body;    // URL-encoded or JSON body (POST requests)
+    std::string body;    // URL-encoded or JSON body (POST and PUT requests; a DELETE may carry one)
     std::map<std::string, std::string> headers;
 };
 
