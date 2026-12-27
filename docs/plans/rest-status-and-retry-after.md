@@ -1,6 +1,6 @@
 # REST: the HTTP status and Retry-After, typed, on every response
 
-**Status:** done (2026-12-27): steps 1 to 4; Binance gets no `Retry-After` conversion (section 5). The Linux half is not tested (section 6).
+**Status:** done (2026-12-27), and released in v6.0.0: steps 1 to 4; Binance gets no `Retry-After` conversion (section 5). The Linux half is not tested (section 6).
 
 Closes [#127](https://github.com/tomlin256/cryptocogs/issues/127).
 
@@ -169,3 +169,6 @@ Left for later:
 - The Linux half, as in plan ws-close-code's outcome; CI's runs were not waited for.
 - The header row of the HTTP/2 test, with #69 (a comment there asks for it).
 - No 429 was provoked at a venue.
+
+Released as [v6.0.0](https://github.com/tomlin256/cryptocogs/releases/tag/v6.0.0) (2026-12-27), a major, on Rob's word and before the Linux half was
+run: the release notes say that it was tested on macOS only.

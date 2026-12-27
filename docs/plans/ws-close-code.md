@@ -1,6 +1,6 @@
 # WebSocket close code: typed, beside the reason text
 
-**Status:** done (2026-12-27): steps 1 to 4. The Linux half is not tested (section 6).
+**Status:** done (2026-12-27), and released in v6.0.0: steps 1 to 4. The Linux half is not tested (section 6).
 
 Closes [#126](https://github.com/tomlin256/cryptocogs/issues/126).
 
@@ -179,3 +179,6 @@ Left for later:
 Another session's test run in the same build tree made five configure-check tests fail once (`test_tree_name`,
 `test_sanitize_option`, `test_clang_tidy_wiring`, `test_warning_option`, `test_strict_configure`: nested configures
 that share a scratch directory); they pass when run alone.
+
+Released as [v6.0.0](https://github.com/tomlin256/cryptocogs/releases/tag/v6.0.0) (2026-12-27), a major, on Rob's word and before the Linux half was
+run: the release notes say that it was tested on macOS only.
