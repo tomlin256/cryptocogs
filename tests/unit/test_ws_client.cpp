@@ -39,6 +39,7 @@
 
 using json = nlohmann::json;
 using namespace std::chrono_literals;
+using exchange::ws::WsClose;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Test factory: creates a client backed by a MockWsConnection, already "open"
@@ -873,7 +874,7 @@ TEST(Disconnect, CallbackFiredOnClose) {
     auto [client, conn] = make_test_client();
 
     std::atomic<int> fired{0};
-    client->set_on_disconnect([&](const std::string&) { ++fired; });
+    client->set_on_disconnect([&](const WsClose&) { ++fired; });
 
     conn->fire_close();
 
@@ -884,7 +885,7 @@ TEST(Disconnect, CallbackNotFiredBeforeClose) {
     auto [client, conn] = make_test_client();
 
     std::atomic<int> fired{0};
-    client->set_on_disconnect([&](const std::string&) { ++fired; });
+    client->set_on_disconnect([&](const WsClose&) { ++fired; });
 
     EXPECT_EQ(fired.load(), 0);
 }
@@ -893,7 +894,7 @@ TEST(Disconnect, CallbackFiredOnlyOnce) {
     auto [client, conn] = make_test_client();
 
     std::atomic<int> fired{0};
-    client->set_on_disconnect([&](const std::string&) { ++fired; });
+    client->set_on_disconnect([&](const WsClose&) { ++fired; });
 
     conn->fire_close();
     conn->fire_close();
@@ -914,7 +915,7 @@ TEST(Disconnect, ConnectedFlagClearedBeforeCallbackFires) {
     // The disconnect callback should observe connected_ already false.
     // We verify this indirectly: the callback fires only after close.
     bool cb_fired = false;
-    client->set_on_disconnect([&](const std::string&) { cb_fired = true; });
+    client->set_on_disconnect([&](const WsClose&) { cb_fired = true; });
 
     EXPECT_FALSE(cb_fired);
     conn->fire_close();
@@ -925,21 +926,65 @@ TEST(Disconnect, ReasonStringForwardedToCallback) {
     auto [client, conn] = make_test_client();
 
     std::string received_reason;
-    client->set_on_disconnect([&](std::string reason) {
-        received_reason = std::move(reason);
+    client->set_on_disconnect([&](WsClose close) {
+        received_reason = std::move(close.reason);
     });
 
-    conn->fire_close("[code 1001] Going Away");
+    conn->fire_close("Going Away");
 
-    EXPECT_EQ(received_reason, "[code 1001] Going Away");
+    EXPECT_EQ(received_reason, "Going Away");
+}
+
+// The transport's account of the close reaches the disconnect callback whole: the code as a number, the reason and whose
+// close it was.
+TEST(Disconnect, TheCloseCodeIsForwardedToTheCallback) {
+    auto [client, conn] = make_test_client();
+
+    WsClose received;
+    client->set_on_disconnect([&](WsClose close) { received = std::move(close); });
+
+    conn->fire_close(WsClose{.code = 1008, .reason = "policy", .from_peer = true});
+
+    ASSERT_HAS_VALUE(received.code);
+    EXPECT_EQ(*received.code, 1008);
+    EXPECT_EQ(received.reason, "policy");
+    EXPECT_TRUE(received.from_peer);
+}
+
+// A close with no close frame has no code, and the callback reads none.
+TEST(Disconnect, ACloseWithNoCodeReadsAsNoCode) {
+    auto [client, conn] = make_test_client();
+
+    WsClose received{.code = 1, .reason = "untouched", .from_peer = true};
+    client->set_on_disconnect([&](WsClose close) { received = std::move(close); });
+
+    conn->fire_close("dropped");
+
+    EXPECT_FALSE(received.code.has_value());
+    EXPECT_EQ(received.reason, "dropped");
+    EXPECT_FALSE(received.from_peer);
+}
+
+TEST(WsCloseText, ACodeAndAReason) {
+    EXPECT_EQ(exchange::ws::to_string(WsClose{.code = 1008, .reason = "policy", .from_peer = true}), "[code 1008] policy");
+}
+
+TEST(WsCloseText, ACodeWithNoReason) {
+    EXPECT_EQ(exchange::ws::to_string(WsClose{.code = 1000, .reason = "", .from_peer = false}), "[code 1000]");
+}
+
+TEST(WsCloseText, NoCodeIsTheReasonAlone) {
+    EXPECT_EQ(exchange::ws::to_string(WsClose{.code = std::nullopt, .reason = "Abnormal closure", .from_peer = false}),
+              "Abnormal closure");
+    EXPECT_EQ(exchange::ws::to_string(WsClose{}), "");
 }
 
 TEST(Disconnect, EmptyReasonForwardedToCallback) {
     auto [client, conn] = make_test_client();
 
     std::string received_reason = "untouched";
-    client->set_on_disconnect([&](std::string reason) {
-        received_reason = std::move(reason);
+    client->set_on_disconnect([&](WsClose close) {
+        received_reason = std::move(close.reason);
     });
 
     conn->fire_close();  // default empty reason
@@ -1649,12 +1694,15 @@ TEST(RequestWhoseConnectionCloses, DisconnectCallbackRunsAfterTheSettling) {
     auto fut = client->execute_async(ProbeRequest{});
     bool ready_in_callback = false;
     std::future<exchange::ws::WsResponse<ProbeResponse>> made_in_callback;
-    client->set_on_disconnect([&](const std::string&) {
+    std::optional<std::uint16_t> code_in_callback;
+    client->set_on_disconnect([&](const WsClose& close) {
         ready_in_callback = fut.wait_for(0s) == std::future_status::ready;
+        code_in_callback  = close.code;
         made_in_callback  = client->execute_async(ProbeRequest{});
     });
-    conn->fire_close();
+    conn->fire_close(WsClose{.code = 1008, .reason = "policy", .from_peer = true});
     EXPECT_TRUE(ready_in_callback);
+    EXPECT_EQ(code_in_callback, std::optional<std::uint16_t>{1008});
     ASSERT_TRUE(made_in_callback.valid());
     EXPECT_EQ(made_in_callback.wait_for(0s), std::future_status::timeout);
 
@@ -1789,7 +1837,7 @@ TEST(RequestWhoseConnectionCloses, DisconnectCallbackMayRequestWhileAnotherThrea
     // Not const: the callback captures it by copy, and a const capture would make the closure's implicit move constructor
     // copy it, which can throw (bugprone-exception-escape).
     ProbeRequest from_callback;
-    client->set_on_disconnect([&client, from_callback](const std::string&) {
+    client->set_on_disconnect([&client, from_callback](const WsClose&) {
         std::ignore = client->execute_async(from_callback);
     });
     std::future<exchange::ws::WsResponse<ProbeResponse>> sending;
@@ -1821,7 +1869,7 @@ TEST(RequestWhoseConnectionCloses, DisconnectCallbackMayRequestInsideASend) {
     // Not const: the callback captures it by copy, and a const capture would make the closure's implicit move constructor
     // copy it, which can throw (bugprone-exception-escape).
     ProbeRequest from_callback;
-    client->set_on_disconnect([&client, from_callback](const std::string&) {
+    client->set_on_disconnect([&client, from_callback](const WsClose&) {
         std::ignore = client->execute_async(from_callback);
     });
     auto fut = client->execute_async(ProbeRequest{});        // its send reports the close
@@ -2288,7 +2336,7 @@ TEST(FrameForAClosedConnection, QueuedFrameIsSentOnTheConnectionThatOpens) {
     // Not const: the callback captures it by copy, and a const capture would make the closure's implicit move constructor
     // copy it, which can throw (bugprone-exception-escape).
     ProbeRequest from_callback;
-    client->set_on_disconnect([&client, from_callback](const std::string&) {
+    client->set_on_disconnect([&client, from_callback](const WsClose&) {
         std::ignore = client->execute_async(from_callback);
     });
     std::ignore = client->execute_async(ProbeRequest{});      // its send meets the close and the next open

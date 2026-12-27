@@ -19,6 +19,17 @@
 
 namespace exchange::ws {
 
+// ── WsClose ──────────────────────────────────────────────────────────────────
+
+std::string to_string(const WsClose& close) {
+    if (!close.code)
+        return close.reason;
+    std::string text = "[code " + std::to_string(*close.code) + "]";
+    if (!close.reason.empty())
+        text.append(" ").append(close.reason);
+    return text;
+}
+
 // ── RateLimitedWsErrorHandler ────────────────────────────────────────────────
 
 RateLimitedWsErrorHandler::RateLimitedWsErrorHandler(

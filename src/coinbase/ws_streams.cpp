@@ -177,7 +177,7 @@ void CoinbaseStreamClient::init() {
     conn_->set_on_message([self](const std::string& m) {
         if (auto c = self.lock()) c->on_raw_message(m);
     });
-    conn_->set_on_close([self](const std::string&) {
+    conn_->set_on_close([self](const exchange::ws::WsClose&) {
         if (auto c = self.lock()) c->connected_.store(false);
     });
     conn_->set_on_error([self](const std::string& reason) {

@@ -690,10 +690,10 @@ TEST(RevolutXWsErrorTap, ForwardsEveryMemberOfTheConnection) {
     RevolutXErrorTap tap(conn, record_into(reported), std::make_shared<RecordingErrorHandler>());
 
     int                      opens = 0;
-    std::vector<std::string> closes;
-    std::vector<std::string> errors;
+    std::vector<exchange::ws::WsClose> closes;
+    std::vector<std::string>           errors;
     tap.set_on_open([&opens] { ++opens; });
-    tap.set_on_close([&closes](std::string reason) { closes.push_back(std::move(reason)); });
+    tap.set_on_close([&closes](exchange::ws::WsClose close) { closes.push_back(std::move(close)); });
     tap.set_on_error([&errors](const std::string& reason) { errors.push_back(reason); });
 
     EXPECT_FALSE(tap.is_connected());
@@ -713,8 +713,11 @@ TEST(RevolutXWsErrorTap, ForwardsEveryMemberOfTheConnection) {
 
     conn->fire_error("handshake refused: 409");
     EXPECT_EQ(errors, std::vector<std::string>{"handshake refused: 409"});
-    conn->fire_close("[code 1008] policy");
-    EXPECT_EQ(closes, std::vector<std::string>{"[code 1008] policy"});
+    conn->fire_close(exchange::ws::WsClose{.code = 1008, .reason = "policy", .from_peer = true});
+    ASSERT_EQ(closes.size(), 1u);
+    EXPECT_EQ(closes[0].code, std::optional<std::uint16_t>{1008});
+    EXPECT_EQ(closes[0].reason, "policy");
+    EXPECT_TRUE(closes[0].from_peer);
 
     tap.disconnect();
     EXPECT_FALSE(conn->is_connected());

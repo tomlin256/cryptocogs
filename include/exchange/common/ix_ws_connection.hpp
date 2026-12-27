@@ -280,19 +280,29 @@ private:
         return ws;
     }
 
+    // ixwebsocket's account of a close as a WsClose. It reports 1006 for a
+    // connection that ended with no close frame and 1005 for a close frame
+    // with no code: neither is a code that a frame carried, so both read as
+    // no code, and its reason text tells the two apart.
+    static WsClose close_of(const ix::WebSocketCloseInfo& info) {
+        constexpr std::uint16_t no_status_received = 1005;
+        constexpr std::uint16_t abnormal_closure   = 1006;
+        WsClose close;
+        if (info.code != no_status_received && info.code != abnormal_closure)
+            close.code = info.code;
+        close.reason    = info.reason;
+        close.from_peer = info.remote;
+        return close;
+    }
+
     void on_ix_message(const ix::WebSocket* const ws, const ix::WebSocketMessagePtr& msg) {
         switch (msg->type) {
             case ix::WebSocketMessageType::Open:
                 on_open(ws);
                 break;
-            case ix::WebSocketMessageType::Close: {
-                std::string reason = "[code " +
-                    std::to_string(msg->closeInfo.code) + "]";
-                if (!msg->closeInfo.reason.empty())
-                    reason += " " + msg->closeInfo.reason;
-                on_close(ws, std::move(reason));
+            case ix::WebSocketMessageType::Close:
+                on_close(ws, close_of(msg->closeInfo));
                 break;
-            }
             case ix::WebSocketMessageType::Message:
                 if (msg_cb_)   msg_cb_(msg->str);
                 break;
@@ -336,7 +346,7 @@ private:
     // callback runs, so that a send for it is refused from then on, and the
     // next connection starts after the callback has returned, unless
     // disconnect() is under way.
-    void on_close(const ix::WebSocket* const ws, std::string reason) {
+    void on_close(const ix::WebSocket* const ws, WsClose close) {
         {
             const std::lock_guard<std::mutex> lk(mu_);
             if (current_.get() != ws)
@@ -344,7 +354,7 @@ private:
             open_    = false;
             retired_ = std::move(current_);
         }
-        if (close_cb_) close_cb_(std::move(reason));
+        if (close_cb_) close_cb_(std::move(close));
         // This runs inside ixwebsocket, on a thread that nothing here may end
         // with an exception: a next connection that cannot be started is
         // reported to the error callback instead.

@@ -270,6 +270,20 @@ TEST(CryptoComHeartbeat, ForwardsTransportMethods) {
     EXPECT_FALSE(hb.is_connected());
 }
 
+// A close reaches the callback registered through the responder as the inner connection gave it.
+TEST(CryptoComHeartbeat, ForwardsACloseUnchanged) {
+    auto inner = std::make_shared<MockWsConnection>();
+    HeartbeatResponder hb{inner};
+    std::vector<exchange::ws::WsClose> closes;
+    hb.set_on_close([&closes](exchange::ws::WsClose close) { closes.push_back(std::move(close)); });
+    inner->fire_open();
+    inner->fire_close(exchange::ws::WsClose{.code = 1013, .reason = "try again later", .from_peer = true});
+    ASSERT_EQ(closes.size(), 1u);
+    EXPECT_EQ(closes[0].code, std::optional<std::uint16_t>{1013});
+    EXPECT_EQ(closes[0].reason, "try again later");
+    EXPECT_TRUE(closes[0].from_peer);
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // HeartbeatResponder — a frame that is not a heartbeat is forwarded, whatever else it is (#44)
 //

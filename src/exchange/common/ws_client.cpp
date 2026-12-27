@@ -55,8 +55,8 @@ void ExchangeWsClient::init() {
     conn_->set_on_open([weak_self]() {
         if (auto self = weak_self.lock()) self->on_open_handler();
     });
-    conn_->set_on_close([weak_self](std::string reason) {
-        if (auto self = weak_self.lock()) self->on_close_handler(std::move(reason));
+    conn_->set_on_close([weak_self](WsClose close) {
+        if (auto self = weak_self.lock()) self->on_close_handler(std::move(close));
     });
     conn_->set_on_error([weak_self](const std::string& reason) {
         if (auto self = weak_self.lock())
@@ -64,7 +64,7 @@ void ExchangeWsClient::init() {
     });
 }
 
-void ExchangeWsClient::set_on_disconnect(std::function<void(std::string)> cb) {
+void ExchangeWsClient::set_on_disconnect(std::function<void(WsClose)> cb) {
     disconnect_cb_ = std::move(cb);
 }
 
@@ -246,7 +246,7 @@ void ExchangeWsClient::on_open_handler() {
     }
 }
 
-void ExchangeWsClient::on_close_handler(std::string reason) {
+void ExchangeWsClient::on_close_handler(WsClose close) {
     // One hold of pending_mu_, before anything else, moves the count of closes, clears connected_ and takes every request
     // out. Registration reads the count under the same lock, so a request's count has moved exactly when a close has come
     // since it was registered, and that close has settled it if nothing else had. The count moves before connected_ is
@@ -267,7 +267,7 @@ void ExchangeWsClient::on_close_handler(std::string reason) {
     // Destroyed before the disconnect callback runs, after pending_mu_ is released: what a subscription's callback
     // captured is the caller's, and its destructor may use this client.
     settled.clear();
-    if (disconnect_cb_) disconnect_cb_(std::move(reason));
+    if (disconnect_cb_) disconnect_cb_(std::move(close));
 }
 
 void ExchangeWsClient::on_raw_message(const std::string& raw) {

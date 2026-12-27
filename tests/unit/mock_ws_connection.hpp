@@ -126,13 +126,18 @@ public:
 
     void run_open_callback() { if (open_cb_) open_cb_(); }
 
-    // Closes the open connection, so that send() refuses its frames, and then runs the close callback.
-    void fire_close(std::string reason = "") {
+    // Closes the open connection, so that send() refuses its frames, and then runs the close callback with `close`.
+    void fire_close(exchange::ws::WsClose close) {
         {
             const std::lock_guard<std::mutex> lock(mu_);
             open_ = false;
         }
-        if (close_cb_) close_cb_(std::move(reason));
+        if (close_cb_) close_cb_(std::move(close));
+    }
+
+    // The same for a close with no code, as a connection that dropped has: `reason` is the close's reason text.
+    void fire_close(std::string reason = "") {
+        fire_close(exchange::ws::WsClose{.code = std::nullopt, .reason = std::move(reason), .from_peer = false});
     }
 
 private:

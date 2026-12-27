@@ -142,6 +142,8 @@ public:
 
     // Register a callback invoked when the WebSocket connection closes, after
     // every request still waiting has been settled with "connection closed".
+    // It is given the transport's account of the close: the close frame's
+    // code, when there was one, and its reason (WsClose, ws.hpp).
     // It runs in the transport's close callback, which may run inside a send of
     // this client. A request that it makes with execute_async or
     // subscribe_async, and a cancel(), are queued, and sent when the connection
@@ -149,7 +151,7 @@ public:
     // since the connection cannot open again before the close callback returns,
     // and holds the transport's thread meanwhile. The same holds for the
     // destructor of what a callback that the close releases captured.
-    void set_on_disconnect(std::function<void(std::string)> cb);
+    void set_on_disconnect(std::function<void(WsClose)> cb);
 
     // Called by SubscriptionHandle::cancel(). Takes route_key's push callback
     // out of the subscriptions, sends the unsubscribe frame or queues it until
@@ -192,7 +194,7 @@ private:
     std::shared_ptr<IWsConnection>   conn_;
     MessageIdentifier                identifier_;
     std::shared_ptr<IWsErrorHandler> error_handler_;
-    std::function<void(std::string)> disconnect_cb_;
+    std::function<void(WsClose)> disconnect_cb_;
     std::atomic<int64_t>             next_req_id_{1};
     std::atomic<bool>                connected_{false};
 
@@ -323,7 +325,7 @@ private:
     // pending_mu_, and runs the disconnect callback. It takes no other lock: a
     // transport may run it inside a send, or while a send waits for a lock
     // that the transport holds around it.
-    void on_close_handler(std::string reason);
+    void on_close_handler(WsClose close);
 
     void on_raw_message(const std::string& raw);
 };

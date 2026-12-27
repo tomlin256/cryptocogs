@@ -28,6 +28,7 @@
 // frame, as a venue or a load balancer that goes away does, and can leave a connection unread.
 
 #include "exchange/common/ix_ws_connection.hpp"
+#include "assert_has_value.hpp"
 #include "callback_probe.hpp"
 #include "raw_ws_server.hpp"
 
@@ -54,6 +55,7 @@
 
 using exchange::ws::IWsConnection;
 using exchange::ws::IxWsConnection;
+using exchange::ws::WsClose;
 
 namespace {
 
@@ -103,7 +105,7 @@ IWsConnection::OpenCb open_cb() {
 }
 
 IWsConnection::CloseCb close_cb() {
-    return [token = CallbackProbe::token()](const std::string&) {
+    return [token = CallbackProbe::token()](const WsClose&) {
         CallbackProbe::record_call();
         g_signals->close_calls.fetch_add(1);
         g_signals->closed.open();
@@ -287,8 +289,8 @@ public:
     // after_close, if set, runs in the close callback once the close has been counted.
     void install(IxWsConnection& conn, std::function<void()> after_close = {}) {
         conn.set_on_open([this, &conn] { opened(conn.connection()); });
-        conn.set_on_close([this, after_close = std::move(after_close)](const std::string&) {
-            closed();
+        conn.set_on_close([this, after_close = std::move(after_close)](const WsClose& close) {
+            closed(close);
             if (after_close)
                 after_close();
         });
@@ -308,10 +310,11 @@ public:
         return opens_;
     }
 
-    // Blocks until `count` closes have been reported.
-    void wait_for_closes(const int count) {
+    // Blocks until `count` closes have been reported, and returns what each was given.
+    std::vector<WsClose> wait_for_closes(const int count) {
         std::unique_lock<std::mutex> lock(mu_);
         changed_.wait(lock, [&] { return closes_ >= count; });
+        return closed_;
     }
 
     std::size_t opens() const {
@@ -328,10 +331,11 @@ private:
         changed_.notify_all();
     }
 
-    void closed() {
+    void closed(const WsClose& close) {
         {
             const std::lock_guard<std::mutex> lock(mu_);
             ++closes_;
+            closed_.push_back(close);
         }
         changed_.notify_all();
     }
@@ -340,6 +344,7 @@ private:
     std::condition_variable    changed_;
     std::vector<std::uint64_t> opens_;
     int                        closes_{0};
+    std::vector<WsClose>       closed_;
 };
 
 // Larger than the socket buffers of both ends together, on the platforms the tests run on: while the server reads none of a
@@ -367,6 +372,82 @@ TEST(IxWsConnectionReconnect, OpensTheNextConnectionAfterADrop) {
     EXPECT_TRUE(conn.send("after the drop", 2));
     EXPECT_EQ(server.wait_for_frames(2, 1), std::vector<std::string>{"after the drop"});
     conn.disconnect();
+}
+
+// The server's close frame reaches the close callback as its code and its reason, apart, and as the peer's doing. The next
+// connection opens as after any close.
+TEST(IxWsConnectionClose, AServerCloseFrameGivesItsCodeAndItsReason) {
+    RawWsServer server;
+    ASSERT_TRUE(server.listening());
+    Reports        reports;
+    IxWsConnection conn(server.url());
+    reports.install(conn);
+    conn.connect();
+    reports.wait_for_opens(1);
+
+    server.send_close(1, 1008, "limit");
+    const WsClose close = reports.wait_for_closes(1).front();
+    ASSERT_HAS_VALUE(close.code);
+    EXPECT_EQ(*close.code, 1008);
+    EXPECT_EQ(close.reason, "limit");
+    EXPECT_TRUE(close.from_peer);
+    EXPECT_EQ(exchange::ws::to_string(close), "[code 1008] limit");
+    reports.wait_for_opens(2);
+    conn.disconnect();
+}
+
+// A connection that the server drops with no close frame has no code, and the close is not the peer's close frame.
+TEST(IxWsConnectionClose, ADropWithNoCloseFrameGivesNoCode) {
+    RawWsServer server;
+    ASSERT_TRUE(server.listening());
+    Reports        reports;
+    IxWsConnection conn(server.url());
+    reports.install(conn);
+    conn.connect();
+    reports.wait_for_opens(1);
+
+    server.drop(1);
+    const WsClose close = reports.wait_for_closes(1).front();
+    EXPECT_FALSE(close.code.has_value());
+    EXPECT_FALSE(close.from_peer);
+    EXPECT_FALSE(close.reason.empty());  // ixwebsocket's words for it
+    reports.wait_for_opens(2);
+    conn.disconnect();
+}
+
+// A close frame with no payload carries no code: none is reported, though the frame is the peer's.
+TEST(IxWsConnectionClose, ACloseFrameWithNoCodeGivesNoCode) {
+    RawWsServer server;
+    ASSERT_TRUE(server.listening());
+    Reports        reports;
+    IxWsConnection conn(server.url());
+    reports.install(conn);
+    conn.connect();
+    reports.wait_for_opens(1);
+
+    server.send_close(1, 0);
+    const WsClose close = reports.wait_for_closes(1).front();
+    EXPECT_FALSE(close.code.has_value());
+    EXPECT_TRUE(close.from_peer);
+    reports.wait_for_opens(2);
+    conn.disconnect();
+}
+
+// disconnect() closes with 1000, and that close is this side's.
+TEST(IxWsConnectionClose, DisconnectGivesANormalClosureThatIsNotThePeers) {
+    RawWsServer server;
+    ASSERT_TRUE(server.listening());
+    Reports        reports;
+    IxWsConnection conn(server.url());
+    reports.install(conn);
+    conn.connect();
+    reports.wait_for_opens(1);
+
+    conn.disconnect();
+    const WsClose close = reports.wait_for_closes(1).front();
+    ASSERT_HAS_VALUE(close.code);
+    EXPECT_EQ(*close.code, 1000);
+    EXPECT_FALSE(close.from_peer);
 }
 
 // A frame that names a connection other than the open one is refused and sent nowhere: before the first connection opens, for
@@ -447,7 +528,7 @@ TEST(IxWsConnectionReconnect, SendFromTheCloseCallbackIsRefused) {
     Reports            reports;
     IxWsConnection     conn(server.url());
     reports.install(conn);
-    conn.set_on_close([&sent_in_close, &first_close, &conn](const std::string&) {
+    conn.set_on_close([&sent_in_close, &first_close, &conn](const WsClose&) {
         if (first_close.exchange(false))
             sent_in_close.set_value(conn.send("from the close callback", 1));
     });

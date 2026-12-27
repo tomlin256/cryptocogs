@@ -13,7 +13,7 @@
 // A TCP server: raw sockets, one thread. It answers each client's handshake and then reads the client's frames, recording for each
 // connection the first two bytes of every frame header as soon as it has read them, and then the frame itself (a text frame's
 // payload); it answers a close frame with the same, so that the client's close handshake ends at once. A test can send a text
-// frame on a connection; drop a connection, which closes its socket with no WebSocket close frame (the client reads the end of the
+// frame on a connection, or a close frame with a code and a reason or with neither; drop a connection, which closes its socket with no WebSocket close frame (the client reads the end of the
 // stream, or a reset when data that it sent is still unread); and name one connection that the server does not read after its
 // handshake, so that a large frame from the client fills the socket buffers and stays partly unwritten in the client. It keeps the
 // head of each handshake request (wait_for_head), and can refuse the first few handshakes with a 409, for the tests of the headers
@@ -196,6 +196,24 @@ public:
             frame.push_back(static_cast<char>(text.size() & 0xffU));
         }
         frame.append(text);
+        const std::lock_guard<std::mutex> lock(mutex_);
+        const auto                        record = records_.find(n);
+        if (record != records_.end() && record->second.fd >= 0)
+            std::ignore = send_all(record->second.fd, frame);
+    }
+
+    // Sends a close frame on connection n, if it is still open: with `code` and `reason` as its payload, or with no payload at all
+    // when `code` is 0. The connection stays open until the client ends it, as it does once it has answered.
+    void send_close(const int n, const std::uint16_t code, const std::string_view reason = {}) {
+        std::string frame(1, static_cast<char>(0x88));
+        if (code == 0) {
+            frame.push_back(static_cast<char>(0));
+        } else {
+            frame.push_back(static_cast<char>(2 + reason.size()));
+            frame.push_back(static_cast<char>((code >> 8U) & 0xffU));
+            frame.push_back(static_cast<char>(code & 0xffU));
+            frame.append(reason);
+        }
         const std::lock_guard<std::mutex> lock(mutex_);
         const auto                        record = records_.find(n);
         if (record != records_.end() && record->second.fd >= 0)

@@ -53,6 +53,29 @@ using json = nlohmann::json;
 
 class ExchangeWsClient;
 
+// ── How a connection ended ───────────────────────────────────────────────────
+
+// What a transport's close callback is given.
+struct WsClose {
+    // The status code of the close frame that ended the connection, the
+    // peer's or this side's. Empty when no close frame carried one: the
+    // connection dropped with no close frame, or the close frame had no code.
+    // 1005 and 1006, which RFC 6455 keeps for those two cases and which never
+    // travel in a frame, are never reported here.
+    std::optional<std::uint16_t> code;
+    // The close frame's reason text, or the transport's words for a close
+    // that had none.
+    std::string reason;
+    // The peer's close frame ended the connection. False for a close that
+    // this side began (disconnect(), a ping that went unanswered) and for a
+    // drop.
+    bool from_peer{false};
+};
+
+// "[code 1008] <reason>", "[code 1008]" when the reason is empty, and the
+// reason alone when there is no code: one line for a log.
+std::string to_string(const WsClose& close);
+
 // ── Transport interface ──────────────────────────────────────────────────────
 //
 // A transport has one connection open at a time, and may open another after
@@ -68,7 +91,7 @@ class IWsConnection {
 public:
     using MessageCb = std::function<void(const std::string&)>;
     using OpenCb    = std::function<void()>;
-    using CloseCb   = std::function<void(std::string reason)>;
+    using CloseCb   = std::function<void(WsClose close)>;
     using ErrorCb   = std::function<void(const std::string& reason)>;
 
     virtual ~IWsConnection() = default;

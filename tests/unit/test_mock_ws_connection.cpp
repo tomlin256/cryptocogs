@@ -23,8 +23,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <future>
+#include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 TEST(MockWsConnection, SentReturnsTheMessagesInOrderAsACopy) {
@@ -139,6 +141,30 @@ TEST(MockWsConnection, ConcurrentSendsLoseNothingAndKeepEachThreadsOrder) {
     for (int t = 0; t < threads; ++t) {
         EXPECT_EQ(next[static_cast<std::size_t>(t)], per_thread) << "thread " << t;
     }
+}
+
+// fire_close hands the close callback the close it was given; its text form is a close with no code.
+TEST(MockWsConnection, FireCloseDeliversTheCloseItWasGiven) {
+    MockWsConnection                  conn;
+    std::vector<exchange::ws::WsClose> closes;
+    conn.set_on_close([&closes](exchange::ws::WsClose close) { closes.push_back(std::move(close)); });
+
+    conn.fire_open();
+    conn.fire_close(exchange::ws::WsClose{.code = 1008, .reason = "policy", .from_peer = true});
+    conn.fire_open();
+    conn.fire_close("dropped");
+    conn.fire_open();
+    conn.fire_close();
+
+    ASSERT_EQ(closes.size(), 3u);
+    EXPECT_EQ(closes[0].code, std::optional<std::uint16_t>{1008});
+    EXPECT_EQ(closes[0].reason, "policy");
+    EXPECT_TRUE(closes[0].from_peer);
+    EXPECT_FALSE(closes[1].code.has_value());
+    EXPECT_EQ(closes[1].reason, "dropped");
+    EXPECT_FALSE(closes[1].from_peer);
+    EXPECT_FALSE(closes[2].code.has_value());
+    EXPECT_EQ(closes[2].reason, "");
 }
 
 // Connections are numbered as IWsConnection says: 0 before the first opens, then 1, 2, and so on, the last open one's after a

@@ -15,7 +15,7 @@
 // The probe makes it visible. Every callback it is used with owns a token whose destructor counts one destruction, and every
 // call records whether a destruction had already happened; a call that sees one is a call after a destruction.
 //
-//   conn.set_on_close([token = CallbackProbe::token()](std::string) {
+//   conn.set_on_close([token = CallbackProbe::token()](WsClose) {
 //       CallbackProbe::record_call();            // first, and the body reads nothing it captured
 //       ...
 //   });
