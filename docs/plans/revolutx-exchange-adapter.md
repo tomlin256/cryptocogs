@@ -1,6 +1,6 @@
 # Revolut X adapter (REST and WebSocket market data)
 
-**Status:** done (2026-12-27): steps 1 to 10. Not run against the venue: the private REST requests and the WebSocket
+**Status:** done (2026-12-27), and released in v5.3.0: steps 1 to 10. Not run against the venue: the private REST requests and the WebSocket
 (no key). See section 6.
 
 Closes [#123](https://github.com/tomlin256/cryptocogs/issues/123).
@@ -469,3 +469,8 @@ All ten steps are done, each a checkpoint commit on `main` (steps 1 to 9, and 2a
 - A live balance row and a live order row (see "Live checks with a key"): they need an account that holds
   something.
 - Whether 5.3.0 is released: a new library, and two additions to `IxWsConnection`; no existing type changes layout.
+
+**Released** as [v5.3.0](https://github.com/tomlin256/cryptocogs/releases/tag/v5.3.0) (2026-12-27), a minor, by
+Rob's decision. "No existing type changes layout" above was wrong: measured before the notes (Apple clang, libc++),
+`sizeof(IxWsConnection)` is 416 bytes and was 376 at v5.2.0, from the header provider and the ping interval. The
+class is header-only, and the release notes say so.

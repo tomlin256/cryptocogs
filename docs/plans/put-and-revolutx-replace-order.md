@@ -1,6 +1,6 @@
 # PUT in the REST transport, and Revolut X's replace order
 
-**Status:** done (2026-12-27): steps 1 to 4. Not run against the venue (no key), and not tested over HTTP/2 (#69). See section 6.
+**Status:** done (2026-12-27), and released in v5.3.0: steps 1 to 4. Not run against the venue (no key), and not tested over HTTP/2 (#69). See section 6.
 
 Closes [#124](https://github.com/tomlin256/cryptocogs/issues/124).
 
@@ -157,3 +157,8 @@ Left for later:
 - One replace of a far-from-market limit order against the venue, when there is a key: the request examples were read
   from the OpenAPI document as a summary.
 - The HTTP/2 row for a PUT, with #69.
+
+Released as [v5.3.0](https://github.com/tomlin256/cryptocogs/releases/tag/v5.3.0) (2026-12-27), a minor, by Rob's
+decision. Section 4's "No layout changes" holds for `sizeof` (`HttpRequest` is 104 bytes at v5.2.0 and here, Apple
+clang and libc++), but `PUT` sits before `DELETE`, so `HttpRequest::Method::DELETE` is 3 and was 2: code compiled
+against 5.2.0's headers must be rebuilt, and the release notes say so.
