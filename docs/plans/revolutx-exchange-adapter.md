@@ -1,6 +1,6 @@
 # Revolut X adapter (REST and WebSocket market data)
 
-**Status:** approved (2026-12-27), in progress: steps 1 to 6 are done.
+**Status:** approved (2026-12-27), in progress: steps 1 to 7 are done.
 
 Closes [#123](https://github.com/tomlin256/cryptocogs/issues/123).
 
@@ -272,6 +272,27 @@ the `release-linux-arm64` tree builds and passes under GCC in the `ubuntu-dev` c
    called once per handshake and the server sees what it returned; after a refused handshake the next attempt
    carries the provider's next value; a provider that throws fails the connect with its message; with an interval
    set the server receives a Ping; with neither set the handshake and the frames are what they are today.
+
+   As built, and what the source of ixwebsocket says (R10):
+   - `ix::WebSocket::run` calls `checkConnection`, which loops until the socket opens: it calls `connect`, and on a
+     failure reports an Error message to the callback, on the I/O thread, *before* it waits the backoff (100 ms,
+     doubling, 10 s at most) and connects again. `connect` copies `_extraHeaders` under the config lock at its start.
+     With automatic reconnection off before the first open, the loop makes its one attempt and the thread ends with
+     the socket closed and no Close message: nothing would start the next attempt.
+   - So D13's "ended instead of retried" is not what was built. ixwebsocket's own retry is kept, and the provider is
+     asked again from the Error message, for the attempt that follows: a retry's headers are as old as its backoff
+     (10 s at most) and its TCP and TLS connect, against the venue's 30 s. An attempt whose connect takes the rest of
+     the 30 s (ixwebsocket's limit for the whole handshake is 60 s) is refused with 409, and the attempt after it
+     has headers of its own, so a slow connect costs one attempt and does not stick. Ending the attempt instead
+     would have needed a restart loop and a backoff of our own on top of the transport's, for headers at most 10 s
+     newer. The test of a refused handshake holds it: attempts 1, 2 and 3 carry the provider's values 1, 2 and 3.
+   - The two options are setters (`set_header_provider`, `set_ping_interval`), not a constructor overload: a venue's
+     connection sets either or both, and the constructor keeps its one shape. The provider's headers go on top of
+     the constructor's, so a fixed `Host` override and a signed header can be used together.
+   - A provider that throws on the I/O thread (before a retry) cannot fail a `connect()` that has returned: the
+     error callback is told, and the retry keeps the headers it had. A test holds that too.
+   - `RawWsServer` keeps each handshake's request head and can refuse the first N handshakes with a 409. The eight
+     new tests ran 100 times over on the Mac with no failure.
 8. **WebSocket.** `ws.hpp`, `ws.cpp`: the subscribe requests (`RevolutXOrderBookSubscribe`,
    `RevolutXTickersSubscribe`), the ack, the events (D11), `revolutx_frame_descriptor` (D10), `revolutx_ws_headers`
    (D12), the `RevolutXWsClient` alias and `make_revolutx_ws_client`.

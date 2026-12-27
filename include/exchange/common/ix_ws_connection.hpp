@@ -32,8 +32,11 @@
 #include <ixwebsocket/IXWebSocketHttpHeaders.h>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <exception>
+#include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -65,8 +68,28 @@ namespace exchange::ws {
 // closed connection's I/O thread still delivers frames that it had read, the
 // next one may already be trying to connect.
 
+//
+// Two options, both off unless set, and both set before connect():
+//
+// A header provider (set_header_provider) is for a venue that signs its
+// handshake with the time, and refuses a signature that is too old. Headers
+// fixed at construction would be refused at every reconnect of a long-lived
+// connection. The provider is called for each handshake attempt: when an
+// ix::WebSocket is started, and after each of its failed attempts, for its
+// next. So the headers of a first attempt are as old as its TCP and TLS
+// connect, and those of a retry are older by ixwebsocket's backoff, 10 s at
+// most; ixwebsocket takes the headers before it connects, so they cannot be
+// made later than that.
+//
+// A ping interval (set_ping_interval) is for a venue that closes a connection
+// it has heard nothing on: ixwebsocket then sends a WebSocket Ping frame when
+// the connection opens, and again whenever that long has passed since the last.
+
 class IxWsConnection : public IWsConnection {
 public:
+    // The handshake headers of one attempt, by name.
+    using HeaderProvider = std::function<std::map<std::string, std::string>()>;
+
     // extra_headers lets a caller add or override handshake headers. The only
     // override that currently matters is "Host": ixwebsocket otherwise emits
     // "Host: <host>:443" for wss, which some gateways (Crypto.com) reject with
@@ -172,19 +195,85 @@ public:
         return false;
     }
 
+    // Has `provider` called for each handshake attempt, as the class comment
+    // says. What it returns is added to the constructor's extra_headers, and
+    // replaces one of the same name. Call it before connect(): a connection
+    // that is already being made keeps the headers it has until its next
+    // attempt. The provider runs on the thread that calls connect() or on an
+    // I/O thread, sometimes with this connection's lock held, so it must not
+    // call this connection; whatever it captures must outlive the connection.
+    // If it throws from connect(), connect() throws the same and starts
+    // nothing; if it throws on an I/O thread, the error callback is told
+    // ("could not make the handshake headers: ...") and the attempt that
+    // follows uses the headers of the one before.
+    void set_header_provider(HeaderProvider provider) {
+        const std::lock_guard<std::mutex> lk(mu_);
+        header_provider_ = std::move(provider);
+    }
+
+    // Has every connection made from now on send WebSocket Ping frames, one
+    // when it opens and one whenever `interval` has passed since the last.
+    // Call it before connect(). Throws std::invalid_argument for an interval
+    // that is not positive: ixwebsocket reads zero as "no pings", which is what
+    // not calling this means.
+    void set_ping_interval(const std::chrono::seconds interval) {
+        if (interval <= std::chrono::seconds::zero())
+            throw std::invalid_argument("IxWsConnection::set_ping_interval: the interval must be positive");
+        if (interval > std::chrono::seconds(std::numeric_limits<int>::max()))
+            throw std::invalid_argument("IxWsConnection::set_ping_interval: the interval is more seconds than an int holds");
+        const std::lock_guard<std::mutex> lk(mu_);
+        ping_interval_secs_ = static_cast<int>(interval.count());
+    }
+
     void set_on_message(MessageCb cb) override { msg_cb_   = std::move(cb); }
     void set_on_open(OpenCb cb)       override { open_cb_  = std::move(cb); }
     void set_on_close(CloseCb cb)     override { close_cb_ = std::move(cb); }
     void set_on_error(ErrorCb cb)     override { error_cb_ = std::move(cb); }
 
 private:
+    // The constructor's headers, with the provider's on top when there is one.
+    std::map<std::string, std::string> handshake_headers(const HeaderProvider& provider) const {
+        std::map<std::string, std::string> headers = extra_headers_;
+        if (provider) {
+            for (auto& [name, value] : provider())
+                headers[name] = std::move(value);
+        }
+        return headers;
+    }
+
+    // On the I/O thread of an ix::WebSocket whose attempt to connect has just
+    // failed, before ixwebsocket waits and tries again: gives it the headers of
+    // that next attempt, when there is a provider to ask.
+    void refresh_headers(const ix::WebSocket* const ws) {
+        std::shared_ptr<ix::WebSocket> attempt;
+        HeaderProvider                 provider;
+        {
+            const std::lock_guard<std::mutex> lk(mu_);
+            if (!header_provider_ || connecting_.get() != ws)
+                return;
+            attempt  = connecting_;
+            provider = header_provider_;
+        }
+        // This runs inside ixwebsocket, on a thread that nothing here may end
+        // with an exception.
+        try {
+            const auto headers = handshake_headers(provider);
+            attempt->setExtraHeaders(ix::WebSocketHttpHeaders(headers.begin(), headers.end()));
+        } catch (const std::exception& e) {
+            if (error_cb_) error_cb_(std::string("could not make the handshake headers: ").append(e.what()));
+        }
+    }
+
     // Makes, configures and starts the ix::WebSocket of the next connection.
     // It reconnects of its own accord until it has opened, and not after.
     std::shared_ptr<ix::WebSocket> start_locked() {
         auto ws = std::make_shared<ix::WebSocket>();
         ws->setUrl(url_);
-        if (!extra_headers_.empty())
-            ws->setExtraHeaders(ix::WebSocketHttpHeaders(extra_headers_.begin(), extra_headers_.end()));
+        const auto headers = handshake_headers(header_provider_);
+        if (!headers.empty())
+            ws->setExtraHeaders(ix::WebSocketHttpHeaders(headers.begin(), headers.end()));
+        if (ping_interval_secs_ > 0)
+            ws->setPingInterval(ping_interval_secs_);
         const ix::WebSocket* const raw = ws.get();
         ws->setOnMessageCallback([this, raw](const ix::WebSocketMessagePtr& msg) { on_ix_message(raw, msg); });
         ws->start();
@@ -209,6 +298,7 @@ private:
                 break;
             case ix::WebSocketMessageType::Error:
                 if (error_cb_) error_cb_(msg->errorInfo.reason);
+                refresh_headers(ws);
                 break;
             default:
                 break;
@@ -296,6 +386,8 @@ private:
     std::shared_ptr<ix::WebSocket> connecting_;
     std::shared_ptr<ix::WebSocket> current_;
     std::shared_ptr<ix::WebSocket> retired_;
+    HeaderProvider                 header_provider_;       // empty: the constructor's headers alone
+    int                            ping_interval_secs_{0};  // 0: no pings
 
     MessageCb     msg_cb_;
     OpenCb        open_cb_;

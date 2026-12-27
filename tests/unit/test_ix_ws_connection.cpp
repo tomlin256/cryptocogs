@@ -37,13 +37,16 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <future>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -538,4 +541,226 @@ TEST(IxWsConnectionReconnect, SendWhoseWriteFailsReturnsFalseAndClosesOnTheIoThr
         conn.disconnect();
     }
     EXPECT_TRUE(failed_inside) << "no attempt in " << max_attempts << " had a send fail inside ixwebsocket";
+}
+
+// ── The handshake's headers and the ping interval ────────────────────────────────────────────────────────────────────────────
+//
+// Against RawWsServer, which keeps the head of each handshake request and can refuse the first few with a 409. Nothing waits on a
+// clock: a test blocks on the server's or the reports' condition variable until what it asked for has happened. A refused attempt
+// is followed by ixwebsocket's own backoff (100 ms, then 200 ms) before the next, as in the reconnection tests above.
+
+namespace {
+
+// The value of header `name` in the head of a handshake request, or "<absent>". The name is matched as the client wrote it.
+std::string header_value(const std::string& head, const std::string& name) {
+    const std::string line  = "\r\n" + name + ": ";
+    const std::size_t at    = head.find(line);
+    if (at == std::string::npos)
+        return "<absent>";
+    const std::size_t first = at + line.size();
+    const std::size_t last  = head.find("\r\n", first);
+    return head.substr(first, last == std::string::npos ? std::string::npos : last - first);
+}
+
+// The error callback's messages, in order. Declared before the connection that reports to it.
+class Errors {
+public:
+    void install(IxWsConnection& conn) {
+        conn.set_on_error([this](const std::string& reason) {
+            const std::lock_guard<std::mutex> lock(mu_);
+            reasons_.push_back(reason);
+        });
+    }
+
+    std::vector<std::string> reasons() const {
+        const std::lock_guard<std::mutex> lock(mu_);
+        return reasons_;
+    }
+
+private:
+    mutable std::mutex       mu_;
+    std::vector<std::string> reasons_;
+};
+
+// A provider whose n-th call returns {"X-Attempt": "<n>"}, counting from 1.
+IxWsConnection::HeaderProvider counting_provider(std::atomic<int>& calls) {
+    return [&calls] { return std::map<std::string, std::string>{{"X-Attempt", std::to_string(++calls)}}; };
+}
+
+}  // namespace
+
+// The provider is asked once for each connection, and the server reads what it returned in that connection's handshake.
+TEST(IxWsConnectionHeaders, TheProviderIsCalledOncePerHandshakeAndTheServerSeesItsHeaders) {
+    RawWsServer server;
+    ASSERT_TRUE(server.listening());
+    std::atomic<int> calls{0};
+    Reports          reports;
+    IxWsConnection   conn(server.url());
+    reports.install(conn);
+    conn.set_header_provider(counting_provider(calls));
+    conn.connect();
+
+    EXPECT_EQ(reports.wait_for_opens(1), std::vector<std::uint64_t>{1});
+    EXPECT_EQ(header_value(server.wait_for_head(1), "X-Attempt"), "1");
+    EXPECT_EQ(calls.load(), 1);
+
+    // The reconnection after a drop is a handshake of its own, with headers of its own.
+    server.drop(1);
+    EXPECT_EQ(reports.wait_for_opens(2), (std::vector<std::uint64_t>{1, 2}));
+    EXPECT_EQ(header_value(server.wait_for_head(2), "X-Attempt"), "2");
+    EXPECT_EQ(calls.load(), 2);
+    conn.disconnect();
+}
+
+// The server refuses the first two handshakes. Each refusal is reported, and the attempt after it carries what the provider
+// returned after that refusal, not the headers that were refused.
+TEST(IxWsConnectionHeaders, AfterARefusedHandshakeTheNextAttemptCarriesTheProvidersNextValue) {
+    RawWsServer server(0, 2);
+    ASSERT_TRUE(server.listening());
+    std::atomic<int> calls{0};
+    Reports          reports;
+    Errors           errors;
+    IxWsConnection   conn(server.url());
+    reports.install(conn);
+    errors.install(conn);
+    conn.set_header_provider(counting_provider(calls));
+    conn.connect();
+
+    EXPECT_EQ(header_value(server.wait_for_head(1), "X-Attempt"), "1");
+    EXPECT_EQ(header_value(server.wait_for_head(2), "X-Attempt"), "2");
+    EXPECT_EQ(header_value(server.wait_for_head(3), "X-Attempt"), "3");
+    EXPECT_EQ(reports.wait_for_opens(1), std::vector<std::uint64_t>{1});  // the third attempt is the first connection
+    EXPECT_EQ(calls.load(), 3);
+
+    const auto reasons = errors.reasons();
+    ASSERT_EQ(reasons.size(), 2u);
+    EXPECT_NE(reasons[0].find("409"), std::string::npos) << reasons[0];
+    EXPECT_NE(reasons[1].find("409"), std::string::npos) << reasons[1];
+    conn.disconnect();
+}
+
+// A provider that throws from connect() fails that connect() with its exception: nothing is started and nothing reaches the
+// server. A later connect() asks again.
+TEST(IxWsConnectionHeaders, AProviderThatThrowsFailsTheConnectWithItsMessage) {
+    RawWsServer server;
+    ASSERT_TRUE(server.listening());
+    std::atomic<bool> has_key{false};
+    Reports           reports;
+    IxWsConnection    conn(server.url());
+    reports.install(conn);
+    conn.set_header_provider([&has_key] {
+        if (!has_key.load())
+            throw std::runtime_error("the signing key is not loaded");
+        return std::map<std::string, std::string>{{"X-Attempt", "signed"}};
+    });
+
+    try {
+        conn.connect();
+        FAIL() << "connect() returned although its header provider threw";
+    } catch (const std::runtime_error& e) {
+        EXPECT_STREQ(e.what(), "the signing key is not loaded");
+    }
+    EXPECT_FALSE(conn.is_connected());
+    EXPECT_EQ(server.handshakes(), 0);
+
+    has_key.store(true);
+    conn.connect();
+    EXPECT_EQ(reports.wait_for_opens(1), std::vector<std::uint64_t>{1});
+    EXPECT_EQ(header_value(server.wait_for_head(1), "X-Attempt"), "signed");
+    conn.disconnect();
+}
+
+// A provider that throws when it is asked for the headers of a retry is reported to the error callback, and the retry goes out
+// with the headers of the attempt before it.
+TEST(IxWsConnectionHeaders, AProviderThatThrowsBeforeARetryIsReportedAndTheRetryKeepsTheHeadersItHad) {
+    RawWsServer server(0, 1);
+    ASSERT_TRUE(server.listening());
+    std::atomic<int> calls{0};
+    Reports          reports;
+    Errors           errors;
+    IxWsConnection   conn(server.url());
+    reports.install(conn);
+    errors.install(conn);
+    conn.set_header_provider([&calls] {
+        if (++calls == 2)
+            throw std::runtime_error("the clock is not set");
+        return std::map<std::string, std::string>{{"X-Attempt", std::to_string(calls.load())}};
+    });
+    conn.connect();
+
+    EXPECT_EQ(header_value(server.wait_for_head(1), "X-Attempt"), "1");
+    EXPECT_EQ(header_value(server.wait_for_head(2), "X-Attempt"), "1");
+    EXPECT_EQ(reports.wait_for_opens(1), std::vector<std::uint64_t>{1});
+
+    const auto reasons = errors.reasons();
+    ASSERT_EQ(reasons.size(), 2u);  // the refusal, then the provider
+    EXPECT_NE(reasons[0].find("409"), std::string::npos) << reasons[0];
+    EXPECT_EQ(reasons[1], "could not make the handshake headers: the clock is not set");
+    conn.disconnect();
+}
+
+// The provider's headers go on top of the constructor's: one of the same name is replaced, and the others are kept.
+TEST(IxWsConnectionHeaders, TheProvidersHeadersAreAddedToTheConstructorsAndReplaceOneOfTheSameName) {
+    RawWsServer server;
+    ASSERT_TRUE(server.listening());
+    Reports        reports;
+    IxWsConnection conn(server.url(), {{"X-Fixed", "from the constructor"}, {"X-Both", "from the constructor"}});
+    reports.install(conn);
+    conn.set_header_provider([] { return std::map<std::string, std::string>{{"X-Both", "from the provider"}}; });
+    conn.connect();
+
+    EXPECT_EQ(reports.wait_for_opens(1), std::vector<std::uint64_t>{1});
+    const std::string head = server.wait_for_head(1);
+    EXPECT_EQ(header_value(head, "X-Fixed"), "from the constructor");
+    EXPECT_EQ(header_value(head, "X-Both"), "from the provider");
+    conn.disconnect();
+}
+
+// With an interval set, the first frame the server receives on a connection is a Ping (opcode 9), sent as the connection opens.
+// The interval is an hour, so that Ping is the only one of the test.
+TEST(IxWsConnectionPing, WithAnIntervalSetTheServerReceivesAPing) {
+    RawWsServer server;
+    ASSERT_TRUE(server.listening());
+    Reports        reports;
+    IxWsConnection conn(server.url());
+    reports.install(conn);
+    conn.set_ping_interval(std::chrono::hours(1));
+    conn.connect();
+
+    EXPECT_EQ(reports.wait_for_opens(1), std::vector<std::uint64_t>{1});
+    EXPECT_EQ(server.wait_for_frames(1, 1), std::vector<std::string>{"<opcode 9>"});
+    EXPECT_EQ(server.wait_for_headers(1, 1).at(0).substr(0, 2), "89");  // a final Ping frame
+
+    // The connection carries the caller's frames as before.
+    EXPECT_TRUE(conn.send("hello", 1));
+    EXPECT_EQ(server.wait_for_frames(1, 2), (std::vector<std::string>{"<opcode 9>", "hello"}));
+    conn.disconnect();
+}
+
+// With neither option set, the handshake carries no header of a provider's and the connection sends no Ping: of everything the
+// server received by the time the connection had closed, nothing is a Ping.
+TEST(IxWsConnectionPing, WithNeitherOptionSetThereIsNoPingAndNoExtraHeader) {
+    RawWsServer server;
+    ASSERT_TRUE(server.listening());
+    Reports        reports;
+    IxWsConnection conn(server.url());
+    reports.install(conn);
+    conn.connect();
+
+    EXPECT_EQ(reports.wait_for_opens(1), std::vector<std::uint64_t>{1});
+    EXPECT_EQ(header_value(server.wait_for_head(1), "X-Attempt"), "<absent>");
+    EXPECT_TRUE(conn.send("hello", 1));
+    EXPECT_EQ(server.wait_for_frames(1, 1), std::vector<std::string>{"hello"});
+
+    conn.disconnect();
+    server.wait_for_closed(1);
+    for (const std::string& frame : server.wait_for_frames(1, 1))
+        EXPECT_NE(frame, "<opcode 9>");
+}
+
+TEST(IxWsConnectionPing, AnIntervalThatIsNotPositiveIsRefused) {
+    IxWsConnection conn("ws://127.0.0.1:1");
+    EXPECT_THROW(conn.set_ping_interval(std::chrono::seconds(0)), std::invalid_argument);
+    EXPECT_THROW(conn.set_ping_interval(std::chrono::seconds(-5)), std::invalid_argument);
+    EXPECT_NO_THROW(conn.set_ping_interval(std::chrono::seconds(10)));
 }

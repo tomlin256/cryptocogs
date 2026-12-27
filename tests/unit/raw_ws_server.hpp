@@ -15,7 +15,9 @@
 // payload); it answers a close frame with the same, so that the client's close handshake ends at once. A test can send a text
 // frame on a connection; drop a connection, which closes its socket with no WebSocket close frame (the client reads the end of the
 // stream, or a reset when data that it sent is still unread); and name one connection that the server does not read after its
-// handshake, so that a large frame from the client fills the socket buffers and stays partly unwritten in the client.
+// handshake, so that a large frame from the client fills the socket buffers and stays partly unwritten in the client. It keeps the
+// head of each handshake request (wait_for_head), and can refuse the first few handshakes with a 409, for the tests of the headers
+// that IxWsConnection sends.
 //
 // ix::WebSocketServer, which the file's other tests use, closes a connection with a close frame and always reads, so it can do
 // neither. There is no timer: the thread waits in poll() for ever, on the listener, the connections that it reads and a pipe that
@@ -92,7 +94,8 @@ private:
 class RawWsServer {
 public:
     // unread: the number of a connection that the server does not read after its handshake, or 0 for none.
-    explicit RawWsServer(const int unread = 0) : unread_(unread) {
+    // refuse: how many connections, counted from the first, have their handshake answered "409 Conflict" and are then closed.
+    explicit RawWsServer(const int unread = 0, const int refuse = 0) : unread_(unread), refuse_(refuse) {
         listener_ = Descriptor(::socket(AF_INET, SOCK_STREAM, 0));
         if (!listener_.valid())
             return;
@@ -139,6 +142,14 @@ public:
     bool listening() const { return thread_.joinable(); }
 
     std::string url() const { return "ws://127.0.0.1:" + std::to_string(port_); }
+
+    // Blocks until the head of connection n's handshake request has arrived (its request line and headers, whether the server then
+    // accepts or refuses it), and returns it.
+    std::string wait_for_head(const int n) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        changed_.wait(lock, [&] { return !records_[n].head.empty(); });
+        return records_[n].head;
+    }
 
     // Blocks until connection n has completed its handshake.
     void wait_for_handshake(const int n) {
@@ -219,6 +230,7 @@ private:
         int                      fd{-1};
         bool                     drop{false};
         bool                     closed{false};
+        std::string              head;  // the handshake request's head
         std::vector<std::string> headers;
         std::vector<std::string> frames;
     };
@@ -348,6 +360,16 @@ private:
             return false;
         const std::string head = connection.pending.substr(0, head_end);
         connection.pending.erase(0, head_end + 4);
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            records_[connection.number].head = head;
+        }
+        changed_.notify_all();
+        if (connection.number <= refuse_) {
+            std::ignore = send_all(connection.fd.get(), "HTTP/1.1 409 Conflict\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            close(connection);
+            return false;
+        }
         // The header's name is found in a lower-case copy; its value, which is case-sensitive base64, is read from the head.
         std::string lowered = head;
         std::transform(lowered.begin(), lowered.end(), lowered.begin(),
@@ -469,6 +491,7 @@ private:
     }
 
     const int  unread_;
+    const int  refuse_;
     Descriptor listener_;
     Descriptor wake_read_;
     Descriptor wake_write_;
