@@ -1,0 +1,8 @@
+# .github/ — rules for the workflows
+
+The root `CLAUDE.md` holds the build, the presets and the gates that the workflows run.
+
+- `cmake-single-platform.yml` (`release-linux-x86_64`) and `clang-tidy.yml` (`debug-linux-x86_64`, benchmarks on) run on push. `sanitizers.yml` runs the `asan` and `tsan` x86_64 trees nightly and on demand: `gh workflow run sanitizers.yml --ref main -f which=<asan|tsan|both>`, one `which` at a time (a newer dispatch of the same `which` cancels the one in flight). It is separate so a red run cannot mask the normal gate, and has no caches (a tree restored from the wrong mode would be partly instrumented).
+- Documentation-only changes start no run: `paths-ignore` is `docs/**` and `CLAUDE.md` (the root one only: a change to a nested `CLAUDE.md` starts a run) under `push` and `pull_request` in the first two workflows, so a push that changes only the root `CLAUDE.md` skips `test_claude_md_budget`: run ctest before pushing it. `test_ci_paths` holds the four lists equal, each entry a file name or `<dir>/**` that exists and none covering a file a check reads (`README.md`, for `test_cmake_floor`) or a build input: a new documentation path goes into all four lists.
+- A file that gains a `FetchContent_Declare` call goes into the `hashFiles(...)` list of the `deps-` cache key, on that one line (`test_ci_cache_key`); editing a listed file misses that cache once.
+- No workflow names `CRYPTOCOGS_WARNINGS_AS_ERRORS`: `test_workflow_options` fails if one does or CI's tree has it off. `test_ci_clang_tidy` holds `LLVM_MAJOR` equal to `CRYPTOCOGS_CLANG_TIDY_MAJOR` and rejects a `continue-on-error` or an `|| true`.
