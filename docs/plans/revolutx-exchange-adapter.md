@@ -1,6 +1,6 @@
 # Revolut X adapter (REST and WebSocket market data)
 
-**Status:** approved (2026-12-27), in progress: steps 1 to 8 are done.
+**Status:** approved (2026-12-27), in progress: steps 1 to 9 are done.
 
 Closes [#123](https://github.com/tomlin256/cryptocogs/issues/123).
 
@@ -341,6 +341,12 @@ the `release-linux-arm64` tree builds and passes under GCC in the `ubuntu-dev` c
    provider. Both take `--help` and have the `main()` shape that `CLAUDE.md` requires; neither places or cancels an
    order. Done: each public REST subcommand ran against production and printed parsed output; the WebSocket
    example's live run needs a key (R1).
+
+   As built: the six public subcommands (`order-book`, `tickers`, `candles`, `trades`, `currencies`, `pairs`) each
+   ran once against production on 2026-12-27 and printed parsed output; a seventh call at once after them was
+   answered 429 and printed "Rate limit exceeded; HTTP 429; error_id ...", which is the error path working. Each
+   public subcommand takes `--region`. `balances`, `active-orders` and the WebSocket example were not run: there
+   was no key. With a credentials file that does not exist they end with "fatal: Failed to read credentials file".
 10. **Docs and proofs.** The README's `## Revolut X` section with a public REST, a private REST and a WebSocket
    snippet (`tests/readme_snippets/revolutx_*.cpp`), the venue in the README's intro, options table, credentials
    table and link lines; the playbook's list of adapters, with this one as its reference for a venue whose

@@ -147,6 +147,24 @@ if(CRYPTOCOGS_BUILD_CRYPTOCOM)
 endif()
 
 #-------------------------------------------------------------------------------
+# Revolut X example apps
+#-------------------------------------------------------------------------------
+
+if(CRYPTOCOGS_BUILD_REVOLUTX)
+    add_executable(revolutx_rest_client_example examples/revolutx/revolutx_rest_client_example.cpp)
+    target_link_libraries(revolutx_rest_client_example
+        revolutx spdlog::spdlog CLI11::CLI11 example_backward
+    )
+
+    # The generic ExchangeWsClient comes from exchange_common through revolutx's PUBLIC link; the real transport
+    # (IxWsConnection) needs ixwebsocket here.
+    add_executable(revolutx_ws_client_example examples/revolutx/revolutx_ws_client_example.cpp)
+    target_link_libraries(revolutx_ws_client_example
+        revolutx ixwebsocket spdlog::spdlog CLI11::CLI11 example_backward
+    )
+endif()
+
+#-------------------------------------------------------------------------------
 # The README's C++ (plan readme-snippets-and-venue-sections)
 #
 # Each C++ block of README.md is a copy of a file of readme_snippets/, and test_readme_snippets holds the copies equal. The files
