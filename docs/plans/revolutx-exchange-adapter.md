@@ -430,12 +430,26 @@ All ten steps are done, each a checkpoint commit on `main` (steps 1 to 9, and 2a
 
 **Not measured**
 
-- The private REST requests and the WebSocket have never met the venue (R1): there was no key. Their fixtures are
-  the venue's documented examples. Before either is relied on: `revolutx_rest_client_example balances --credentials
-  <name>` and `revolutx_ws_client_example book BTC-USD --credentials <name> --seconds 45` (the second also shows
-  the pings holding a connection past 20 s, and the signed handshake).
+- When the steps were done, the private REST requests and the WebSocket had not met the venue (R1): there was no
+  key. "Live checks with a key" below has what a key settled later, and what it left.
 - The x86_64 trees, which CI builds, were not built here; nor was GCC 15.2.
 - No CI run was watched.
+
+**Live checks with a key** (2026-12-27, after the steps; `debug-macos-arm64` at `7a05618`, production, all read-only)
+
+- `revolutx_rest_client_example balances --credentials default`: exit 0, "0 balances".
+  `revolutx_rest_client_example active-orders --credentials default`: exit 0, "0 active orders". The venue accepts
+  the Ed25519 signature of a private GET, and both empty answers parse.
+- `revolutx_ws_client_example book BTC-USD --credentials default --limit 10 --seconds 45`: exit 0. The signed
+  handshake is accepted, the venue's own subscribe acknowledgement parses ("subscribed (subscription 1)"), and a
+  snapshot of 10 bids and 10 asks and 110 deltas parse, their `seq` consecutive.
+- `revolutx_ws_client_example tickers BTC-USD ETH-USD --credentials default --seconds 45`: exit 0, 154 ticker
+  frames of the two symbols parse.
+- Both connections lasted their 45 s with no error, close or reconnect.
+- Not settled: the account is empty, so no live balance row and no live order row has been parsed; their fixtures
+  are still the venue's documented examples. Nor the pings on a quiet connection: the longest silence between
+  frames was 6.9 s, so no run went 20 s without data. The other private requests were not sent (the example
+  programs send only these two).
 
 **Where it differs from the plan** (each is written up in its step)
 
@@ -452,5 +466,6 @@ All ten steps are done, each a checkpoint commit on `main` (steps 1 to 9, and 2a
 
 **Left for Rob**
 
-- A key with `ws.md.read`, for the two live checks above.
+- A live balance row and a live order row (see "Live checks with a key"): they need an account that holds
+  something.
 - Whether 5.3.0 is released: a new library, and two additions to `IxWsConnection`; no existing type changes layout.
