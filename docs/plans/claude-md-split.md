@@ -1,6 +1,6 @@
 # The root CLAUDE.md keeps rules, commands and traps; tests and CI move to nested files
 
-**Status:** proposed (2026-12-27).
+**Status:** approved (2026-12-27), with D1 to D3 at their defaults.
 
 Closes [#125](https://github.com/tomlin256/cryptocogs/issues/125).
 
