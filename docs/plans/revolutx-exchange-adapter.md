@@ -1,4 +1,4 @@
-# Revolut X adapter (REST)
+# Revolut X adapter (REST and WebSocket market data)
 
 **Status:** proposed
 
@@ -15,15 +15,17 @@ signed by the client over `timestamp + method + path + body`).
 - The venue's own client, <https://github.com/revolut-engineering/revolut-x-api> (MIT): `api/src/auth/signer.ts`,
   `api/src/client.ts`, `api/src/types/orders.ts` and its reference `revolut-x-api-for-llm.md`. The signing rule, the
   error body, the order schema and the enums below come from here.
+- The venue's WebSocket guide, <https://developer.revolut.com/docs/guides/crypto-exchange/websocket-api/introduction>
+  (introduction, authentication, get-started, protocol, ticker-channel, order-book-channel, recovery, errors), and its
+  AsyncAPI contract, <https://developer.revolut.com/assets/asyncapi/revolut-x-api/websocket.yaml>. Both read in full.
 
 ## 1. Goal
 
 A fifth peer adapter, `exchange::revolutx::*` (library `revolutx`, `cryptocogs::revolutx`), behind
 `CRYPTOCOGS_BUILD_REVOLUTX` (default `ON`), for the Revolut X crypto exchange REST API: public market data,
-authenticated market data, balances, configuration and orders.
-
-The venue documents no WebSocket and no FIX API, so the adapter is REST only. Playbook rows 6, 7, 9 and 11 do not
-apply, and the README section says so.
+authenticated market data, balances, configuration and orders; and for its WebSocket API, which is market data only
+(the `order_book` and `tickers` channels). Orders go over REST: the WebSocket has no order entry and no private
+channel, and the venue documents no FIX API.
 
 ### What the venue does
 
@@ -47,6 +49,23 @@ apply, and the README section says so.
 | Order status | `pending_new`, `new`, `partially_filled`, `filled`, `cancelled`, `rejected`, `replaced` |
 | Order type | `market`, `limit`, `conditional`, `tpsl`, `twap` |
 | Rate limits | Place order: 10 a second and 1,000 a day. Most private reads: 100 a second, 1,000 a minute. Public: about 1 a second |
+
+### What the WebSocket does
+
+| Aspect | Value |
+|---|---|
+| URL | `wss://revx.revolut.com/api/ws/1.0`, one endpoint, no test host |
+| Authentication | On the HTTP upgrade, for market data too: the three `X-Revx-*` headers, signature over `timestamp + "GET" + "/api/ws/1.0"`. The key needs the `ws.md.read` scope. The timestamp must be at most 30 s old and 5 s ahead. Refusals: 400, 401, 403, 409 |
+| Request | `{"action": "subscribe" / "unsubscribe" / "list_subscriptions", "args": {...}}`. There is no request id |
+| Subscribe | `{"action":"subscribe","args":{"channel":"order_book","symbol":"BTC-USD","limit":10,"subscription_id":"book-btc-usd"}}`; tickers take `"symbols":"BTC-USD,ETH-USD"`. `subscription_id` is the caller's (the venue makes a UUID when it is absent), unique per channel on a connection |
+| Acknowledgement | `{"data":{"status":"accepted" / "unsubscribed","symbol":...,"subscription_id":...},"metadata":{"channel":...,"type":"subscription_ack","sent_at":...}}` |
+| Error | Flat: `code`, `message`, `error_id`, `channel`, and optionally `subscription_id` and `violations`. Twelve codes (`invalid_symbol`, `invalid_limit`, `subscription_conflict`, `server_busy`, ...); a client is told to tolerate new ones |
+| Push | `{"data": {...}, "metadata": {"channel", "type": "snapshot" / "delta" / "resync", ...}}`; every push carries `data.subscription_id` and `data.symbol` (`BTC-USD`, the request's form) |
+| Order book | Snapshot and deltas with `seq` (int64, each delta is the last plus one), `bids` and `asks` of `{price, quantity, count}` (decimal strings and an integer); quantity `"0"` removes a level; a delta with no change has no `bids` or `asks`. `limit` is 1 to 50. No checksum |
+| Tickers | Snapshots per symbol: `last_price`, and `bid`, `ask`, `mid` when there are any. No sequence number |
+| Resync | `type: "resync"` with a `reason`: stop applying deltas and wait for the next snapshot. On a sequence gap the client unsubscribes and subscribes again |
+| Keepalive | The client sends WebSocket Ping frames (10 s is suggested); the venue closes a connection that is silent for 20 s, and any connection after 24 hours |
+| Limits | 30 subscriptions and 50 streams a connection; 2 connections per API client and per IP (close code 1008 beyond that) |
 
 ### Endpoints in scope
 
@@ -81,6 +100,10 @@ Private (signed):
 - **Replace an order** (`PUT /orders/{id}`). `exchange::rest::HttpRequest::Method` has `GET`, `POST` and `DELETE`, and
   an adapter does not edit the scaffold. Step 8 opens an issue for `PUT` in the shared transport (labels
   `enhancement`, `transport`, `revolutx`); the request type follows it.
+- `list_subscriptions` over the WebSocket: its answer carries nothing that ties it to a request, so it does not fit
+  `execute()`, and the client's own handles already say what is subscribed.
+- Keeping a book: the adapter delivers snapshots, deltas and resyncs as typed events with their `seq`; applying them
+  and resubscribing on a gap is the caller's, as with the other venues' book channels.
 - TWAP placement (the reference documents no request for it; a TWAP order in a response is parsed as type `twap`,
   without its slice details), RFQ, sub-accounts, trading volume, transactions, futures.
 - Retrying on 429: the adapter reports the status and the venue's message, as the other four do.
@@ -120,20 +143,52 @@ Private (signed):
   `fee_currency`, `reject_reason`, `previous_order_id`, the trigger objects, `volume_to`, `next_cursor`) are
   `std::optional`. A ticker field the venue sends as `""` is an empty optional, not zero.
 
+- **D10. The WebSocket client is `ExchangeWsClient`**, not a bespoke one. The venue has no request id, but the
+  caller-chosen `subscription_id` does the same work: a subscribe request writes `std::to_string(req_id)` as its
+  `subscription_id`, the acknowledgement echoes it, and every push carries it. So `revolutx_frame_descriptor` reads
+  `metadata.type == "subscription_ack"` as a `MethodResponse` correlated by `data.subscription_id`, a frame with a
+  `code` and a `subscription_id` as the `MethodResponse` of that subscribe (its ack type parses the error into
+  `ok == false`), and a `snapshot`, `delta` or `resync` as a `PushMessage` routed by `<channel>:<subscription_id>`.
+  The cost: a caller cannot name its own `subscription_id`.
+- **D10a. An error that names no subscription is not lost.** `ExchangeWsClient` drops a frame its descriptor calls
+  `Unknown`, and the contract allows an error frame with no `subscription_id`. So `make_revolutx_ws_client` puts the
+  connection behind `RevolutXErrorTap`, an `IWsConnection` decorator in `ws.hpp` (as Crypto.com's
+  `HeartbeatResponder` is): it forwards every frame and every member, and hands a frame that has a `code` and no
+  `subscription_id` to the caller's `std::function<void(const RevolutXWsError&)>`, given to the factory. With no
+  callback given the factory throws: an error with nowhere to go is the fault this decision closes.
+- **D11. One event type per channel.** `RevolutXOrderBookEvent` and `RevolutXTickerEvent` each carry a `kind`
+  (`Snapshot`, `Delta`, `Resync`) and the fields of that kind, because a subscription has one callback and the
+  three arrive on it. `seq` is a `std::int64_t`; a level's price and quantity are kept as the venue's text beside
+  their `double`, so a caller can hold an exact book.
+- **D12. The handshake is signed by `revolutx_ws_headers(credentials, clock)`**, which returns the three headers for
+  `GET /api/ws/1.0`.
+- **D13. Two additions to `IxWsConnection`** (the shared transport, so this is the plan's one change outside the
+  adapter; both are additive and default to today's behaviour):
+  - *A header provider.* Today the handshake headers are fixed at construction, and ixwebsocket retries a failed
+    connect with the same ones. A signature older than 30 s is refused with 409, so a connection that takes longer
+    than that to open, and every reconnect of a long-lived object, would never open. A constructor overload takes a
+    `std::function<std::map<std::string, std::string>()>` that is called for each handshake, and with one set a
+    failed attempt is reported and ended instead of retried inside ixwebsocket, so that the next attempt asks again.
+  - *A ping interval.* `IxWsConnection` never enables ixwebsocket's pings, and the venue closes a connection silent
+    for 20 s. An option sets `ix::WebSocket::setPingInterval`.
+  Step 6 writes them with their tests in `test_ix_ws_connection` (a `RawWsServer` that records each handshake's
+  headers and each Ping it receives).
+
 ### Files
 
 ```
-include/exchange/revolutx/  auth.hpp  types.hpp  rest_api.hpp  rest_api.inl  rest_client.hpp  rest_client.inl
-src/revolutx/               auth.cpp  types.cpp  rest_api.cpp  rest_client.cpp
+include/exchange/revolutx/  auth.hpp  types.hpp  rest_api.hpp  rest_api.inl  rest_client.hpp  rest_client.inl  ws.hpp
+src/revolutx/               auth.cpp  types.cpp  rest_api.cpp  rest_client.cpp  ws.cpp
 tests/unit/                 revolutx_rest_example_json.hpp     (public, captured live)
                             revolutx_account_example_json.hpp  (private, the venue's documented examples, marked so)
                             test_revolutx_auth.cpp  test_revolutx_types.cpp  test_revolutx_rest_requests.cpp
                             test_revolutx_rest_responses.cpp  test_revolutx_client.cpp
-tests/examples/revolutx/    revolutx_rest_client_example.cpp
-tests/readme_snippets/      revolutx_rest.cpp  revolutx_rest_private.cpp
+                            revolutx_ws_example_json.hpp  test_revolutx_ws_client.cpp
+tests/examples/revolutx/    revolutx_rest_client_example.cpp  revolutx_ws_client_example.cpp
+tests/readme_snippets/      revolutx_rest.cpp  revolutx_rest_private.cpp  revolutx_ws.cpp
 ```
 
-No file of `exchange_common`, `exchange_http` or another adapter changes.
+Outside the adapter, only `include/exchange/common/ix_ws_connection.hpp` and its test change (D13).
 
 ## 3. Steps
 
@@ -169,14 +224,36 @@ the `release-linux-arm64` tree builds and passes under GCC in the `ubuntu-dev` c
    headers and its signature verifies against the prehash of what was sent; the signed body is the body sent, byte
    for byte; a 204 cancel is `ok`; a 400 with the error object is not `ok` and carries its message; a 429 and a 500;
    the production client against a `SilentListener` (the timeouts reach the transport).
+7. **Transport: header provider and ping interval** (D13), in `ix_ws_connection.hpp`.
+   Tests, `test_ix_ws_connection.cpp`, against a server on 127.0.0.1 and stepped, with no sleeps: the provider is
+   called once per handshake and the server sees what it returned; after a refused handshake the next attempt
+   carries the provider's next value; a provider that throws fails the connect with its message; with an interval
+   set the server receives a Ping; with neither set the handshake and the frames are what they are today.
+8. **WebSocket.** `ws.hpp`, `ws.cpp`: the subscribe requests (`RevolutXOrderBookSubscribe`,
+   `RevolutXTickersSubscribe`), the ack, the events (D11), `revolutx_frame_descriptor` (D10), `revolutx_ws_headers`
+   (D12), the `RevolutXWsClient` alias and `make_revolutx_ws_client`.
+   Tests, `test_revolutx_ws_client.cpp`, on `MockWsConnection`: each subscribe frame against the venue's example, the
+   `subscription_id` being the request's id; an `accepted` ack settles the subscribe and installs the callback; an
+   error frame with the `subscription_id` settles it `ok == false` with the code and message; a snapshot, a delta
+   (with and without levels, with a zero quantity), and a resync reach the callback as their kinds; two
+   subscriptions of one channel each get their own pushes; cancelling sends the venue's unsubscribe frame and the
+   `unsubscribed` ack disturbs nothing; an error with no `subscription_id` reaches the factory's error callback with
+   its code, message and violations, and a frame that is not JSON passes the tap untouched; the tap forwards every
+   member of `IWsConnection`; a factory given no error callback throws; a `seq` above 2^53 survives; the descriptor on every fixture; the handshake headers verify
+   against `timestamp + "GET/api/ws/1.0"`. Fixtures are the guide's examples; the subscribe ack, which the guide
+   does not print, is made from the contract's schema and marked synthetic.
    Also here: `asan-` and `tsan-linux-arm64` in the container with CI's options, and the clang-tidy gate
    (`ctest -R '^clang_tidy_'`) on the Mac.
-7. **Example.** `revolutx_rest_client_example`: a subcommand for each public endpoint, and `balances` and
-   `active-orders` with `--credentials <name>`; `--help`; the `main()` shape that `CLAUDE.md` requires. It places and
-   cancels no order. Done: each public subcommand ran against production and printed parsed output.
-8. **Docs and proofs.** The README's `## Revolut X` section with a public and a private snippet
-   (`tests/readme_snippets/revolutx_*.cpp`), the venue in the README's intro, options table, credentials table and
-   link lines; the playbook's list of adapters; `CLAUDE.md`'s first line, Layout and option list (see R6); the
+9. **Examples.** `revolutx_rest_client_example`: a subcommand for each public endpoint, and `balances` and
+   `active-orders` with `--credentials <name>`. `revolutx_ws_client_example`: `book <symbol> --limit N` and
+   `tickers <symbols>`, with `--credentials <name>` (the venue signs every connection), a 10 s ping and the header
+   provider. Both take `--help` and have the `main()` shape that `CLAUDE.md` requires; neither places or cancels an
+   order. Done: each public REST subcommand ran against production and printed parsed output; the WebSocket
+   example's live run needs a key (R1).
+10. **Docs and proofs.** The README's `## Revolut X` section with a public REST, a private REST and a WebSocket
+   snippet (`tests/readme_snippets/revolutx_*.cpp`), the venue in the README's intro, options table, credentials
+   table and link lines; the playbook's list of adapters, with this one as its reference for a venue whose
+   subscription id stands in for a request id; `CLAUDE.md`'s first line, Layout and option list (see R6); the
    `revolutx` label's description. The decoupled build (`-DCRYPTOCOGS_BUILD_REVOLUTX=OFF` in a hand-made tree shows
    no `revolutx` target) and the single-venue build (only `REVOLUTX` on) both pass. The `PUT` issue is opened.
    Tests: `test_readme_snippets`, `test_readme_dependencies`, `test_claude_md_budget`, `test_plan_docs`.
@@ -185,11 +262,23 @@ A release (5.3.0: a new library, no existing type changes) is not part of this p
 
 ## 4. Self-review
 
-- **R1. The private half cannot be run by this plan.** There is no test environment and no API key here, so the
-  private fixtures are the venue's documented examples and the signature is proved by construction (the venue's
-  example message, RFC 8032's vector, a round trip through the public key), not by the venue accepting one. If Rob
-  has a key, `revolutx_rest_client_example balances` is the one live check that would settle it; the plan's Outcome
-  says whether it was run.
+- **R1. Neither the private REST half nor the WebSocket can be run by this plan.** There is no test environment and
+  no API key here, and the WebSocket signs even a market-data connection. So their fixtures are the venue's
+  documented examples and the signature is proved by construction (the venue's example message, RFC 8032's vector,
+  a round trip through the public key), not by the venue accepting one. With a key of Rob's (scope `ws.md.read` for
+  the WebSocket), `revolutx_rest_client_example balances` and `revolutx_ws_client_example book BTC-USD` settle it;
+  the plan's Outcome says whether they were run. Until then D10 rests on the guide's statement that the ack and
+  every push echo the `subscription_id`.
+- **R9. A subscribe that the venue refuses without a `subscription_id`** (the contract makes it optional on an
+  error) cannot be tied to its request: the error reaches the caller's error callback (D10a), and the subscribe ends by its timeout
+  (`subscribe`) or stays pending (`subscribe_async`), as an unanswered request does on any venue. The guide's
+  examples of errors to a subscribe all carry the id.
+- **R10. The transport change is in the shared scaffold** (D13), which an adapter otherwise does not edit, as the
+  `Host` header override was for Crypto.com. It is additive; `test_ix_ws_connection` holds today's behaviour for a
+  connection that sets neither option. How ixwebsocket behaves when its own reconnection is turned off before the
+  first open is read from its source in step 7 before the code is written, and the plan doc records it.
+- **R11. The venue allows 2 connections per client and per IP**, so the WebSocket example opens one, and a live run
+  beside another client of the same key can be refused with close code 1008.
 - **R2. Two sources disagree on the public endpoints** (the reference lists six under `/public/`; the venue's client
   reference lists two others). Step 3 settles it against production and records the result.
 - **R3. The reference was read in part.** The order schema, enums and error body come from the venue's client
@@ -214,7 +303,10 @@ A release (5.3.0: a new library, no existing type changes) is not part of this p
 
 ## 5. Questions for Rob
 
-1. The slug `revolutx` and the scope above (REST only; replace, TWAP, RFQ, sub-accounts, volume and transactions
-   left out): as proposed?
+1. The slug `revolutx` and the scope above (REST and the two WebSocket channels; replace, TWAP, RFQ, sub-accounts,
+   volume, transactions and `list_subscriptions` left out): as proposed?
 2. Credentials file: `private_key_file` as a path to the PEM (proposed), or the PEM text inline?
-3. Is there an API key to run the one private live check (R1), and is a 5.3.0 release wanted at the end?
+3. Is there an API key (with `ws.md.read`) to run the two live checks of R1, and is a 5.3.0 release wanted at the
+   end?
+4. D13 changes `IxWsConnection` inside this plan (step 7). Agreed, or should it be an issue and plan of its own that
+   this one waits for?
