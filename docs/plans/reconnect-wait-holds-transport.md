@@ -1,6 +1,6 @@
 # A reconnect wait that holds IxWsConnection off the venue
 
-**Status:** proposed (2026-12-28).
+**Status:** approved (2026-12-28).
 
 Closes [#130](https://github.com/tomlin256/cryptocogs/issues/130).
 
@@ -65,6 +65,8 @@ Each step ends with a full build and `ctest --preset debug-macos-arm64`, both gr
 - **Not re-measured against the venue:** that needs live credentials.
 
 ## 5. Decisions for Rob
+
+Rob's answer (2026-12-28): approved, D1 as recommended (opt-in); D2: cut v6.1.0 when done.
 
 - **D1.** An opt-in option on the transport (recommended), or off by default (breaking, a major).
 - **D2.** Release: leave it on `main` for the next release (recommended), or cut v6.1.0 when done.
