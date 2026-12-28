@@ -28,6 +28,7 @@
 // frame, as a venue or a load balancer that goes away does, and can leave a connection unread.
 
 #include "exchange/common/ix_ws_connection.hpp"
+#include "exchange/common/reconnect_session.hpp"
 #include "assert_has_value.hpp"
 #include "callback_probe.hpp"
 #include "raw_ws_server.hpp"
@@ -624,6 +625,103 @@ TEST(IxWsConnectionReconnect, SendWhoseWriteFailsReturnsFalseAndClosesOnTheIoThr
         conn.disconnect();
     }
     EXPECT_TRUE(failed_inside) << "no attempt in " << max_attempts << " had a send fail inside ixwebsocket";
+}
+
+// ── Reconnection left to the caller: set_reconnect_after_close(false) ───────────────────────────────────────────────────────
+
+namespace {
+
+// Opens `gate` when the thread that calls this ends. Called in a close callback, it tells the test that the I/O thread of the
+// closed connection has done everything it does after the callback, the start of a next connection included.
+void open_when_this_thread_ends(Gate& gate) {
+    struct OpenOnDestruction {
+        Gate* gate{nullptr};
+        OpenOnDestruction() = default;
+        OpenOnDestruction(const OpenOnDestruction&)            = delete;
+        OpenOnDestruction& operator=(const OpenOnDestruction&) = delete;
+        OpenOnDestruction(OpenOnDestruction&&)                 = delete;
+        OpenOnDestruction& operator=(OpenOnDestruction&&)      = delete;
+        ~OpenOnDestruction() {
+            if (gate)
+                gate->open();
+        }
+    };
+    thread_local OpenOnDestruction at_exit;
+    at_exit.gate = &gate;
+}
+
+}  // namespace
+
+// The pairing that reconnect_session.hpp documents: the server closes with 1008, the close callback schedules a reconnect that
+// waits 60 s, and until that wait has run (here, until the driver is stepped) no connection is started. The header provider is
+// called whenever one is, so its calls count them.
+TEST(IxWsConnectionReconnectAfterClose, OffNothingIsStartedUntilTheSessionsWaitHasRun) {
+    using exchange::ws::ManualReconnect;
+    using exchange::ws::WsReconnectSession;
+
+    RawWsServer server;
+    ASSERT_TRUE(server.listening());
+    std::atomic<int> started{0};
+    Gate             io_thread_ended;
+    Reports          reports;
+    IxWsConnection   conn(server.url());
+    conn.set_reconnect_after_close(false);
+    conn.set_header_provider([&started] {
+        ++started;
+        return std::map<std::string, std::string>{};
+    });
+    const auto         manual = std::make_shared<ManualReconnect>();
+    WsReconnectSession session([&conn] { conn.connect(); }, [&conn] { conn.disconnect(); }, std::chrono::seconds{1}, manual);
+    reports.install(conn);
+    conn.set_on_close([&](const WsClose& close) {
+        open_when_this_thread_ends(io_thread_ended);
+        session.scheduleReconnect(to_string(close), close.code == 1008 ? std::chrono::seconds{60} : std::chrono::seconds{0});
+    });
+    session.start();
+    reports.wait_for_opens(1);
+
+    server.send_close(1, 1008, "limit");
+    io_thread_ended.wait();
+    EXPECT_EQ(started.load(), 1);
+    EXPECT_FALSE(conn.is_connected());
+    EXPECT_TRUE(manual->pending());
+    EXPECT_EQ(manual->nextBackoff(), std::chrono::seconds{60});
+
+    EXPECT_TRUE(manual->attempt());
+    EXPECT_EQ(reports.wait_for_opens(2), (std::vector<std::uint64_t>{1, 2}));
+    EXPECT_EQ(started.load(), 2);
+    session.stop();
+}
+
+// connect() may come from the close callback itself, on the I/O thread of the connection that has closed.
+TEST(IxWsConnectionReconnectAfterClose, OffAConnectFromTheCloseCallbackOpensTheNext) {
+    RawWsServer server;
+    ASSERT_TRUE(server.listening());
+    Reports        reports;
+    IxWsConnection conn(server.url());
+    conn.set_reconnect_after_close(false);
+    reports.install(conn, [&conn] { conn.connect(); });
+    conn.connect();
+    reports.wait_for_opens(1);
+
+    server.drop(1);
+    EXPECT_EQ(reports.wait_for_opens(2), (std::vector<std::uint64_t>{1, 2}));
+    conn.disconnect();
+}
+
+// The option is about a connection that has closed: an attempt that the server refuses is tried again until one opens.
+TEST(IxWsConnectionReconnectAfterClose, OffARefusedHandshakeIsStillTriedAgain) {
+    RawWsServer server(0, 1);
+    ASSERT_TRUE(server.listening());
+    Reports        reports;
+    IxWsConnection conn(server.url());
+    conn.set_reconnect_after_close(false);
+    reports.install(conn);
+    conn.connect();
+
+    EXPECT_EQ(reports.wait_for_opens(1), std::vector<std::uint64_t>{1});
+    EXPECT_EQ(server.handshakes(), 1);  // the second connection's: the first was refused
+    conn.disconnect();
 }
 
 // ── The handshake's headers and the ping interval ────────────────────────────────────────────────────────────────────────────

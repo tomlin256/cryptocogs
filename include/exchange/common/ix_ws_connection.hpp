@@ -61,15 +61,22 @@ namespace exchange::ws {
 // once, and again after each failure with ixwebsocket's backoff (100 ms,
 // doubling, at most 10 s), reporting each failure to the error callback, until
 // it opens. When a connection closes, the next ix::WebSocket starts once the
-// close callback has returned. Its open callback runs after the I/O thread of
+// close callback has returned, unless set_reconnect_after_close(false) leaves
+// that to the next connect(). Its open callback runs after the I/O thread of
 // the connection before it has ended, so no callback of the closed connection
 // runs at the same time as the open callback, or any later callback, of the
 // next. The error callbacks of the next one's failed attempts can: while the
 // closed connection's I/O thread still delivers frames that it had read, the
 // next one may already be trying to connect.
-
 //
-// Two options, both off unless set, and both set before connect():
+// Three options, each set before connect():
+//
+// Reconnection after a close (set_reconnect_after_close), on unless turned
+// off, is for a caller that decides itself when to connect again. The next
+// connection that this class starts of its own accord waits for nothing, so a
+// venue that accepts a connection and then closes it, as over a limit, would
+// be called again at once, whatever wait the caller had in mind. A caller of
+// WsReconnectSession (reconnect_session.hpp) turns it off.
 //
 // A header provider (set_header_provider) is for a venue that signs its
 // handshake with the time, and refuses a signature that is too old. Headers
@@ -225,6 +232,18 @@ public:
         ping_interval_secs_ = static_cast<int>(interval.count());
     }
 
+    // Whether a connection that closes is followed by the next of its own
+    // accord (true, the default) or only by a connect() (false). With false,
+    // a close leaves this connection closed, and nothing is sent to the server,
+    // until connect() is called: from any thread, the close callback included.
+    // Nobody else reconnects it, so a caller that passes false must. An
+    // attempt that fails before it has opened is tried again with
+    // ixwebsocket's backoff in either case. Call it before connect().
+    void set_reconnect_after_close(const bool reconnect) {
+        const std::lock_guard<std::mutex> lk(mu_);
+        reconnect_after_close_ = reconnect;
+    }
+
     void set_on_message(MessageCb cb) override { msg_cb_   = std::move(cb); }
     void set_on_open(OpenCb cb)       override { open_cb_  = std::move(cb); }
     void set_on_close(CloseCb cb)     override { close_cb_ = std::move(cb); }
@@ -361,7 +380,8 @@ private:
     // The connection is unpublished before the close
     // callback runs, so that a send for it is refused from then on, and the
     // next connection starts after the callback has returned, unless
-    // disconnect() is under way.
+    // disconnect() is under way or set_reconnect_after_close(false) leaves it
+    // to connect().
     void on_close(const ix::WebSocket* const ws, WsClose close) {
         {
             const std::lock_guard<std::mutex> lk(mu_);
@@ -376,7 +396,7 @@ private:
         // reported to the error callback instead.
         try {
             const std::lock_guard<std::mutex> lk(mu_);
-            if (!stopping_ && !connecting_ && !current_)
+            if (reconnect_after_close_ && !stopping_ && !connecting_ && !current_)
                 connecting_ = start_locked();
         } catch (const std::exception& e) {
             report_error(std::string("could not start the next connection: ").append(e.what()));
@@ -408,6 +428,7 @@ private:
     bool                           stopping_{false};       // disconnect() has run, and connect() has not since
     bool                           disconnecting_{false};  // disconnect() is under way: connect() does nothing
     bool                           open_{false};           // current_ is open
+    bool                           reconnect_after_close_{true};  // on_close() starts the next connection
     std::uint64_t                  opened_{0};        // the number of the last connection that opened
     std::shared_ptr<ix::WebSocket> connecting_;
     std::shared_ptr<ix::WebSocket> current_;
