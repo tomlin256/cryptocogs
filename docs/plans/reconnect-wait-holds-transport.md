@@ -1,6 +1,6 @@
 # A reconnect wait that holds IxWsConnection off the venue
 
-**Status:** approved (2026-12-28).
+**Status:** done (2026-12-28): steps 1 and 2.
 
 Closes [#130](https://github.com/tomlin256/cryptocogs/issues/130).
 
@@ -70,3 +70,18 @@ Rob's answer (2026-12-28): approved, D1 as recommended (opt-in); D2: cut v6.1.0 
 
 - **D1.** An opt-in option on the transport (recommended), or off by default (breaking, a major).
 - **D2.** Release: leave it on `main` for the next release (recommended), or cut v6.1.0 when done.
+
+## 6. Outcome (2026-12-28)
+
+Done as planned. `reconnect_session.hpp`'s usage example also registers the close callback before `start()`, so that a
+close of the first connection is not missed.
+
+Checks:
+
+- `debug-macos-arm64` (Apple clang): build and 1183 tests green; the clang-tidy gate green (134 tests).
+- `release-linux-arm64` in `ubuntu-dev` (GCC 13.3): build and 1183 tests green.
+- With the check in `on_close` removed, `OffNothingIsStartedUntilTheSessionsWaitHasRun` fails; with it, the three new
+  tests passed 100 runs in a row.
+- `sizeof(IxWsConnection)` is unchanged (416 bytes, Apple clang), so the release is a minor.
+
+Left for later: the `asan-` and `tsan-` trees, and a run against the venue. CI's runs were not waited for.

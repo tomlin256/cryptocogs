@@ -88,8 +88,8 @@ struct WsError {
 // ── Transport interface ──────────────────────────────────────────────────────
 //
 // A transport has one connection open at a time, and may open another after
-// one closes: of its own accord, as IxWsConnection does, or on connect(). It
-// numbers them, and every frame names the connection that it is for: a
+// one closes: of its own accord, as IxWsConnection does unless told not to, or
+// on connect(). It numbers them, and every frame names the connection that it is for: a
 // transport sends it on that connection or on none, so a frame meant for a
 // connection that has closed never goes out on the next one. A transport of
 // your own implements this interface: IxWsConnection (ix_ws_connection.hpp)

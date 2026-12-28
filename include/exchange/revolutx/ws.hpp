@@ -38,9 +38,8 @@
 //   - Keepalive: the venue closes a connection it has heard nothing on for 20 s, and any connection after 24 hours. The
 //     client sends WebSocket Ping frames: IxWsConnection::set_ping_interval(WS_PING_INTERVAL).
 //   - Limits: 30 subscriptions and 50 streams a connection; 2 connections per API client and per IP. The venue's
-//     documentation names the close code of one too many, WS_CLOSE_CONNECTION_LIMIT (1008). Whether it closes the
-//     connection after the upgrade or refuses the upgrade is not known: the first reaches the close callback as
-//     WsClose::code, the second the error handler's on_handshake_refused with the HTTP status.
+//     documentation names the close code of one too many, WS_CLOSE_CONNECTION_LIMIT (1008). The venue
+//     accepts the upgrade and then closes the connection, so the code reaches the close callback, as WsClose::code.
 //   - A subscription ends with its connection. After a close the caller subscribes again on the next one.
 //
 // list_subscriptions is not modelled: its answer carries nothing that ties it to a request.
@@ -97,7 +96,8 @@ inline constexpr std::string_view WS_PATH = "/api/ws/1.0";  // what the handshak
 inline constexpr std::chrono::seconds WS_PING_INTERVAL{10};
 
 // The close code of a connection beyond the limit of two (per API client, and per IP): what WsClose::code holds in the
-// close callback then. Reconnecting at once only repeats it; WsReconnectSession::scheduleReconnect takes a longer wait.
+// close callback then. Reconnecting at once only repeats it: WsReconnectSession::scheduleReconnect takes a longer
+// wait, which holds an IxWsConnection only after set_reconnect_after_close(false).
 inline constexpr std::uint16_t WS_CLOSE_CONNECTION_LIMIT = 1008;
 
 // The headers of one handshake: X-Revx-API-Key, X-Revx-Timestamp (clock(), in milliseconds; the system clock when clock is

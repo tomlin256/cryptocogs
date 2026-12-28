@@ -949,7 +949,8 @@ auto [ack, handle] = sub_fut.get();
 ### WebSocket — the transport
 
 `exchange::ws::IxWsConnection` (`exchange/common/ix_ws_connection.hpp`) is the transport over ixwebsocket. When a connection
-closes, it opens the next of its own accord, with ixwebsocket's retry policy, each with an `ix::WebSocket` of its own, so that
+closes, it opens the next of its own accord (unless told not to: `set_reconnect_after_close(false)`), with ixwebsocket's
+retry policy, each with an `ix::WebSocket` of its own, so that
 nothing written for one connection goes out on the next. A transport of your own implements `exchange::ws::IWsConnection`
 (`exchange/common/ws.hpp`, whose comments give the contract): it numbers its connections (`connection()`), and
 `send(msg, connection)` sends a frame on the connection it names, or returns `false` having sent nothing once that connection
@@ -960,7 +961,9 @@ close frame's `code` as a number (empty for a drop with no close frame), its `re
 `to_string(close)` is one line for a log. An error reaches the error callback as a `WsError`, whose `http_status` is set when
 the server refused the upgrade, and an `IWsErrorHandler` hears of that through `on_handshake_refused(status, reason)`. A
 caller of `WsReconnectSession` that reads a code which a prompt reconnect would only repeat, such as Revolut X's
-`WS_CLOSE_CONNECTION_LIMIT`, gives `scheduleReconnect(reason, atLeast)` the least time to wait first.
+`WS_CLOSE_CONNECTION_LIMIT`, gives `scheduleReconnect(reason, atLeast)` the least time to wait first. It also
+calls `set_reconnect_after_close(false)` on its `IxWsConnection` before `connect()`: otherwise the transport opens the next
+connection as soon as the close callback returns, whatever the session waits.
 
 ### WebSocket — subscription channels
 

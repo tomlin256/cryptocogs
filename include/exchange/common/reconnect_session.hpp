@@ -20,22 +20,29 @@
 //   DisconnectFn — called to tear down the current connection before reconnecting,
 //                  and once more on stop(). Must not throw.
 //
-// Typical usage:
+// Typical usage, with conn an IxWsConnection:
+//   // Leave reconnecting to the session. Without this, conn opens the next
+//   // connection as soon as its close callback has returned, whatever the wait.
+//   conn.set_reconnect_after_close(false);
 //   WsReconnectSession session(
-//       [&]{ conn.connect(); conn.subscribe(); },
+//       [&]{ conn.connect(); },
 //       [&]{ conn.disconnect(); }
 //   );
-//   session.start();
 //   conn.set_on_close([&](WsClose close) {
 //       // A close that a prompt reconnect would only repeat waits longer.
 //       session.scheduleReconnect(to_string(close), close.code == 1008 ? 60s : 0s);
 //   });
+//   session.start();
 //   // On shutdown:
 //   session.stop();
 //
 // Backoff: initial = minBackoff (default 1 s), doubles per consecutive failure,
 // caps at 60 s.  Resets to minBackoff after a successful connect. A caller that
 // wants a longer wait after one close gives it to scheduleReconnect.
+//
+// The session waits; it does not touch the connection until the wait has run, when
+// it calls DisconnectFn. A transport that reconnects of its own accord is not held
+// by the wait, so it must be told not to, as above.
 //
 // Two modes, chosen at construction:
 //
