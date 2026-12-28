@@ -1,6 +1,6 @@
 # A reconnect wait that holds IxWsConnection off the venue
 
-**Status:** done (2026-12-28): steps 1 and 2.
+**Status:** done (2026-12-28), and released in [v6.1.0](https://github.com/tomlin256/cryptocogs/releases/tag/v6.1.0): steps 1 and 2.
 
 Closes [#130](https://github.com/tomlin256/cryptocogs/issues/130).
 
